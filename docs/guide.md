@@ -265,6 +265,17 @@ Empty investigations do not crash: Graph shows an empty neighborhood and a colle
 
 Resolved constituents are hidden: the graph shows **one node** for the canonical. Search Around from a constituent seed starts at the canonical.
 
+### Graph intelligence
+
+Beyond Search Around, os-int can answer path and structure questions on the same snapshot (no schema change):
+
+- **Shortest paths** — `os-int graph path CASE FROM TO [--directed] [--max-hops 8] [--max-paths 3]` (or palette **Shortest path…** from a selected entity). Exact shortest hop length; deterministic UUID tie-breaking; undirected by default.
+- **Common neighbors** — `os-int graph common CASE LEFT RIGHT` (palette **Common neighbors…**). Jaccard and Adamic–Adar over undirected neighbors.
+- **Connected components** — `os-int graph components CASE [--min-size N]` (palette **Graph components**). Weakly connected clusters, density, and top hubs.
+- **Bridges & articulations** — `os-int graph bridges CASE` (palette **Graph bridges**). Iterative Tarjan; parallel edges between the same pair are never bridges.
+
+All four accept `--json`. The HTTP API mirrors them under `/v1/investigations/{id}/graph/…`.
+
 ## Timeline and geospatial
 
 Time and place are first-class. The time lens overlays **collection log rows** (`T-n`) and **Event objects** (`C-n`) on Evidence and Graph. An Event is an instant when `ended_at` is absent, otherwise an interval. STIX `first_observed` / `last_observed` and Evidence Batch `events` import as Events. Observation-hash changes and diagnostic flips also promote Events (`change_intelligence` on the field bag). Agent-suggested findings still require accept.
@@ -627,6 +638,10 @@ os-int [OPTIONS] [COMMAND]
 | `entity assertions <name> <entity> [--history] [--json]` | Per-property assertions (provenance, confidence, history) |
 | `entity conflicts <name> <entity> [--json]` | Unresolved competing property values on an entity (post-merge) |
 | `search-around <name> <seed> [--hops 2]` | Search Around JSON. `<seed>` is `E-n`, a UUID, or a unique entity value |
+| `graph path <name> <from> <to> [--directed] [--max-hops N] [--max-paths N]` | Shortest simple paths (`--json` supported) |
+| `graph common <name> <left> <right>` | Common neighbors with Jaccard / Adamic–Adar (`--json` supported) |
+| `graph components <name> [--min-size N]` | Weakly connected components (`--json` supported) |
+| `graph bridges <name>` | Bridges and articulation points (`--json` supported) |
 | `search <name> <query> [--kind entity\|source\|finding\|note\|event] [--limit N] [--cursor …]` | Case-wide FTS5 search (JSON with `--json`) |
 | `resolve suggest\|propose\|merge\|unresolve\|reject` | Suggestions include structured evidence; `propose` is pending; `merge [--dry-run]` / `reject` are analyst actions |
 | `serve [--bind 127.0.0.1:8743]` | Localhost ontology HTTP API |

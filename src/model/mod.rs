@@ -21,6 +21,7 @@ pub mod finding;
 pub mod fts;
 pub mod geo;
 pub mod graph;
+pub mod graph_intel;
 pub mod identity;
 pub mod ids;
 pub mod investigation;
@@ -72,6 +73,13 @@ pub use graph::{
     FacetChip, GraphEdge, GraphFacets, GraphFilters, GraphNode, MAX_SEARCH_HOPS, SearchAroundQuery,
     SearchAroundResult, VisibleGraph, apply_graph_filters, facet_chips, graph_facets,
     layout_columns, merge_search_results, offset_hops, search_around,
+};
+pub use graph_intel::{
+    ArticulationPoint, BridgeEdge, BridgesReport, CommonNeighbor, CommonNeighborsReport,
+    ComponentSummary, ComponentsReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, GraphIntelError,
+    GraphPath, HubSummary, MAX_COMPONENT_HUBS, MAX_PATHS_LIMIT, PathDirection, PathStep,
+    ShortestPathsReport, common_neighbors, connected_components, find_bridges_and_articulations,
+    shortest_paths,
 };
 pub use identity::Identity;
 pub use ids::{RefKind, ShortRef, find_refs, parse_ref_list};

@@ -19,8 +19,9 @@ use uuid::Uuid;
 use crate::config::{ApiConfig, DEFAULT_API_BIND};
 use crate::model::{AgentAction, ObjectView, Proposal, Workspace};
 use crate::query::{
-    SearchAroundView, list_objects, object_view_for_ref, propose_actions,
-    resolution_suggestion_views, search_around_view, search_case_view,
+    SearchAroundView, bridges_view, common_neighbors_view, components_view, list_objects,
+    object_view_for_ref, propose_actions, resolution_suggestion_views, search_around_view,
+    search_case_view, shortest_paths_view,
 };
 use crate::storage::{SearchPage, Store};
 
@@ -139,6 +140,22 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
             get(search_around_handler),
         )
         .route("/v1/investigations/{id}/search", get(search_handler))
+        .route(
+            "/v1/investigations/{id}/graph/path",
+            get(graph_path_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/graph/common",
+            get(graph_common_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/graph/components",
+            get(graph_components_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/graph/bridges",
+            get(graph_bridges_handler),
+        )
         .route(
             "/v1/investigations/{id}/resolutions/suggest",
             get(suggest_handler),
@@ -343,6 +360,108 @@ async fn search_around_handler(
     )
     .map_err(ApiError::not_found)?;
     Ok(Json(view))
+}
+
+#[derive(Debug, Deserialize)]
+struct GraphPathQuery {
+    from: String,
+    to: String,
+    directed: Option<bool>,
+    max_hops: Option<usize>,
+    max_paths: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GraphCommonQuery {
+    left: String,
+    right: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GraphComponentsQuery {
+    min_size: Option<usize>,
+}
+
+async fn graph_path_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<GraphPathQuery>,
+) -> ApiResult<Json<crate::model::ShortestPathsReport>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    let report = shortest_paths_view(
+        &workspace,
+        &query.from,
+        &query.to,
+        query.directed.unwrap_or(false),
+        query.max_hops,
+        query.max_paths,
+    )
+    .map_err(ApiError::not_found)?;
+    Ok(Json(report))
+}
+
+async fn graph_common_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<GraphCommonQuery>,
+) -> ApiResult<Json<crate::model::CommonNeighborsReport>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    let report = common_neighbors_view(&workspace, &query.left, &query.right)
+        .map_err(ApiError::not_found)?;
+    Ok(Json(report))
+}
+
+async fn graph_components_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<GraphComponentsQuery>,
+) -> ApiResult<Json<crate::model::ComponentsReport>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    Ok(Json(components_view(&workspace, query.min_size)))
+}
+
+async fn graph_bridges_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<crate::model::BridgesReport>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    Ok(Json(bridges_view(&workspace)))
 }
 
 async fn list_entity_conflicts(
@@ -940,6 +1059,69 @@ mod tests {
             .await
             .expect("bad kind");
         assert_eq!(bad_kind.status(), reqwest::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn graph_intel_endpoints_return_reports() {
+        let store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let components = client
+            .get(format!("{base}/v1/investigations/{id}/graph/components"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("components");
+        assert_eq!(components.status(), reqwest::StatusCode::OK);
+        let components_body: serde_json::Value =
+            serde_json::from_slice(&components.bytes().await.expect("bytes")).expect("json");
+        assert!(
+            components_body["total_components"]
+                .as_u64()
+                .is_some_and(|count| count >= 1),
+            "{components_body}"
+        );
+        let bridges = client
+            .get(format!("{base}/v1/investigations/{id}/graph/bridges"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bridges");
+        assert_eq!(bridges.status(), reqwest::StatusCode::OK);
+        let path = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/path?from=E-1&to=E-1"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("path");
+        assert_eq!(path.status(), reqwest::StatusCode::OK);
+        let path_body: serde_json::Value =
+            serde_json::from_slice(&path.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(path_body["paths"][0]["hops"], 0);
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/graph/bridges"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let missing = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/common?left=E-1&right=missing"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing");
+        assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

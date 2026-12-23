@@ -280,6 +280,10 @@ pub enum FormKind {
     Marking,
     /// Add a case member.
     TeamMember,
+    /// Shortest path from the selected entity to another seed.
+    GraphPath,
+    /// Common neighbors between the selected entity and another seed.
+    GraphCommon,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2258,6 +2262,12 @@ impl App {
                 })?;
                 self.status = format!("Added {user_id} as {}", role.as_str());
             }
+            FormKind::GraphPath => {
+                self.submit_graph_path_form(&values)?;
+            }
+            FormKind::GraphCommon => {
+                self.submit_graph_common_form(&values)?;
+            }
             FormKind::SettingsAgent => {
                 self.config.agent.active = values[0].clone();
                 self.config.agent.program =
@@ -2377,6 +2387,10 @@ impl App {
             "open_object" => self.open_object_view(),
             "open_graph" => self.open_graph(),
             "search_around" => self.search_around_from_selection(),
+            "graph_components" => self.open_graph_components_overlay(),
+            "graph_bridges" => self.open_graph_bridges_overlay(),
+            "graph_path" => self.open_graph_path_form(),
+            "graph_common" => self.open_graph_common_form(),
             "merge_entities" => self.propose_merge(),
             "unresolve_entity" => self.propose_unresolve(),
             "resolution_suggestions" => self.open_suggestions(),
@@ -4056,6 +4070,226 @@ impl App {
                 Ok(())
             }
         }
+    }
+
+    fn open_graph_components_overlay(&mut self) {
+        let Some(workspace) = self.workspace.as_ref() else {
+            self.status = "Open an investigation first.".into();
+            return;
+        };
+        let report = crate::query::components_view(workspace, None);
+        let mut body = format!(
+            "Total components: {}\nIsolated nodes: {}\n\n",
+            report.total_components, report.isolated_count
+        );
+        for component in report.components.iter().take(40) {
+            let hubs: Vec<String> = component
+                .top_hubs
+                .iter()
+                .map(|hub| {
+                    format!(
+                        "{}({})",
+                        workspace
+                            .ref_of(hub.entity_id)
+                            .map(|reference| reference.to_string())
+                            .unwrap_or_else(|| hub.value.clone()),
+                        hub.degree
+                    )
+                })
+                .collect();
+            body.push_str(&format!(
+                "#{:<3} size={:<5} edges={:<5} density={:.3}  {}\n",
+                component.index,
+                component.size,
+                component.edge_count,
+                component.density,
+                hubs.join(" ")
+            ));
+        }
+        self.overlay = Overlay::Text {
+            title: "Connected components".into(),
+            body,
+            scroll: 0,
+        };
+    }
+
+    fn open_graph_bridges_overlay(&mut self) {
+        let Some(workspace) = self.workspace.as_ref() else {
+            self.status = "Open an investigation first.".into();
+            return;
+        };
+        let report = crate::query::bridges_view(workspace);
+        let mut body = format!(
+            "Bridges: {}\nArticulation points: {}\n\n",
+            report.bridges.len(),
+            report.articulation_points.len()
+        );
+        body.push_str("Bridges (chokepoint edges)\n");
+        if report.bridges.is_empty() {
+            body.push_str("  (none)\n");
+        }
+        for bridge in report.bridges.iter().take(40) {
+            let from = workspace
+                .ref_of(bridge.from_id)
+                .map(|reference| reference.to_string())
+                .unwrap_or_else(|| bridge.from_id.to_string());
+            let to = workspace
+                .ref_of(bridge.to_id)
+                .map(|reference| reference.to_string())
+                .unwrap_or_else(|| bridge.to_id.to_string());
+            body.push_str(&format!(
+                "  {} {} → {}  split={}/{}\n",
+                bridge.relationship_kind, from, to, bridge.split_sizes.0, bridge.split_sizes.1
+            ));
+        }
+        body.push_str("\nArticulation points\n");
+        if report.articulation_points.is_empty() {
+            body.push_str("  (none)\n");
+        }
+        for point in report.articulation_points.iter().take(40) {
+            let reference = workspace
+                .ref_of(point.entity_id)
+                .map(|value| value.to_string())
+                .unwrap_or_default();
+            body.push_str(&format!(
+                "  {} {}  degree={}  components_created={}\n",
+                reference, point.value, point.degree, point.components_created
+            ));
+        }
+        self.overlay = Overlay::Text {
+            title: "Bridges & chokepoints".into(),
+            body,
+            scroll: 0,
+        };
+    }
+
+    fn open_graph_path_form(&mut self) {
+        if self.selected_entity_id().is_none() {
+            self.status = "Select an entity first (Entities or Graph).".into();
+            return;
+        }
+        self.overlay = Overlay::Form(FormState::new(
+            FormKind::GraphPath,
+            vec![field(
+                "To entity",
+                "",
+                "E-n, UUID, or exact value — path from the selection",
+            )],
+        ));
+    }
+
+    fn open_graph_common_form(&mut self) {
+        if self.selected_entity_id().is_none() {
+            self.status = "Select an entity first (Entities or Graph).".into();
+            return;
+        }
+        self.overlay = Overlay::Form(FormState::new(
+            FormKind::GraphCommon,
+            vec![field(
+                "Other entity",
+                "",
+                "E-n, UUID, or exact value — common neighbors with the selection",
+            )],
+        ));
+    }
+
+    fn submit_graph_path_form(&mut self, values: &[String]) -> Result<()> {
+        let Some(from_id) = self.selected_entity_id() else {
+            self.status = "Select an entity first.".into();
+            return Ok(());
+        };
+        let to = values.first().map(String::as_str).unwrap_or("").trim();
+        if to.is_empty() {
+            self.status = "Enter a destination entity.".into();
+            return Ok(());
+        }
+        let Some(workspace) = self.workspace.as_ref() else {
+            return Ok(());
+        };
+        let from = workspace
+            .ref_of(from_id)
+            .map(|reference| reference.to_string())
+            .unwrap_or_else(|| from_id.to_string());
+        let report = crate::query::shortest_paths_view(workspace, &from, to, false, None, None)
+            .map_err(|error| eyre!("{error}"))?;
+        let mut body = format!(
+            "From {} to {} ({})\n{} path(s)\n\n",
+            from,
+            to,
+            report.direction.as_str(),
+            report.paths.len()
+        );
+        if report.paths.is_empty() {
+            body.push_str("No path within hop limit.\n");
+        }
+        for (index, path) in report.paths.iter().enumerate() {
+            let labels: Vec<String> = path
+                .entity_ids
+                .iter()
+                .map(|id| {
+                    workspace
+                        .ref_of(*id)
+                        .map(|reference| reference.to_string())
+                        .unwrap_or_else(|| id.to_string())
+                })
+                .collect();
+            body.push_str(&format!(
+                "[{}] {} hop(s): {}\n",
+                index + 1,
+                path.hops,
+                labels.join(" → ")
+            ));
+        }
+        self.overlay = Overlay::Text {
+            title: "Shortest paths".into(),
+            body,
+            scroll: 0,
+        };
+        Ok(())
+    }
+
+    fn submit_graph_common_form(&mut self, values: &[String]) -> Result<()> {
+        let Some(left_id) = self.selected_entity_id() else {
+            self.status = "Select an entity first.".into();
+            return Ok(());
+        };
+        let right = values.first().map(String::as_str).unwrap_or("").trim();
+        if right.is_empty() {
+            self.status = "Enter another entity.".into();
+            return Ok(());
+        }
+        let Some(workspace) = self.workspace.as_ref() else {
+            return Ok(());
+        };
+        let left = workspace
+            .ref_of(left_id)
+            .map(|reference| reference.to_string())
+            .unwrap_or_else(|| left_id.to_string());
+        let report = crate::query::common_neighbors_view(workspace, &left, right)
+            .map_err(|error| eyre!("{error}"))?;
+        let mut body = format!(
+            "{} ∩ {}\njaccard={:.4}  adamic_adar={:.4}\n\n",
+            left, right, report.jaccard_similarity, report.adamic_adar
+        );
+        if report.neighbors.is_empty() {
+            body.push_str("No shared neighbors.\n");
+        }
+        for neighbor in &report.neighbors {
+            let reference = workspace
+                .ref_of(neighbor.entity_id)
+                .map(|value| value.to_string())
+                .unwrap_or_default();
+            body.push_str(&format!(
+                "  {} {} {}  degree={}\n",
+                reference, neighbor.kind, neighbor.value, neighbor.degree
+            ));
+        }
+        self.overlay = Overlay::Text {
+            title: "Common neighbors".into(),
+            body,
+            scroll: 0,
+        };
+        Ok(())
     }
 
     fn open_playbook_form(&mut self, kind: FormKind) {

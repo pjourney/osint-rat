@@ -286,6 +286,11 @@ pub enum Command {
         #[arg(long)]
         link: Option<String>,
     },
+    /// Graph intelligence: shortest paths, common neighbors, components, bridges.
+    Graph {
+        #[command(subcommand)]
+        command: GraphCommand,
+    },
     /// Full-text search across entities, sources, findings, notes, and events.
     Search {
         /// Investigation name, UUID, or unique UUID prefix.
@@ -372,6 +377,50 @@ pub enum EntityCommand {
         investigation: String,
         /// Entity short reference (`E-1`) or UUID.
         entity: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum GraphCommand {
+    /// Shortest simple paths between two entities.
+    Path {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// From entity (`E-n`, UUID, or exact value).
+        from: String,
+        /// To entity (`E-n`, UUID, or exact value).
+        to: String,
+        /// Follow relationship direction only.
+        #[arg(long)]
+        directed: bool,
+        /// Maximum hops (default 8).
+        #[arg(long)]
+        max_hops: Option<usize>,
+        /// Maximum equal-length paths to return (default 3, max 10).
+        #[arg(long)]
+        max_paths: Option<usize>,
+    },
+    /// Shared undirected neighbors and similarity scores.
+    Common {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Left entity (`E-n`, UUID, or exact value).
+        left: String,
+        /// Right entity (`E-n`, UUID, or exact value).
+        right: String,
+    },
+    /// Weakly connected components.
+    Components {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Omit components smaller than this size from the listing.
+        #[arg(long)]
+        min_size: Option<usize>,
+    },
+    /// Bridges and articulation points (chokepoints).
+    Bridges {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
     },
 }
 
@@ -704,6 +753,7 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
             kind.as_deref(),
             link.as_deref(),
         ),
+        Some(Command::Graph { ref command }) => graph_command(&cli, command),
         Some(Command::Search {
             ref investigation,
             ref query,
@@ -2298,6 +2348,212 @@ fn search_command(
     Ok(())
 }
 
+fn graph_command(cli: &Cli, command: &GraphCommand) -> Result<()> {
+    match command {
+        GraphCommand::Path {
+            investigation,
+            from,
+            to,
+            directed,
+            max_hops,
+            max_paths,
+        } => graph_path_command(
+            cli,
+            investigation,
+            from,
+            to,
+            *directed,
+            *max_hops,
+            *max_paths,
+        ),
+        GraphCommand::Common {
+            investigation,
+            left,
+            right,
+        } => graph_common_command(cli, investigation, left, right),
+        GraphCommand::Components {
+            investigation,
+            min_size,
+        } => graph_components_command(cli, investigation, *min_size),
+        GraphCommand::Bridges { investigation } => graph_bridges_command(cli, investigation),
+    }
+}
+
+fn graph_path_command(
+    cli: &Cli,
+    query: &str,
+    from: &str,
+    to: &str,
+    directed: bool,
+    max_hops: Option<usize>,
+    max_paths: Option<usize>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let workspace = Workspace::new(data);
+    let report =
+        crate::query::shortest_paths_view(&workspace, from, to, directed, max_hops, max_paths)
+            .map_err(user_err)?;
+    if cli.json {
+        return print_json(&report);
+    }
+    println!(
+        "PATH  {} → {}  {}  max_hops={}  {} path(s)",
+        from,
+        to,
+        report.direction.as_str(),
+        report.max_hops,
+        report.paths.len()
+    );
+    if report.paths.is_empty() {
+        println!("  No path.");
+        return Ok(());
+    }
+    for (index, path) in report.paths.iter().enumerate() {
+        let labels: Vec<String> = path
+            .entity_ids
+            .iter()
+            .map(|id| {
+                workspace
+                    .ref_of(*id)
+                    .map(|reference| reference.to_string())
+                    .unwrap_or_else(|| id.to_string())
+            })
+            .collect();
+        println!(
+            "  [{}] {} hop(s): {}",
+            index + 1,
+            path.hops,
+            labels.join(" → ")
+        );
+        for step in &path.steps {
+            let mark = if step.reversed { "←" } else { "→" };
+            println!(
+                "      {} {} {} ({})",
+                mark,
+                step.relationship_kind,
+                step.relationship_id,
+                step.provenance.as_str()
+            );
+        }
+    }
+    Ok(())
+}
+
+fn graph_common_command(cli: &Cli, query: &str, left: &str, right: &str) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let workspace = Workspace::new(data);
+    let report = crate::query::common_neighbors_view(&workspace, left, right).map_err(user_err)?;
+    if cli.json {
+        return print_json(&report);
+    }
+    println!(
+        "COMMON  {} ∩ {}  jaccard={:.4}  adamic_adar={:.4}  {} neighbor(s)",
+        left,
+        right,
+        report.jaccard_similarity,
+        report.adamic_adar,
+        report.neighbors.len()
+    );
+    for neighbor in &report.neighbors {
+        let reference = workspace
+            .ref_of(neighbor.entity_id)
+            .map(|value| value.to_string())
+            .unwrap_or_default();
+        println!(
+            "  {:<6} {:<10} {:<24} degree={}",
+            reference, neighbor.kind, neighbor.value, neighbor.degree
+        );
+    }
+    Ok(())
+}
+
+fn graph_components_command(cli: &Cli, query: &str, min_size: Option<usize>) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let workspace = Workspace::new(data);
+    let report = crate::query::components_view(&workspace, min_size);
+    if cli.json {
+        return print_json(&report);
+    }
+    println!(
+        "COMPONENTS  total={}  isolated={}  listed={}",
+        report.total_components,
+        report.isolated_count,
+        report.components.len()
+    );
+    for component in &report.components {
+        let hubs: Vec<String> = component
+            .top_hubs
+            .iter()
+            .map(|hub| {
+                format!(
+                    "{}({})",
+                    workspace
+                        .ref_of(hub.entity_id)
+                        .map(|reference| reference.to_string())
+                        .unwrap_or_else(|| hub.value.clone()),
+                    hub.degree
+                )
+            })
+            .collect();
+        println!(
+            "  #{} size={} edges={} density={:.3} hubs={}",
+            component.index,
+            component.size,
+            component.edge_count,
+            component.density,
+            hubs.join(",")
+        );
+    }
+    Ok(())
+}
+
+fn graph_bridges_command(cli: &Cli, query: &str) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let workspace = Workspace::new(data);
+    let report = crate::query::bridges_view(&workspace);
+    if cli.json {
+        return print_json(&report);
+    }
+    println!(
+        "BRIDGES  {} bridge(s)  {} articulation point(s)",
+        report.bridges.len(),
+        report.articulation_points.len()
+    );
+    for bridge in &report.bridges {
+        let from = workspace
+            .ref_of(bridge.from_id)
+            .map(|reference| reference.to_string())
+            .unwrap_or_else(|| bridge.from_id.to_string());
+        let to = workspace
+            .ref_of(bridge.to_id)
+            .map(|reference| reference.to_string())
+            .unwrap_or_else(|| bridge.to_id.to_string());
+        println!(
+            "  bridge {} {} → {}  split={}/{}",
+            bridge.relationship_kind, from, to, bridge.split_sizes.0, bridge.split_sizes.1
+        );
+    }
+    for point in &report.articulation_points {
+        let reference = workspace
+            .ref_of(point.entity_id)
+            .map(|value| value.to_string())
+            .unwrap_or_default();
+        println!(
+            "  artic {} {}  degree={}  components_created={}",
+            reference, point.value, point.degree, point.components_created
+        );
+    }
+    Ok(())
+}
+
 fn search_around_command(
     cli: &Cli,
     query: &str,
@@ -2939,6 +3195,39 @@ mod tests {
         assert!(matches!(
             around.command,
             Some(Command::SearchAround { hops: Some(2), .. })
+        ));
+        let graph_path = Cli::try_parse_from([
+            "os-int",
+            "graph",
+            "path",
+            "Case",
+            "E-1",
+            "E-2",
+            "--directed",
+            "--max-hops",
+            "4",
+            "--max-paths",
+            "2",
+        ])
+        .expect("graph path");
+        assert!(matches!(
+            graph_path.command,
+            Some(Command::Graph {
+                command: GraphCommand::Path {
+                    directed: true,
+                    max_hops: Some(4),
+                    max_paths: Some(2),
+                    ..
+                }
+            })
+        ));
+        let graph_bridges =
+            Cli::try_parse_from(["os-int", "graph", "bridges", "Case"]).expect("graph bridges");
+        assert!(matches!(
+            graph_bridges.command,
+            Some(Command::Graph {
+                command: GraphCommand::Bridges { .. }
+            })
         ));
         let search = Cli::try_parse_from([
             "os-int",
