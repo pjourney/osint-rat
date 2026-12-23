@@ -114,11 +114,40 @@
         }
       }
     },
+    "/v1/investigations/{id}/entities/{entity_id}/conflicts": {
+      "get": {
+        "summary": "Unresolved property conflicts on an entity (post-merge inspection)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "entity_id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Entity UUID or short ref (E-n)" }
+        ],
+        "responses": {
+          "200": { "description": "Property conflicts (keys with competing active values)" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or entity" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/resolutions/suggestions": {
+      "get": {
+        "summary": "Scored merge suggestions with structured evidence and pre-merge conflicts (never auto-applied)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "Suggestions with evidence and conflicts arrays" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
     "/v1/investigations/{id}/resolutions/suggest": {
       "get": {
-        "summary": "Scored merge suggestions (never auto-applied)",
+        "summary": "Alias of /resolutions/suggestions",
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "Suggestions" } }
+        "responses": {
+          "200": { "description": "Suggestions with evidence and conflicts arrays" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
       }
     },
     "/v1/investigations/{id}/actions": {

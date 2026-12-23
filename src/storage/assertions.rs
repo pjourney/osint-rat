@@ -7,7 +7,8 @@ use uuid::Uuid;
 use super::rows::{RowExt, id, opt_id, opt_ts, ts};
 use super::{Store, touch_investigation};
 use crate::model::{
-    Confidence, Fields, NewPropertyAssertion, PropertyAssertion, Provenance, Timestamp,
+    Confidence, Fields, NewPropertyAssertion, PropertyAssertion, PropertyConflict, Provenance,
+    Timestamp, detect_property_conflicts,
 };
 
 /// Appends assertions for every field, keeping `entities.fields` in sync.
@@ -403,6 +404,24 @@ impl Store {
             include_history,
         )?)
     }
+
+    /// Unresolved competing active assertions on one entity (post-merge inspection).
+    pub fn entity_conflicts(&self, entity_id: Uuid) -> Result<Vec<PropertyConflict>> {
+        let assertions = self.list_property_assertions(entity_id, false)?;
+        Ok(detect_property_conflicts(&assertions, &[entity_id]))
+    }
+
+    /// Competing active assertions across candidate entities (pre-merge preview).
+    pub fn preview_merge_conflicts(&self, entity_ids: &[Uuid]) -> Result<Vec<PropertyConflict>> {
+        if entity_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut assertions = Vec::new();
+        for entity_id in entity_ids {
+            assertions.extend(self.list_property_assertions(*entity_id, false)?);
+        }
+        Ok(detect_property_conflicts(&assertions, entity_ids))
+    }
 }
 
 #[cfg(test)]
@@ -677,6 +696,69 @@ mod tests {
             .find(|entity| entity.id == left)
             .expect("canonical");
         assert_eq!(canonical.fields.get("owner"), Some("Bob"));
+    }
+
+    #[test]
+    fn preview_and_entity_conflicts_surface_competing_values() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Conflict preview", "")
+            .expect("investigation");
+        let left = store
+            .add_entity(
+                investigation.id,
+                EntityKind::Domain,
+                "example.com",
+                Provenance::Collected,
+                None,
+            )
+            .expect("left");
+        let right = store
+            .add_entity(
+                investigation.id,
+                EntityKind::Hostname,
+                "example.com",
+                Provenance::External,
+                None,
+            )
+            .expect("right");
+        store
+            .assert_property(
+                investigation.id,
+                NewPropertyAssertion::new(left, "owner", "Alice", Provenance::Collected),
+            )
+            .expect("left assert");
+        store
+            .assert_property(
+                investigation.id,
+                NewPropertyAssertion::new(right, "owner", "Bob", Provenance::External),
+            )
+            .expect("right assert");
+        let preview = store
+            .preview_merge_conflicts(&[left, right])
+            .expect("preview");
+        assert_eq!(preview.len(), 1);
+        assert_eq!(preview[0].key, "owner");
+        assert_eq!(preview[0].assertions.len(), 2);
+        store
+            .resolve_entities(
+                investigation.id,
+                &[left, right],
+                left,
+                "same host",
+                "tester",
+            )
+            .expect("merge");
+        let post = store.entity_conflicts(left).expect("post-merge");
+        assert_eq!(post.len(), 1);
+        assert_eq!(post[0].key, "owner");
+        assert_eq!(post[0].assertions.len(), 2);
+        assert!(
+            store
+                .entity_conflicts(right)
+                .expect("constituent")
+                .is_empty()
+        );
     }
 
     #[test]

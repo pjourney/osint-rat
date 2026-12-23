@@ -93,6 +93,81 @@ impl ResolutionRejection {
     }
 }
 
+/// Structured evidence that explains why a suggestion was scored.
+///
+/// [`ResolutionSuggestion::reason`] is derived from this list and must stay consistent with it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum MatchEvidence {
+    /// Entities share a normalized canonical value for the same identity kind.
+    CanonicalValueMatch {
+        /// Grouping category (`domain_or_hostname`, `url_or_repository`, `ip`, `email`).
+        kind: String,
+        canonical: String,
+        left_value: String,
+        right_value: String,
+    },
+    /// A username entity matches the path handle of a known profile URL.
+    UsernameProfileUrl {
+        username: String,
+        profile_url: String,
+        handle: String,
+    },
+}
+
+impl MatchEvidence {
+    /// Stable sort key so evidence arrays serialize deterministically.
+    fn sort_key(&self) -> (u8, String, String, String, String) {
+        match self {
+            MatchEvidence::CanonicalValueMatch {
+                kind,
+                canonical,
+                left_value,
+                right_value,
+            } => (
+                0,
+                kind.clone(),
+                canonical.clone(),
+                left_value.clone(),
+                right_value.clone(),
+            ),
+            MatchEvidence::UsernameProfileUrl {
+                username,
+                profile_url,
+                handle,
+            } => (
+                1,
+                username.clone(),
+                profile_url.clone(),
+                handle.clone(),
+                String::new(),
+            ),
+        }
+    }
+
+    pub fn display_line(&self) -> String {
+        match self {
+            MatchEvidence::CanonicalValueMatch {
+                kind,
+                canonical,
+                left_value,
+                right_value,
+            } => {
+                if left_value == right_value {
+                    format!("canonical {kind}: {canonical}")
+                } else {
+                    format!("canonical {kind}: {left_value} ≈ {right_value} ({canonical})")
+                }
+            }
+            MatchEvidence::UsernameProfileUrl {
+                username,
+                profile_url,
+                handle,
+            } => format!("username {username} ↔ profile {profile_url} (handle {handle})"),
+        }
+    }
+}
+
 /// A scored, human-reviewed merge candidate. Never applied automatically.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResolutionSuggestion {
@@ -100,6 +175,9 @@ pub struct ResolutionSuggestion {
     pub score: u32,
     pub rule: SuggestionRule,
     pub reason: String,
+    /// Ordered evidence items that justify `reason` / `rule`.
+    #[serde(default)]
+    pub evidence: Vec<MatchEvidence>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -341,6 +419,7 @@ fn push_same_canonical_value(out: &mut Vec<ResolutionSuggestion>, data: &Investi
         host_groups,
         95,
         SuggestionRule::SameCanonicalValue,
+        "domain_or_hostname",
         "same canonical domain or hostname",
     );
     emit_groups(
@@ -349,6 +428,7 @@ fn push_same_canonical_value(out: &mut Vec<ResolutionSuggestion>, data: &Investi
         url_groups,
         90,
         SuggestionRule::SameCanonicalValue,
+        "url_or_repository",
         "same canonical URL or repository URL",
     );
     emit_groups(
@@ -357,6 +437,7 @@ fn push_same_canonical_value(out: &mut Vec<ResolutionSuggestion>, data: &Investi
         ip_groups,
         95,
         SuggestionRule::SameCanonicalValue,
+        "ip",
         "same canonical IP",
     );
     emit_groups(
@@ -365,6 +446,7 @@ fn push_same_canonical_value(out: &mut Vec<ResolutionSuggestion>, data: &Investi
         email_groups,
         85,
         SuggestionRule::SameCanonicalValue,
+        "email",
         "same canonical email",
     );
 }
@@ -375,6 +457,7 @@ fn emit_groups(
     groups: HashMap<String, Vec<Uuid>>,
     score: u32,
     rule: SuggestionRule,
+    kind: &str,
     reason: &str,
 ) {
     for (value, ids) in groups {
@@ -382,11 +465,13 @@ fn emit_groups(
         if ids.len() < 2 {
             continue;
         }
+        let evidence = canonical_value_evidence(data, &ids, kind, &value);
         out.push(ResolutionSuggestion {
             entity_ids: ids,
             score,
             rule,
-            reason: format!("{reason} ({value})"),
+            reason: reason_from_evidence(&evidence, &format!("{reason} ({value})")),
+            evidence,
         });
     }
 }
@@ -411,18 +496,79 @@ fn push_username_profile_urls(out: &mut Vec<ResolutionSuggestion>, data: &Invest
             if let Some(extracted) = profile_username(&url.value)
                 && extracted == handle
             {
+                let mut evidence = vec![MatchEvidence::UsernameProfileUrl {
+                    username: username.display_name().to_string(),
+                    profile_url: url.display_name().to_string(),
+                    handle: handle.clone(),
+                }];
+                sort_evidence(&mut evidence);
+                let fallback = format!(
+                    "username {} matches profile URL {}",
+                    username.display_name(),
+                    url.display_name()
+                );
                 out.push(ResolutionSuggestion {
                     entity_ids: order_suggestion_ids(data, &[username.id, url.id]),
                     score: 80,
                     rule: SuggestionRule::UsernameProfileUrl,
-                    reason: format!(
-                        "username {} matches profile URL {}",
-                        username.display_name(),
-                        url.display_name()
-                    ),
+                    reason: reason_from_evidence(&evidence, &fallback),
+                    evidence,
                 });
             }
         }
+    }
+}
+
+fn canonical_value_evidence(
+    data: &InvestigationData,
+    ids: &[Uuid],
+    kind: &str,
+    canonical: &str,
+) -> Vec<MatchEvidence> {
+    let left_value = entity_value(data, ids.first().copied()).unwrap_or_else(|| canonical.into());
+    let right_value = entity_value(data, ids.get(1).copied()).unwrap_or_else(|| canonical.into());
+    let mut evidence = vec![MatchEvidence::CanonicalValueMatch {
+        kind: kind.into(),
+        canonical: canonical.into(),
+        left_value,
+        right_value,
+    }];
+    sort_evidence(&mut evidence);
+    evidence
+}
+
+fn entity_value(data: &InvestigationData, entity_id: Option<Uuid>) -> Option<String> {
+    let entity_id = entity_id?;
+    data.entities
+        .iter()
+        .find(|entity| entity.id == entity_id)
+        .map(|entity| entity.value.clone())
+}
+
+fn sort_evidence(evidence: &mut [MatchEvidence]) {
+    evidence.sort_by_key(MatchEvidence::sort_key);
+}
+
+fn reason_from_evidence(evidence: &[MatchEvidence], fallback: &str) -> String {
+    match evidence.first() {
+        Some(MatchEvidence::CanonicalValueMatch {
+            kind, canonical, ..
+        }) => {
+            let label = match kind.as_str() {
+                "domain_or_hostname" => "same canonical domain or hostname",
+                "url_or_repository" => "same canonical URL or repository URL",
+                "ip" => "same canonical IP",
+                "email" => "same canonical email",
+                other => other,
+            };
+            format!("{label} ({canonical})")
+        }
+        Some(MatchEvidence::UsernameProfileUrl {
+            username,
+            profile_url,
+            ..
+        }) => format!("username {username} matches profile URL {profile_url}"),
+        None => fallback.to_string(),
     }
 }
 
@@ -675,14 +821,30 @@ mod tests {
         let host = entity(EntityKind::Hostname, "example.com");
         let data = data_with(vec![domain.clone(), host.clone()]);
         let actual = suggest_resolutions(&data);
-        assert!(
-            actual.iter().any(|item| {
+        let pair = actual
+            .iter()
+            .find(|item| {
                 item.rule == SuggestionRule::SameCanonicalValue
                     && item.entity_ids.contains(&domain.id)
                     && item.entity_ids.contains(&host.id)
                     && item.score >= 90
-            }),
-            "{actual:?}"
+            })
+            .expect("same-host suggestion");
+        assert!(
+            matches!(
+                pair.evidence.as_slice(),
+                [MatchEvidence::CanonicalValueMatch {
+                    kind,
+                    canonical,
+                    ..
+                }] if kind == "domain_or_hostname" && canonical == "example.com"
+            ),
+            "{:?}",
+            pair.evidence
+        );
+        assert_eq!(
+            pair.reason,
+            "same canonical domain or hostname (example.com)"
         );
     }
 
@@ -692,12 +854,58 @@ mod tests {
         let url = entity(EntityKind::Url, "https://github.com/octocat");
         let data = data_with(vec![user.clone(), url.clone()]);
         let actual = suggest_resolutions(&data);
-        assert!(
-            actual.iter().any(|item| {
+        let pair = actual
+            .iter()
+            .find(|item| {
                 item.rule == SuggestionRule::UsernameProfileUrl
                     && item.entity_ids.contains(&user.id)
                     && item.entity_ids.contains(&url.id)
-            }),
+            })
+            .expect("username profile suggestion");
+        assert!(
+            matches!(
+                pair.evidence.as_slice(),
+                [MatchEvidence::UsernameProfileUrl {
+                    handle,
+                    ..
+                }] if handle == "octocat"
+            ),
+            "{:?}",
+            pair.evidence
+        );
+        assert!(
+            pair.reason.contains("octocat") && pair.reason.contains("github.com"),
+            "{}",
+            pair.reason
+        );
+    }
+
+    #[test]
+    fn every_active_suggestion_rule_emits_typed_evidence() {
+        let domain = entity(EntityKind::Domain, "example.com");
+        let host = entity(EntityKind::Hostname, "example.com");
+        let user = entity(EntityKind::Username, "octocat");
+        let url = entity(EntityKind::Url, "https://github.com/octocat");
+        let data = data_with(vec![domain, host, user, url]);
+        let actual = suggest_resolutions(&data);
+        assert!(actual.iter().any(|item| {
+            item.rule == SuggestionRule::SameCanonicalValue
+                && item
+                    .evidence
+                    .iter()
+                    .any(|evidence| matches!(evidence, MatchEvidence::CanonicalValueMatch { .. }))
+        }));
+        assert!(actual.iter().any(|item| {
+            item.rule == SuggestionRule::UsernameProfileUrl
+                && item
+                    .evidence
+                    .iter()
+                    .any(|evidence| matches!(evidence, MatchEvidence::UsernameProfileUrl { .. }))
+        }));
+        assert!(
+            actual
+                .iter()
+                .all(|item| !item.evidence.is_empty() && !item.reason.is_empty()),
             "{actual:?}"
         );
     }

@@ -101,7 +101,7 @@ A useful order:
 | Publish a community collector or playbook | [plugins.md](plugins.md), templates under `examples/community/` |
 | Change release artifacts or the install one-liner | `.github/workflows/release.yml`, `scripts/install.sh`, [install.md](install.md) |
 | Change geo fields or GeoJSON | `model/geo.rs`, `src/geo/`, IP/RDAP collectors, `os-int export --format geojson` |
-| Change merge, unresolve, reject, or suggestion rules | `model/resolution.rs` (bags + scoring + not-same pairs), `storage/resolution.rs`, then `app/resolution.rs` and Object View |
+| Change merge, unresolve, reject, suggestion rules, or property conflicts | `model/resolution.rs` (bags + scoring + `MatchEvidence`), `model/assertion.rs` (`detect_property_conflicts`), `storage/resolution.rs` / `storage/assertions.rs`, then CLI/API/TUI Review |
 | Add a palette command | `app/commands.rs` (`in_palette: true`), then handle the id in `App::run_command` |
 | Change a colour or theme | `tui/theme.rs` only (`Color::` is forbidden elsewhere). Preview with `os-int theme preview` or palette `:theme` (`y` saves, Esc reverts). WCAG and colour-blind floors are tests in that file. Phosphor may enable an optional scanline (`ui.scanline`); it never encodes data. |
 | Add or change an animation | `tui/motion.rs` (`CATALOGUE` plus a row in [UX_REVAMP_PLAN.md](UX_REVAMP_PLAN.md) §8.2). `ui.motion = full \| reduced \| off`. `--plain`, `OS_INT_PLAIN`, `NO_COLOR`, and `TERM=dumb` force off. |
