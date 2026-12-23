@@ -1,6 +1,6 @@
 {
   "format": "os-int-investigation",
-  "format_version": 4,
+  "format_version": 5,
   "exported_at": "2024-06-15T12:00:00.000+00:00",
   "data": {
     "investigation": {
@@ -1166,6 +1166,7 @@
         ]
       }
     ],
-    "members": []
+    "members": [],
+    "property_assertions": []
   }
 }

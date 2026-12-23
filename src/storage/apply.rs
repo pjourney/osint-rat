@@ -14,8 +14,8 @@ use super::evidence::{
     insert_source, insert_timeline_event, mark_source_seen, sync_collected_finding,
 };
 use super::graph::{
-    link_entity_source, link_page_entity, link_relationship_source, merge_entity_fields,
-    upsert_entity, upsert_relationship,
+    link_entity_source, link_page_entity, link_relationship_source, upsert_entity,
+    upsert_relationship,
 };
 use super::touch_investigation;
 use crate::model::{
@@ -401,11 +401,28 @@ fn apply_entities(
             provenance,
             entity.label.as_deref(),
         )?;
-        merge_entity_fields(connection, entity_id, &entity.fields)?;
+        let source_id = entity
+            .sources
+            .iter()
+            .find_map(|key| summary.source_ids.get(*key).copied());
         for key in &entity.sources {
-            if let Some(source_id) = summary.source_ids.get(*key) {
-                link_entity_source(connection, entity_id, *source_id)?;
+            if let Some(linked) = summary.source_ids.get(*key) {
+                link_entity_source(connection, entity_id, *linked)?;
             }
+        }
+        if entity.fields.is_empty() {
+            // Keep the empty projection untouched.
+        } else {
+            super::assertions::assert_fields_on(
+                connection,
+                context.investigation_id,
+                entity_id,
+                &entity.fields,
+                provenance,
+                crate::model::Confidence::Unknown,
+                source_id,
+                "",
+            )?;
         }
         if entity.link_to_page
             && let Some(page_id) = context.page_id

@@ -127,6 +127,10 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
             get(get_object),
         )
         .route(
+            "/v1/investigations/{id}/entities/{entity_id}/assertions",
+            get(list_entity_assertions),
+        )
+        .route(
             "/v1/investigations/{id}/search-around",
             get(search_around_handler),
         )
@@ -222,6 +226,35 @@ async fn get_object(
     let view =
         object_view_for_ref(&store, investigation.id, &reference).map_err(ApiError::not_found)?;
     Ok(Json(view))
+}
+
+#[derive(Debug, Deserialize)]
+struct AssertionsQuery {
+    #[serde(default)]
+    include_history: bool,
+}
+
+async fn list_entity_assertions(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, entity_id)): Path<(String, String)>,
+    Query(query): Query<AssertionsQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    let resolved =
+        crate::query::parse_entity_seed(&workspace, &entity_id).map_err(ApiError::not_found)?;
+    let assertions = store
+        .list_property_assertions(resolved, query.include_history)
+        .map_err(ApiError::not_found)?;
+    Ok(Json(serde_json::json!({ "assertions": assertions })))
 }
 
 #[derive(Debug, Deserialize)]
@@ -877,5 +910,82 @@ mod tests {
             .await
             .expect("bad kind");
         assert_eq!(bad_kind.status(), reqwest::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn entity_assertions_endpoint_auth_and_history() {
+        let mut store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let data = store.load_investigation(id).expect("load");
+        let entity_id = data.entities[0].id;
+        store
+            .assert_property(
+                id,
+                crate::model::NewPropertyAssertion::new(
+                    entity_id,
+                    "registrar",
+                    "Old",
+                    Provenance::Collected,
+                ),
+            )
+            .expect("first");
+        store
+            .assert_property(
+                id,
+                crate::model::NewPropertyAssertion::new(
+                    entity_id,
+                    "registrar",
+                    "New",
+                    Provenance::Analyst,
+                ),
+            )
+            .expect("second");
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let unauthorized = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/entities/{entity_id}/assertions"
+            ))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let active = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/entities/{entity_id}/assertions"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("active");
+        assert_eq!(active.status(), reqwest::StatusCode::OK);
+        let active_body: serde_json::Value =
+            serde_json::from_slice(&active.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(
+            active_body["assertions"].as_array().expect("array").len(),
+            1
+        );
+        assert_eq!(active_body["assertions"][0]["value"], "New");
+        let history = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/entities/{entity_id}/assertions?include_history=true"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("history");
+        assert_eq!(history.status(), reqwest::StatusCode::OK);
+        let history_body: serde_json::Value =
+            serde_json::from_slice(&history.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(
+            history_body["assertions"].as_array().expect("array").len(),
+            2
+        );
     }
 }

@@ -264,6 +264,11 @@ pub enum Command {
         #[arg(long)]
         kind: Option<String>,
     },
+    /// Inspect entity property assertions (per-property provenance and history).
+    Entity {
+        #[command(subcommand)]
+        command: EntityCommand,
+    },
     /// Search Around a seed entity and print JSON.
     #[command(name = "search-around")]
     SearchAround {
@@ -347,6 +352,20 @@ pub enum Command {
     },
     /// List tools. Active tools are refused, with no enable option.
     Tools,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum EntityCommand {
+    /// List property assertions for an entity (`E-n` or UUID).
+    Assertions {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Entity short reference (`E-1`) or UUID.
+        entity: String,
+        /// Include superseded history.
+        #[arg(long)]
+        history: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -689,6 +708,7 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
             limit,
             cursor.as_deref(),
         ),
+        Some(Command::Entity { ref command }) => entity_command(&cli, command),
         Some(Command::Resolve { ref command }) => resolve_command(&cli, command),
         Some(Command::Serve {
             ref bind,
@@ -2078,6 +2098,79 @@ fn objects_command(cli: &Cli, query: &str, kind: Option<&str>) -> Result<()> {
         .map_err(user_err)?;
     let objects = crate::query::list_objects(&workspace, parsed.as_ref());
     print_json(&objects)
+}
+
+fn entity_command(cli: &Cli, command: &EntityCommand) -> Result<()> {
+    match command {
+        EntityCommand::Assertions {
+            investigation,
+            entity,
+            history,
+        } => entity_assertions_command(cli, investigation, entity, *history),
+    }
+}
+
+fn entity_assertions_command(
+    cli: &Cli,
+    investigation_query: &str,
+    entity_query: &str,
+    include_history: bool,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(investigation_query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let workspace = Workspace::new(data);
+    let entity_id = resolve_entity_query(&workspace, entity_query)?;
+    let assertions = runtime
+        .store
+        .list_property_assertions(entity_id, include_history)
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&assertions);
+    }
+    if assertions.is_empty() {
+        println!("(no property assertions)");
+        return Ok(());
+    }
+    println!(
+        "{:<16} {:<24} {:<4} {:<8} {:<10} {:<24} STATE",
+        "KEY", "VALUE", "PROV", "CONF", "SOURCE", "ASSERTED"
+    );
+    for assertion in &assertions {
+        let source = assertion
+            .source_id
+            .and_then(|id| workspace.ref_of(id))
+            .map(|reference| reference.to_string())
+            .unwrap_or_else(|| "-".into());
+        let state = if assertion.is_active() {
+            "active".to_string()
+        } else {
+            match assertion.superseded_by {
+                Some(id) => format!("superseded→{id}"),
+                None => "superseded".into(),
+            }
+        };
+        println!(
+            "{:<16} {:<24} {:<4} {:<8} {:<10} {:<24} {}",
+            truncate_cli(&assertion.key, 16),
+            truncate_cli(&assertion.value, 24),
+            assertion.provenance.badge(),
+            assertion.confidence.as_str(),
+            source,
+            assertion.asserted_at.to_rfc3339(),
+            state
+        );
+    }
+    Ok(())
+}
+
+fn truncate_cli(value: &str, width: usize) -> String {
+    if value.chars().count() <= width {
+        return value.to_string();
+    }
+    let mut truncated: String = value.chars().take(width.saturating_sub(1)).collect();
+    truncated.push('…');
+    truncated
 }
 
 fn search_command(

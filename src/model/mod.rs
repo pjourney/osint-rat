@@ -9,6 +9,7 @@
 
 pub mod agent;
 pub mod artifact;
+pub mod assertion;
 pub mod audit;
 pub mod batch;
 pub mod collaboration;
@@ -39,13 +40,16 @@ pub mod workspace;
 
 pub use agent::{AgentAction, AgentRun, Proposal, ProposalStatus};
 pub use artifact::{Artifact, ArtifactKind};
+pub use assertion::{NewPropertyAssertion, PropertyAssertion};
 pub use audit::{AuditEntry, AuditKind};
 pub use batch::{
     EntityKey, EvidenceBatch, NewArtifact, NewCollectedFinding, NewEntity, NewRelationship,
     NewSource, NewTimelineEvent, SourceKey,
 };
 pub use collaboration::{CONFLICT_POLICY, Member, Role, same_user};
-pub use common::{Confidence, Fields, Provenance, ProvenanceError, Timestamp, now};
+pub use common::{
+    Confidence, ConfidenceError, Fields, Provenance, ProvenanceError, Timestamp, now,
+};
 pub use cooccur::{
     CoOccurrence, CoOccurrenceKind, CoOccurrenceQuery, DEFAULT_WINDOW, MAX_WINDOW_HOURS, co_occur,
     event_involves, intervals_overlap,

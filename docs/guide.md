@@ -565,7 +565,7 @@ os-int import ./example-corp
 os-int import ./example-corp --rename
 ```
 
-The directory contains `investigation.osint.json` (format `os-int-investigation`, version 4) plus a `files/` tree of the investigation's snapshots, notes artifacts, and reports. Paths inside the manifest are relative. Export and import skip symbolic links in that tree instead of following them. Version-1–3 archives still import (empty `data.resolutions` / `data.events` / `data.audit`; unmarked). Import refuses an archive whose investigation id already exists, unless you pass `--rename`, which assigns a new investigation id, remaps every record UUID (including resolution bags, Events, and audit rows), and copies the files under the new id. `--format geojson` writes a FeatureCollection instead of an archive. `--format stix` writes a STIX 2.1 bundle (see [connectors.md](connectors.md#stix-21)). The JSON fields, ingest batch, and version-bump rules are in [Ontology Exchange Format](ontology-exchange.md). Collaboration and the audit slice: [collaboration.md](collaboration.md).
+The directory contains `investigation.osint.json` (format `os-int-investigation`, version 5) plus a `files/` tree of the investigation's snapshots, notes artifacts, and reports. Paths inside the manifest are relative. Export and import skip symbolic links in that tree instead of following them. Version-1–4 archives still import (empty `data.resolutions` / `data.events` / `data.audit` / `data.property_assertions`; unmarked; ≤4 synthesizes assertions from `entities.fields`). Import refuses an archive whose investigation id already exists, unless you pass `--rename`, which assigns a new investigation id, remaps every record UUID (including resolution bags, Events, audit rows, and property assertions), and copies the files under the new id. `--format geojson` writes a FeatureCollection instead of an archive. `--format stix` writes a STIX 2.1 bundle (see [connectors.md](connectors.md#stix-21)). The JSON fields, ingest batch, and version-bump rules are in [Ontology Exchange Format](ontology-exchange.md). Collaboration and the audit slice: [collaboration.md](collaboration.md).
 
 ## HTTP API and scriptable CLI
 
@@ -574,6 +574,8 @@ The directory contains `investigation.osint.json` (format `os-int-investigation`
 ```bash
 os-int get "Example Corp" E-1
 os-int objects "Example Corp" --kind domain
+os-int entity assertions "Example Corp" E-1
+os-int entity assertions "Example Corp" E-1 --history --json
 os-int search-around "Example Corp" example.com --hops 2
 os-int search "Example Corp" example.com
 os-int resolve suggest "Example Corp"
@@ -620,6 +622,7 @@ os-int [OPTIONS] [COMMAND]
 | `cooccur <name> [--window <hours>]` | Print pairs that share an Event, source, or time window (`--json` supported) |
 | `get <name> <ref>` | Object View JSON for `E-n` / `P-n` |
 | `objects <name> [--kind domain]` | Visible entities as JSON. Unknown `--kind` values are errors, not an empty list |
+| `entity assertions <name> <entity> [--history] [--json]` | Per-property assertions (provenance, confidence, history) |
 | `search-around <name> <seed> [--hops 2]` | Search Around JSON. `<seed>` is `E-n`, a UUID, or a unique entity value |
 | `search <name> <query> [--kind entity\|source\|finding\|note\|event] [--limit N] [--cursor …]` | Case-wide FTS5 search (JSON with `--json`) |
 | `resolve suggest\|propose\|merge\|unresolve\|reject` | Suggestions stay scored; `propose` is pending; `merge` / `reject` are analyst actions |

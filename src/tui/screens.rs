@@ -18,7 +18,7 @@ use super::table::{Align, Column, TableCell, provenance_cells, relative_time, re
 use super::theme::Theme;
 use super::widgets::{
     ellipsize, empty_state, error_panel, input_line, list_from, loading_state, pane_block,
-    pane_title, provenance_glyph, provenance_span, rule_span,
+    pane_title, provenance_glyph, provenance_span, provenance_style, rule_span,
 };
 
 pub fn welcome(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
@@ -2240,12 +2240,19 @@ fn entity_inspector_props(
         lines.push(Line::from(Span::styled("PROPERTIES", theme.header)));
         for (key, value) in entity.fields.iter().take(12) {
             let source_ref = field_footnote(entity, workspace, key, value);
+            let field_provenance = workspace
+                .property_assertion_for(entity.id, key, value)
+                .map(|assertion| assertion.provenance)
+                .unwrap_or(entity.provenance);
             lines.push(Line::from(vec![
                 Span::raw(format!(
                     "  {key:<12}  {}  ",
                     ellipsize(value, 18, theme.glyphs.ascii)
                 )),
-                provenance_glyph(entity.provenance, theme),
+                Span::styled(
+                    format!("[{}]", field_provenance.badge()),
+                    provenance_style(field_provenance, theme),
+                ),
                 Span::styled(source_ref, theme.muted),
             ]));
         }

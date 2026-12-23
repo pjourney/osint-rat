@@ -185,7 +185,7 @@ os-int-learn report "Example Corp" --format json -o /tmp/example-corp.json
 os-int-learn export "Example Corp" -o /tmp/example-corp-export
 ```
 
-The export directory contains `investigation.osint.json` (format version 4) and a `files/` tree. Markings and the audit slice travel with the archive. GeoJSON and co-occurrence are separate:
+The export directory contains `investigation.osint.json` (format version 5) and a `files/` tree. Markings, audit, and property assertions travel with the archive. GeoJSON and co-occurrence are separate:
 
 ```bash
 os-int-learn export "Example Corp" --format geojson -o /tmp/example-corp.geojson

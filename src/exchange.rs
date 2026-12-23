@@ -18,10 +18,11 @@ use crate::storage::Store;
 /// On-disk investigation archive version (`os-int-investigation`).
 ///
 /// Import rejects any archive whose `format_version` is greater than this value.
-/// Version 4 adds `data.audit`, `data.members`, and `investigation.marking`.
+/// Version 5 adds `data.property_assertions` (per-property provenance and history).
+/// Version 4 added `data.audit`, `data.members`, and `investigation.marking`.
 /// Version 3 added `data.events`. Version 2 added `data.resolutions`.
 /// Bump rules: `docs/ontology-exchange.md`.
-pub const FORMAT_VERSION: u32 = 4;
+pub const FORMAT_VERSION: u32 = 5;
 pub const MANIFEST_NAME: &str = "investigation.osint.json";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -193,6 +194,7 @@ fn reassign_ids(data: &mut InvestigationData) {
     let mut resolutions = HashMap::new();
     let mut events = HashMap::new();
     let mut audit = HashMap::new();
+    let mut assertions = HashMap::new();
     let mut threads = HashMap::new();
     for page in &mut data.pages {
         page.id = next_id(&mut pages, page.id);
@@ -250,6 +252,10 @@ fn reassign_ids(data: &mut InvestigationData) {
     for entry in &mut data.audit {
         entry.id = next_id(&mut audit, entry.id);
         entry.investigation_id = new_investigation;
+    }
+    for assertion in &mut data.property_assertions {
+        assertion.id = next_id(&mut assertions, assertion.id);
+        assertion.investigation_id = new_investigation;
     }
     for member in &mut data.members {
         member.investigation_id = new_investigation;
@@ -310,11 +316,17 @@ fn reassign_ids(data: &mut InvestigationData) {
         event.page_id = mapped_opt(&pages, event.page_id);
         remap_uuid_list(&entities, &mut event.entity_ids);
     }
+    for assertion in &mut data.property_assertions {
+        assertion.entity_id = mapped(&entities, assertion.entity_id);
+        assertion.source_id = mapped_opt(&sources, assertion.source_id);
+        assertion.superseded_by = mapped_opt(&assertions, assertion.superseded_by);
+    }
     for entry in &mut data.audit {
         remap_uuid_list(&entities, &mut entry.target_ids);
         remap_uuid_list(&resolutions, &mut entry.target_ids);
         remap_uuid_list(&proposals, &mut entry.target_ids);
         remap_uuid_list(&audit, &mut entry.target_ids);
+        remap_uuid_list(&assertions, &mut entry.target_ids);
     }
 }
 
@@ -498,7 +510,7 @@ mod tests {
         let text = fs::read_to_string(export_dir.join(MANIFEST_NAME)).expect("manifest");
         let manifest: ArchiveManifest = serde_json::from_str(&text).expect("parse");
         assert_eq!(manifest.format_version, FORMAT_VERSION);
-        assert_eq!(FORMAT_VERSION, 4);
+        assert_eq!(FORMAT_VERSION, 5);
         assert!(manifest.data.resolutions.is_empty());
         assert!(manifest.data.events.is_empty());
         assert!(manifest.data.audit.is_empty());
@@ -807,7 +819,7 @@ mod tests {
         .expect("export");
         let text = fs::read_to_string(export_dir.join(MANIFEST_NAME)).expect("manifest");
         let manifest: ArchiveManifest = serde_json::from_str(&text).expect("parse");
-        assert_eq!(manifest.format_version, 4);
+        assert_eq!(manifest.format_version, 5);
         assert_eq!(
             manifest.data.investigation.marking,
             crate::model::Marking::TlpAmber
@@ -888,5 +900,243 @@ mod tests {
                 "remapped target {target} must be an imported entity"
             );
         }
+    }
+
+    #[test]
+    fn format5_export_import_round_trips_assertion_history() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Assertions Archive", "")
+            .expect("created");
+        let entity_id = store
+            .add_entity(
+                investigation.id,
+                crate::model::EntityKind::Domain,
+                "example.com",
+                crate::model::Provenance::Collected,
+                None,
+            )
+            .expect("entity");
+        store
+            .assert_property(
+                investigation.id,
+                crate::model::NewPropertyAssertion::new(
+                    entity_id,
+                    "registrar",
+                    "Old Co",
+                    crate::model::Provenance::Collected,
+                ),
+            )
+            .expect("first");
+        store
+            .assert_property(
+                investigation.id,
+                crate::model::NewPropertyAssertion::new(
+                    entity_id,
+                    "registrar",
+                    "New Co",
+                    crate::model::Provenance::Analyst,
+                ),
+            )
+            .expect("second");
+        let directory = tempfile::tempdir().expect("tempdir");
+        let export_dir = directory.path().join("archive");
+        export_investigation(&mut store, investigation.id, directory.path(), &export_dir)
+            .expect("export");
+        let text = fs::read_to_string(export_dir.join(MANIFEST_NAME)).expect("manifest");
+        let manifest: ArchiveManifest = serde_json::from_str(&text).expect("parse");
+        assert_eq!(manifest.format_version, 5);
+        assert_eq!(manifest.data.property_assertions.len(), 2);
+        let mut target = Store::open_in_memory().expect("target");
+        let paths = crate::paths::AppPaths::new(
+            directory.path().join("cfg"),
+            directory.path().join("data"),
+        );
+        paths.ensure_dirs().expect("dirs");
+        let imported =
+            import_investigation(&mut target, &export_dir, &paths, false).expect("import");
+        assert_eq!(imported.property_assertions.len(), 2);
+        let loaded = target
+            .load_investigation(imported.investigation.id)
+            .expect("load");
+        assert_eq!(loaded.property_assertions.len(), 2);
+        let active: Vec<_> = loaded
+            .property_assertions
+            .iter()
+            .filter(|assertion| assertion.is_active())
+            .collect();
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].value, "New Co");
+        assert_eq!(active[0].provenance, crate::model::Provenance::Analyst);
+        let renamed = import_investigation(&mut store, &export_dir, &paths, true).expect("rename");
+        assert_ne!(renamed.investigation.id, investigation.id);
+        for assertion in &renamed.property_assertions {
+            assert_eq!(assertion.investigation_id, renamed.investigation.id);
+            assert!(
+                renamed
+                    .entities
+                    .iter()
+                    .any(|entity| entity.id == assertion.entity_id)
+            );
+        }
+    }
+
+    #[test]
+    fn format4_import_synthesizes_active_assertions_from_fields() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let fixture_dir = directory.path().join("v4");
+        fs::create_dir_all(&fixture_dir).expect("dirs");
+        let stamp = crate::model::now();
+        let investigation_id = uuid::Uuid::new_v4();
+        let entity_id = uuid::Uuid::new_v4();
+        let mut fields = crate::model::Fields::new();
+        fields.push("registrar", "Example");
+        fields.push("asn", "AS64500");
+        let data = crate::model::InvestigationData {
+            investigation: crate::model::Investigation {
+                id: investigation_id,
+                name: "v4 fields".into(),
+                description: String::new(),
+                tags: Vec::new(),
+                marking: crate::model::Marking::Unmarked,
+                created_at: stamp,
+                updated_at: stamp,
+            },
+            pages: Vec::new(),
+            sources: Vec::new(),
+            findings: Vec::new(),
+            entities: vec![crate::model::Entity {
+                id: entity_id,
+                investigation_id,
+                seq: 1,
+                kind: crate::model::EntityKind::Domain,
+                value: "example.com".into(),
+                label: String::new(),
+                notes: String::new(),
+                provenance: crate::model::Provenance::Collected,
+                fields,
+                source_ids: Vec::new(),
+                created_at: stamp,
+                updated_at: stamp,
+            }],
+            relationships: Vec::new(),
+            notes: Vec::new(),
+            artifacts: Vec::new(),
+            timeline: Vec::new(),
+            jobs: Vec::new(),
+            agent_runs: Vec::new(),
+            proposals: Vec::new(),
+            page_entities: Vec::new(),
+            resolutions: Vec::new(),
+            events: Vec::new(),
+            audit: Vec::new(),
+            members: Vec::new(),
+            property_assertions: Vec::new(),
+            resolution_rejections: Vec::new(),
+        };
+        let manifest = ArchiveManifest {
+            format: "os-int-investigation".into(),
+            format_version: 4,
+            exported_at: stamp.to_rfc3339(),
+            data,
+        };
+        fs::write(
+            fixture_dir.join(MANIFEST_NAME),
+            serde_json::to_string_pretty(&manifest).expect("json"),
+        )
+        .expect("write");
+        let mut store = Store::open_in_memory().expect("store");
+        let paths = crate::paths::AppPaths::new(
+            directory.path().join("cfg"),
+            directory.path().join("data"),
+        );
+        paths.ensure_dirs().expect("dirs");
+        let imported =
+            import_investigation(&mut store, &fixture_dir, &paths, false).expect("import v4");
+        assert!(imported.property_assertions.is_empty());
+        let loaded = store
+            .load_investigation(imported.investigation.id)
+            .expect("load");
+        assert_eq!(loaded.property_assertions.len(), 2);
+        assert!(
+            loaded
+                .property_assertions
+                .iter()
+                .all(|assertion| assertion.is_active()
+                    && assertion.provenance == crate::model::Provenance::Collected)
+        );
+    }
+
+    #[test]
+    fn format5_import_rejects_invalid_assertion_provenance() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let fixture_dir = directory.path().join("bad");
+        fs::create_dir_all(&fixture_dir).expect("dirs");
+        let stamp = crate::model::now();
+        let investigation_id = uuid::Uuid::new_v4();
+        let entity_id = uuid::Uuid::new_v4();
+        let assertion_id = uuid::Uuid::new_v4();
+        let mut data = crate::model::InvestigationData::empty(crate::model::Investigation {
+            id: investigation_id,
+            name: "bad provenance".into(),
+            description: String::new(),
+            tags: Vec::new(),
+            marking: crate::model::Marking::Unmarked,
+            created_at: stamp,
+            updated_at: stamp,
+        });
+        data.entities.push(crate::model::Entity {
+            id: entity_id,
+            investigation_id,
+            seq: 1,
+            kind: crate::model::EntityKind::Domain,
+            value: "example.com".into(),
+            label: String::new(),
+            notes: String::new(),
+            provenance: crate::model::Provenance::Collected,
+            fields: crate::model::Fields::new(),
+            source_ids: Vec::new(),
+            created_at: stamp,
+            updated_at: stamp,
+        });
+        // Build JSON with an invalid provenance string that serde cannot map onto the enum.
+        let mut value = serde_json::to_value(ArchiveManifest {
+            format: "os-int-investigation".into(),
+            format_version: 5,
+            exported_at: stamp.to_rfc3339(),
+            data,
+        })
+        .expect("value");
+        value["data"]["property_assertions"] = serde_json::json!([{
+            "id": assertion_id,
+            "investigation_id": investigation_id,
+            "entity_id": entity_id,
+            "key": "registrar",
+            "value": "X",
+            "provenance": "bogus",
+            "confidence": "unknown",
+            "asserted_by": "",
+            "asserted_at": stamp.to_rfc3339(),
+        }]);
+        fs::write(
+            fixture_dir.join(MANIFEST_NAME),
+            serde_json::to_string_pretty(&value).expect("json"),
+        )
+        .expect("write");
+        let mut store = Store::open_in_memory().expect("store");
+        let paths = crate::paths::AppPaths::new(
+            directory.path().join("cfg"),
+            directory.path().join("data"),
+        );
+        paths.ensure_dirs().expect("dirs");
+        let error = import_investigation(&mut store, &fixture_dir, &paths, false)
+            .expect_err("bogus provenance");
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("provenance")
+                || message.contains("unknown")
+                || message.contains("JSON"),
+            "{message}"
+        );
     }
 }

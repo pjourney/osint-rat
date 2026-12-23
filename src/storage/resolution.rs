@@ -381,6 +381,8 @@ impl Store {
         for source_id in &source_writes {
             link_entity_source(&transaction, canonical_id, *source_id)?;
         }
+        let constituent_ids: Vec<Uuid> = others.iter().map(|entity| entity.id).collect();
+        super::assertions::reparent_assertions(&transaction, canonical_id, &constituent_ids)?;
         let seq = next_seq(&transaction, SeqTable::Resolutions, investigation_id)?;
         let resolution = new_resolution(
             investigation_id,

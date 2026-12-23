@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::agent::{AgentRun, Proposal, ProposalStatus};
 use super::artifact::Artifact;
+use super::assertion::PropertyAssertion;
 use super::audit::AuditEntry;
 use super::collaboration::{Member, same_user};
 use super::entity::{Entity, EntityKind};
@@ -61,6 +62,10 @@ pub struct InvestigationData {
     /// Case members and roles (Phase 7). Empty means single-user owner.
     #[serde(default)]
     pub members: Vec<Member>,
+    /// Per-property assertions with provenance and history (format version 5).
+    /// Empty on version-1–4 archives; import synthesizes active rows from `entities.fields`.
+    #[serde(default)]
+    pub property_assertions: Vec<PropertyAssertion>,
     /// Local not-same decisions. Loaded from SQLite; omitted from archives (`skip_serializing`).
     #[serde(default, skip_serializing)]
     pub resolution_rejections: Vec<ResolutionRejection>,
@@ -86,6 +91,7 @@ impl InvestigationData {
             events: Vec::new(),
             audit: Vec::new(),
             members: Vec::new(),
+            property_assertions: Vec::new(),
             resolution_rejections: Vec::new(),
         }
     }
@@ -402,6 +408,44 @@ impl Workspace {
             .entities
             .get(&id)
             .map(|&i| &self.data.entities[i])
+    }
+
+    /// Active assertion whose value matches the projected field, preferring entity provenance.
+    pub fn property_assertion_for(
+        &self,
+        entity_id: Uuid,
+        key: &str,
+        value: &str,
+    ) -> Option<&PropertyAssertion> {
+        let entity_provenance = self.entity(entity_id).map(|entity| entity.provenance);
+        let mut matches: Vec<&PropertyAssertion> = self
+            .data
+            .property_assertions
+            .iter()
+            .filter(|assertion| {
+                assertion.is_active()
+                    && assertion.entity_id == entity_id
+                    && assertion.key == key
+                    && assertion.value == value
+            })
+            .collect();
+        if matches.is_empty() {
+            return None;
+        }
+        if let Some(provenance) = entity_provenance
+            && let Some(index) = matches
+                .iter()
+                .position(|assertion| assertion.provenance == provenance)
+        {
+            return Some(matches.remove(index));
+        }
+        matches.sort_by(|left, right| {
+            left.asserted_at
+                .cmp(&right.asserted_at)
+                .reverse()
+                .then(left.id.cmp(&right.id))
+        });
+        matches.into_iter().next()
     }
 
     pub fn note(&self, id: Uuid) -> Option<&Note> {
