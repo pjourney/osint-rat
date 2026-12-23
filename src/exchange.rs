@@ -30,15 +30,29 @@ pub struct ArchiveManifest {
     pub format: String,
     pub format_version: u32,
     pub exported_at: String,
+    /// SHA-256 head of the investigation's audit hash chain. Absent on older archives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_chain_head: Option<String>,
+    /// Number of audit rows included in `data.audit`. Absent on older archives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_entry_count: Option<u64>,
     pub data: InvestigationData,
 }
 
 impl ArchiveManifest {
     fn wrap(data: InvestigationData) -> Self {
+        let audit_entry_count = data.audit.len() as u64;
+        let audit_chain_head = data.audit.last().map(|entry| entry.hash.clone());
         Self {
             format: "os-int-investigation".into(),
             format_version: FORMAT_VERSION,
             exported_at: now().to_rfc3339(),
+            audit_chain_head: if audit_entry_count == 0 {
+                None
+            } else {
+                audit_chain_head
+            },
+            audit_entry_count: Some(audit_entry_count),
             data,
         }
     }
@@ -1038,6 +1052,8 @@ mod tests {
             format: "os-int-investigation".into(),
             format_version: 4,
             exported_at: stamp.to_rfc3339(),
+            audit_chain_head: None,
+            audit_entry_count: None,
             data,
         };
         fs::write(
@@ -1137,6 +1153,8 @@ mod tests {
             format: "os-int-investigation".into(),
             format_version: 5,
             exported_at: later.to_rfc3339(),
+            audit_chain_head: None,
+            audit_entry_count: None,
             data,
         };
         fs::write(
@@ -1208,6 +1226,8 @@ mod tests {
             format: "os-int-investigation".into(),
             format_version: 5,
             exported_at: stamp.to_rfc3339(),
+            audit_chain_head: None,
+            audit_entry_count: None,
             data,
         })
         .expect("value");

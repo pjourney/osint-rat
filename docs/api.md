@@ -46,6 +46,7 @@ token = ""
 | `GET` | `/v1/investigations/{id}/resolutions/suggestions` | Scored merge suggestions with `evidence` + pre-merge `conflicts` (never applied; `/resolutions/suggest` is an alias) |
 | `POST` | `/v1/investigations/{id}/actions` | Propose Actions; **202** with `status: pending` |
 | `GET` | `/v1/investigations/{id}/proposals` | List proposals |
+| `GET` | `/v1/investigations/{id}/audit/verify` | Verify the SHA-256 audit hash chain (`valid`, `entry_count`, `head_hash`, `first_broken_index`, `error`) |
 
 `{id}` is a name, UUID, or unique UUID prefix (same as the CLI).
 

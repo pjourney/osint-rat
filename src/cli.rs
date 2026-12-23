@@ -241,13 +241,10 @@ pub enum Command {
         #[command(subcommand)]
         command: TeamCommand,
     },
-    /// Print the append-only audit log for an investigation.
+    /// List or verify the append-only audit log.
     Audit {
-        /// Investigation name, UUID, or unique UUID prefix.
-        investigation: String,
-        /// Optional kind filter (`merge`, `accept`, `export`, `playbook`, `marking`).
-        #[arg(long)]
-        kind: Option<String>,
+        #[command(subcommand)]
+        command: AuditCommand,
     },
     /// Print Object View JSON for an entity (`E-n`) or page (`P-n`).
     Get {
@@ -476,6 +473,23 @@ pub enum MarkingCommand {
         marking: String,
         #[arg(long)]
         entity: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AuditCommand {
+    /// Print the append-only audit log for an investigation.
+    List {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Optional kind filter (`merge`, `accept`, `export`, `playbook`, `marking`).
+        #[arg(long)]
+        kind: Option<String>,
+    },
+    /// Verify the SHA-256 hash chain for one case, or every case when omitted.
+    Verify {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: Option<String>,
     },
 }
 
@@ -727,10 +741,15 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
         Some(Command::Config) => show_config(&cli),
         Some(Command::Marking { ref command }) => marking_command(&cli, command),
         Some(Command::Team { ref command }) => team_command(&cli, command),
-        Some(Command::Audit {
-            ref investigation,
-            ref kind,
-        }) => audit_command(&cli, investigation, kind.as_deref()),
+        Some(Command::Audit { ref command }) => match command {
+            AuditCommand::List {
+                investigation,
+                kind,
+            } => audit_list_command(&cli, investigation, kind.as_deref()),
+            AuditCommand::Verify { investigation } => {
+                audit_verify_command(&cli, investigation.as_deref())
+            }
+        },
         Some(Command::Get {
             ref investigation,
             ref reference,
@@ -2072,7 +2091,7 @@ fn tools_command(cli: &Cli) -> Result<()> {
     Ok(())
 }
 
-fn audit_command(cli: &Cli, query: &str, kind: Option<&str>) -> Result<()> {
+fn audit_list_command(cli: &Cli, query: &str, kind: Option<&str>) -> Result<()> {
     let runtime = Runtime::load(cli)?;
     let investigation = runtime.store.require_investigation(query)?;
     let filter = kind.map(AuditKind::parse).transpose().map_err(user_err)?;
@@ -2097,6 +2116,83 @@ fn audit_command(cli: &Cli, query: &str, kind: Option<&str>) -> Result<()> {
             entry.machine,
             entry.summary
         );
+    }
+    Ok(())
+}
+
+fn audit_verify_command(cli: &Cli, query: Option<&str>) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    if let Some(query) = query {
+        let investigation = runtime.store.require_investigation(query)?;
+        let report = runtime.store.verify_audit(investigation.id)?;
+        if cli.json {
+            return print_json(&serde_json::json!({
+                "investigation_id": investigation.id,
+                "name": investigation.name,
+                "valid": report.valid,
+                "entry_count": report.entry_count,
+                "head_hash": report.head_hash,
+                "first_broken_index": report.first_broken_index,
+                "error": report.error,
+            }));
+        }
+        println!(
+            "{}  entries={}  head={}  {}",
+            investigation.name,
+            report.entry_count,
+            if report.head_hash.is_empty() {
+                "-"
+            } else {
+                &report.head_hash
+            },
+            if report.valid { "valid" } else { "INVALID" }
+        );
+        if let Some(error) = &report.error {
+            eprintln!("{error}");
+        }
+        if !report.valid {
+            return Err(user_err("audit chain verification failed"));
+        }
+        return Ok(());
+    }
+    let reports = runtime.store.verify_all_audit_chains()?;
+    if cli.json {
+        let rows: Vec<_> = reports
+            .iter()
+            .map(|(id, name, report)| {
+                serde_json::json!({
+                    "investigation_id": id,
+                    "name": name,
+                    "valid": report.valid,
+                    "entry_count": report.entry_count,
+                    "head_hash": report.head_hash,
+                    "first_broken_index": report.first_broken_index,
+                    "error": report.error,
+                })
+            })
+            .collect();
+        print_json(&rows)?;
+    } else if reports.is_empty() {
+        println!("No investigations.");
+    } else {
+        for (_id, name, report) in &reports {
+            println!(
+                "{name}  entries={}  head={}  {}",
+                report.entry_count,
+                if report.head_hash.is_empty() {
+                    "-"
+                } else {
+                    &report.head_hash
+                },
+                if report.valid { "valid" } else { "INVALID" }
+            );
+            if let Some(error) = &report.error {
+                eprintln!("{name}: {error}");
+            }
+        }
+    }
+    if reports.iter().any(|(_, _, report)| !report.valid) {
+        return Err(user_err("audit chain verification failed"));
     }
     Ok(())
 }

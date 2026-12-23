@@ -48,6 +48,11 @@ pub const MIGRATIONS: &[(i64, &str, &str)] = &[
         "property_assertions with per-property provenance and supersede history",
         V9,
     ),
+    (
+        10,
+        "SHA-256 hash-chained audit log with append-only delete guard",
+        V10,
+    ),
 ];
 
 const V1: &str = r#"
@@ -716,6 +721,30 @@ WHERE json_valid(e.fields)
   );
 "#;
 
+/// Hash-chained audit log. Forward-only: do not edit.
+///
+/// Adds `prev_hash` / `hash` and drops the V6 update trigger so the Rust backfill can write
+/// hashes. Immutability triggers are installed after backfill in the same transaction.
+const V10: &str = r#"
+ALTER TABLE audit_log ADD COLUMN prev_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE audit_log ADD COLUMN hash TEXT NOT NULL DEFAULT '';
+DROP TRIGGER IF EXISTS audit_log_no_update;
+DROP TRIGGER IF EXISTS audit_log_no_delete;
+"#;
+
+const V10_AUDIT_TRIGGERS: &str = r#"
+CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
+BEGIN
+    SELECT RAISE(ABORT, 'audit log is append-only');
+END;
+
+CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
+WHEN EXISTS (SELECT 1 FROM investigations WHERE id = OLD.investigation_id)
+BEGIN
+    SELECT RAISE(ABORT, 'audit log is append-only');
+END;
+"#;
+
 /// Applies all pending migrations inside individual transactions. Returns the number applied.
 pub fn migrate(connection: &mut Connection) -> rusqlite::Result<usize> {
     connection.execute_batch(
@@ -733,6 +762,10 @@ pub fn migrate(connection: &mut Connection) -> rusqlite::Result<usize> {
         }
         let transaction = connection.transaction()?;
         transaction.execute_batch(sql)?;
+        if *version == 10 {
+            backfill_audit_chain_hashes(&transaction)?;
+            transaction.execute_batch(V10_AUDIT_TRIGGERS)?;
+        }
         transaction.execute(
             "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?1, ?2, ?3)",
             params![version, description, now().to_rfc3339()],
@@ -741,6 +774,59 @@ pub fn migrate(connection: &mut Connection) -> rusqlite::Result<usize> {
         applied += 1;
     }
     Ok(applied)
+}
+
+/// Deterministically seals every pre-V10 audit row per investigation, ordered by `seq`.
+fn backfill_audit_chain_hashes(connection: &Connection) -> rusqlite::Result<()> {
+    use super::rows::RowExt;
+    use crate::model::{AUDIT_CHAIN_GENESIS, AuditEntry, AuditKind, hash_audit_entry};
+
+    let mut statement = connection.prepare(
+        "SELECT id, investigation_id, seq, kind, actor, machine, occurred_at, summary, details, target_ids
+         FROM audit_log
+         ORDER BY investigation_id, seq, rowid",
+    )?;
+    let rows = statement.query_map([], |row| {
+        let kind_key: String = row.get(3)?;
+        let kind = AuditKind::parse(&kind_key).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                3,
+                rusqlite::types::Type::Text,
+                Box::new(std::io::Error::other(error)),
+            )
+        })?;
+        Ok(AuditEntry {
+            id: row.uuid(0)?,
+            investigation_id: row.uuid(1)?,
+            seq: row.get(2)?,
+            kind,
+            actor: row.get(4)?,
+            machine: row.get(5)?,
+            occurred_at: row.timestamp(6)?,
+            summary: row.get(7)?,
+            details: row.json(8)?,
+            target_ids: row.json(9)?,
+            prev_hash: String::new(),
+            hash: String::new(),
+        })
+    })?;
+    let mut entries: Vec<AuditEntry> = rows.collect::<rusqlite::Result<_>>()?;
+    let mut previous_investigation = None;
+    let mut prev_hash = AUDIT_CHAIN_GENESIS.to_string();
+    for entry in &mut entries {
+        if previous_investigation != Some(entry.investigation_id) {
+            previous_investigation = Some(entry.investigation_id);
+            prev_hash = AUDIT_CHAIN_GENESIS.to_string();
+        }
+        entry.prev_hash = prev_hash.clone();
+        entry.hash = hash_audit_entry(&entry.prev_hash, entry);
+        connection.execute(
+            "UPDATE audit_log SET prev_hash = ?1, hash = ?2 WHERE id = ?3",
+            params![entry.prev_hash, entry.hash, entry.id.to_string()],
+        )?;
+        prev_hash = entry.hash.clone();
+    }
+    Ok(())
 }
 
 pub fn current_version(connection: &Connection) -> rusqlite::Result<i64> {
@@ -845,7 +931,7 @@ mod tests {
             .expect("v1 finding");
         assert_eq!(current_version(&connection).expect("v1 version"), 1);
         let applied = migrate(&mut connection).expect("applies later versions");
-        assert_eq!(applied, 8);
+        assert_eq!(applied, 9);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -893,7 +979,7 @@ mod tests {
         assert_eq!(count, 1);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 9",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 10",
                 [],
                 |row| row.get(0),
             )
@@ -953,7 +1039,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v2 version"), 2);
         let applied = migrate(&mut connection).expect("applies v3+");
-        assert_eq!(applied, 7);
+        assert_eq!(applied, 8);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1018,7 +1104,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v3 version"), 3);
         let applied = migrate(&mut connection).expect("applies v4+");
-        assert_eq!(applied, 6);
+        assert_eq!(applied, 7);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1034,7 +1120,7 @@ mod tests {
         assert_eq!(entity_value, "example.com");
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 9",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 10",
                 [],
                 |row| row.get(0),
             )
@@ -1080,7 +1166,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v4 version"), 4);
         let applied = migrate(&mut connection).expect("applies v5+");
-        assert_eq!(applied, 5);
+        assert_eq!(applied, 6);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1100,7 +1186,7 @@ mod tests {
         assert_eq!(count, 0);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 9",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 10",
                 [],
                 |row| row.get(0),
             )
@@ -1140,7 +1226,7 @@ mod tests {
             .expect("investigation");
         assert_eq!(current_version(&connection).expect("v5 version"), 5);
         let applied = migrate(&mut connection).expect("applies v6+");
-        assert_eq!(applied, 4);
+        assert_eq!(applied, 5);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1208,7 +1294,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v6 version"), 6);
         let applied = migrate(&mut connection).expect("applies v7+");
-        assert_eq!(applied, 3);
+        assert_eq!(applied, 4);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1316,7 +1402,7 @@ mod tests {
             .expect("event");
         assert_eq!(current_version(&connection).expect("v7 version"), 7);
         let applied = migrate(&mut connection).expect("applies v8+");
-        assert_eq!(applied, 2);
+        assert_eq!(applied, 3);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1397,9 +1483,12 @@ mod tests {
             )
             .expect("entity source");
         assert_eq!(current_version(&connection).expect("v8 version"), 8);
-        let applied = migrate(&mut connection).expect("applies v9");
-        assert_eq!(applied, 1);
-        assert_eq!(current_version(&connection).expect("v9"), 9);
+        let applied = migrate(&mut connection).expect("applies v9+");
+        assert_eq!(applied, 2);
+        assert_eq!(
+            current_version(&connection).expect("latest"),
+            latest_version()
+        );
         assert_eq!(migrate(&mut connection).expect("idempotent"), 0);
         let count: i64 = connection
             .query_row("SELECT COUNT(*) FROM property_assertions", [], |row| {
@@ -1431,6 +1520,76 @@ mod tests {
             )
             .expect("asn");
         assert_eq!(asn, "AS64500");
+    }
+
+    #[test]
+    fn v10_backfills_audit_hash_chain_from_existing_v9_rows() {
+        let mut connection = Connection::open_in_memory().expect("in-memory db");
+        connection
+            .execute_batch(
+                "CREATE TABLE schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    description TEXT NOT NULL,
+                    applied_at TEXT NOT NULL
+                );",
+            )
+            .expect("migrations table");
+        for (version, description, sql) in &MIGRATIONS[..9] {
+            connection.execute_batch(sql).expect("migration sql");
+            connection
+                .execute(
+                    "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?1, ?2, ?3)",
+                    params![version, description, now().to_rfc3339()],
+                )
+                .expect("record");
+        }
+        assert_eq!(current_version(&connection).expect("v9"), 9);
+        let stamp = now().to_rfc3339();
+        connection
+            .execute(
+                "INSERT INTO investigations (id, name, description, tags, marking, created_at, updated_at)
+                 VALUES ('11111111-1111-4111-8111-111111111111', 'V9 Case', '', '[]', 'unmarked', ?1, ?1)",
+                params![stamp],
+            )
+            .expect("investigation");
+        connection
+            .execute(
+                "INSERT INTO audit_log (id, investigation_id, seq, kind, actor, machine, occurred_at, summary, details, target_ids)
+                 VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '11111111-1111-4111-8111-111111111111', 1, 'export', 'analyst', 'lab', ?1, 'first', '[]', '[]')",
+                params![stamp],
+            )
+            .expect("audit 1");
+        connection
+            .execute(
+                "INSERT INTO audit_log (id, investigation_id, seq, kind, actor, machine, occurred_at, summary, details, target_ids)
+                 VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '11111111-1111-4111-8111-111111111111', 2, 'export', 'analyst', 'lab', ?1, 'second', '[]', '[]')",
+                params![stamp],
+            )
+            .expect("audit 2");
+        let applied = migrate(&mut connection).expect("applies v10");
+        assert_eq!(applied, 1);
+        assert_eq!(current_version(&connection).expect("v10"), 10);
+        assert_eq!(migrate(&mut connection).expect("idempotent"), 0);
+        let rows: Vec<(String, String)> = connection
+            .prepare("SELECT prev_hash, hash FROM audit_log ORDER BY seq")
+            .expect("prepare")
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .expect("query")
+            .collect::<rusqlite::Result<_>>()
+            .expect("rows");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].0, crate::model::AUDIT_CHAIN_GENESIS);
+        assert!(!rows[0].1.is_empty());
+        assert_eq!(rows[1].0, rows[0].1);
+        assert!(!rows[1].1.is_empty());
+        let trigger_count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('audit_log_no_update', 'audit_log_no_delete')",
+                [],
+                |row| row.get(0),
+            )
+            .expect("triggers");
+        assert_eq!(trigger_count, 2);
     }
 
     #[test]

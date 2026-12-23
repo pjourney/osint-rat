@@ -35,6 +35,8 @@ Import accepts either the directory or a path to the JSON file. When the path is
 | `format` | string | Always `os-int-investigation`. |
 | `format_version` | `u32` | `5` (`exchange::FORMAT_VERSION`). Readers accept any version ≤ 5. |
 | `exported_at` | RFC 3339 timestamp | Set at export time (`model::now()`, millisecond UTC). |
+| `audit_chain_head` | string (optional) | Hex SHA-256 of the last `data.audit` row. Omitted when the audit log is empty or on older archives. |
+| `audit_entry_count` | `u64` (optional) | Length of `data.audit`. Omitted on older archives (`#[serde(default)]`). |
 | `data` | object | `InvestigationData` — every record of one investigation. |
 
 Paths inside `data` stay **relative** to the investigation directory. Export does not rewrite them to absolute paths on the originating machine.
@@ -134,7 +136,7 @@ The Timeline screen overlays `timeline` log rows and `events`. When both exist f
 
 ### `data.audit` and `data.members` (format version 4)
 
-Each audit row: `id`, `investigation_id`, `seq` (short ref `L-n`), `kind` (`entities_merged`, `entities_unresolved`, `action_accepted`, `playbook_run`, `export`, `marking_changed`, `member_added`, `member_role_changed`, `member_removed`), `actor`, `machine`, `occurred_at`, `summary`, `details` (field bag), `target_ids` (related UUIDs). `--rename` remaps `id`, `investigation_id`, and `target_ids`.
+Each audit row: `id`, `investigation_id`, `seq` (short ref `L-n`), `kind` (`entities_merged`, `entities_unresolved`, `action_accepted`, `playbook_run`, `export`, `marking_changed`, `member_added`, `member_role_changed`, `member_removed`), `actor`, `machine`, `occurred_at`, `summary`, `details` (field bag), `target_ids` (related UUIDs), optional `prev_hash` / `hash` (per-investigation SHA-256 chain; recomputed on import). `--rename` remaps `id`, `investigation_id`, and `target_ids`.
 
 Each member: `investigation_id`, `user_id`, `role` (`owner` / `analyst` / `reader`), `added_by`, `added_at`. `--rename` rewrites `investigation_id` only (`user_id` is not a record UUID).
 

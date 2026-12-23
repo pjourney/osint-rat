@@ -45,7 +45,10 @@ pub use assertion::{
     ConflictingAssertion, NewPropertyAssertion, PropertyAssertion, PropertyConflict,
     detect_property_conflicts,
 };
-pub use audit::{AuditEntry, AuditKind};
+pub use audit::{
+    AUDIT_CHAIN_GENESIS, AuditEntry, AuditKind, AuditVerifyReport, hash_audit_entry,
+    verify_audit_chain,
+};
 pub use batch::{
     EntityKey, EvidenceBatch, NewArtifact, NewCollectedFinding, NewEntity, NewRelationship,
     NewSource, NewTimelineEvent, SourceKey,

@@ -84,11 +84,16 @@ fn actor() -> Identity {
 
 /// Portable archive for `examples/demo-case/investigation.osint.json`.
 pub fn demo_case_manifest() -> ArchiveManifest {
+    let data = demo_case_data();
+    let audit_entry_count = data.audit.len() as u64;
+    let audit_chain_head = data.audit.last().map(|entry| entry.hash.clone());
     ArchiveManifest {
         format: "os-int-investigation".into(),
         format_version: FORMAT_VERSION,
         exported_at: "2024-06-15T12:00:00.000+00:00".into(),
-        data: demo_case_data(),
+        audit_chain_head,
+        audit_entry_count: Some(audit_entry_count),
+        data,
     }
 }
 
@@ -652,36 +657,41 @@ fn resolution(timestamp: Timestamp) -> Resolution {
 
 fn audit(timestamp: Timestamp) -> Vec<AuditEntry> {
     let identity = actor();
-    vec![
-        AuditEntry {
-            id: AUDIT_PLAYBOOK,
-            investigation_id: INVESTIGATION,
-            seq: 1,
-            kind: AuditKind::PlaybookRun,
-            actor: identity.user_id.clone(),
-            machine: identity.machine_name.clone(),
-            occurred_at: timestamp,
-            summary: "Playbook domain-infra".into(),
-            details: {
-                let mut fields = Fields::new();
-                fields.set("playbook_id", "domain-infra");
-                fields
-            },
-            target_ids: Vec::new(),
+    let mut first = AuditEntry {
+        id: AUDIT_PLAYBOOK,
+        investigation_id: INVESTIGATION,
+        seq: 1,
+        kind: AuditKind::PlaybookRun,
+        actor: identity.user_id.clone(),
+        machine: identity.machine_name.clone(),
+        occurred_at: timestamp,
+        summary: "Playbook domain-infra".into(),
+        details: {
+            let mut fields = Fields::new();
+            fields.set("playbook_id", "domain-infra");
+            fields
         },
-        AuditEntry {
-            id: AUDIT_MERGE,
-            investigation_id: INVESTIGATION,
-            seq: 2,
-            kind: AuditKind::EntitiesMerged,
-            actor: identity.user_id,
-            machine: identity.machine_name,
-            occurred_at: timestamp,
-            summary: "Merged example.com hostname into domain".into(),
-            details: Fields::new(),
-            target_ids: vec![DOMAIN, HOSTNAME],
-        },
-    ]
+        target_ids: Vec::new(),
+        prev_hash: String::new(),
+        hash: String::new(),
+    };
+    first.seal_with_prev("");
+    let mut second = AuditEntry {
+        id: AUDIT_MERGE,
+        investigation_id: INVESTIGATION,
+        seq: 2,
+        kind: AuditKind::EntitiesMerged,
+        actor: identity.user_id,
+        machine: identity.machine_name,
+        occurred_at: timestamp,
+        summary: "Merged example.com hostname into domain".into(),
+        details: Fields::new(),
+        target_ids: vec![DOMAIN, HOSTNAME],
+        prev_hash: String::new(),
+        hash: String::new(),
+    };
+    second.seal_with_prev(&first.hash);
+    vec![first, second]
 }
 
 /// Canonical domain entity id in the demo snapshot (E-1).

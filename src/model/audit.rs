@@ -1,11 +1,18 @@
 //! Append-only governance log. Distinct from the investigative timeline.
+//!
+//! Rows are hash-chained per investigation with SHA-256. The first entry in each
+//! chain uses [`AUDIT_CHAIN_GENESIS`] as `prev_hash`.
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::common::{Fields, Timestamp, now};
 use super::identity::Identity;
 use super::ids::{RefKind, ShortRef};
+
+/// Sentinel `prev_hash` for the first audit row in an investigation chain.
+pub const AUDIT_CHAIN_GENESIS: &str = "GENESIS";
 
 /// Kind of a governance event. Stored as a snake_case key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -86,6 +93,12 @@ pub struct AuditEntry {
     pub details: Fields,
     #[serde(default)]
     pub target_ids: Vec<Uuid>,
+    /// Hex SHA-256 of the previous entry in this investigation's chain, or [`AUDIT_CHAIN_GENESIS`].
+    #[serde(default)]
+    pub prev_hash: String,
+    /// Hex SHA-256 of the canonical encoding of this entry (includes `prev_hash`).
+    #[serde(default)]
+    pub hash: String,
 }
 
 impl AuditEntry {
@@ -113,13 +126,164 @@ impl AuditEntry {
             summary: summary.into(),
             details,
             target_ids,
+            prev_hash: String::new(),
+            hash: String::new(),
         }
     }
+
+    /// Fills `prev_hash` and `hash` from the current chain head (empty head → genesis).
+    pub fn seal_with_prev(&mut self, prev_hash: &str) {
+        let prev = if prev_hash.is_empty() {
+            AUDIT_CHAIN_GENESIS
+        } else {
+            prev_hash
+        };
+        self.prev_hash = prev.to_string();
+        self.hash = hash_audit_entry(prev, self);
+    }
+}
+
+/// Result of verifying one investigation's audit hash chain.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuditVerifyReport {
+    pub valid: bool,
+    pub entry_count: usize,
+    pub head_hash: String,
+    pub first_broken_index: Option<usize>,
+    pub error: Option<String>,
+}
+
+impl AuditVerifyReport {
+    fn ok(entry_count: usize, head_hash: String) -> Self {
+        Self {
+            valid: true,
+            entry_count,
+            head_hash,
+            first_broken_index: None,
+            error: None,
+        }
+    }
+
+    fn broken(
+        entry_count: usize,
+        head_hash: String,
+        first_broken_index: usize,
+        error: impl Into<String>,
+    ) -> Self {
+        Self {
+            valid: false,
+            entry_count,
+            head_hash,
+            first_broken_index: Some(first_broken_index),
+            error: Some(error.into()),
+        }
+    }
+}
+
+/// Canonical SHA-256 hex digest for one audit row given its chain predecessor.
+///
+/// Encoding is length-prefixed UTF-8 fields in a fixed order so field-boundary
+/// collisions are impossible. `prev_hash` is hashed as supplied (callers pass
+/// [`AUDIT_CHAIN_GENESIS`] for the first entry).
+pub fn hash_audit_entry(prev_hash: &str, entry: &AuditEntry) -> String {
+    let mut hasher = Sha256::new();
+    write_str(&mut hasher, prev_hash);
+    write_str(&mut hasher, &entry.id.to_string());
+    write_str(&mut hasher, &entry.investigation_id.to_string());
+    write_str(&mut hasher, &entry.seq.to_string());
+    write_str(&mut hasher, entry.kind.as_str());
+    write_str(&mut hasher, &entry.actor);
+    write_str(&mut hasher, &entry.machine);
+    write_str(
+        &mut hasher,
+        &entry
+            .occurred_at
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+    );
+    write_str(&mut hasher, &entry.summary);
+    write_u64(&mut hasher, entry.details.0.len() as u64);
+    for (key, value) in &entry.details.0 {
+        write_str(&mut hasher, key);
+        write_str(&mut hasher, value);
+    }
+    write_u64(&mut hasher, entry.target_ids.len() as u64);
+    for target in &entry.target_ids {
+        write_str(&mut hasher, &target.to_string());
+    }
+    hex::encode(hasher.finalize())
+}
+
+/// Verifies genesis, every `prev_hash` link, and every stored SHA-256 hash.
+///
+/// `entries` must already be in chain order (monotonic `seq` / insert order).
+pub fn verify_audit_chain(entries: &[AuditEntry]) -> AuditVerifyReport {
+    if entries.is_empty() {
+        return AuditVerifyReport::ok(0, String::new());
+    }
+    let mut expected_prev = AUDIT_CHAIN_GENESIS.to_string();
+    let mut head_hash = String::new();
+    for (index, entry) in entries.iter().enumerate() {
+        if entry.prev_hash != expected_prev {
+            return AuditVerifyReport::broken(
+                entries.len(),
+                head_hash,
+                index,
+                format!(
+                    "entry {index} prev_hash mismatch: stored {:?}, expected {expected_prev:?}",
+                    entry.prev_hash
+                ),
+            );
+        }
+        let recomputed = hash_audit_entry(&entry.prev_hash, entry);
+        if entry.hash != recomputed {
+            return AuditVerifyReport::broken(
+                entries.len(),
+                head_hash,
+                index,
+                format!(
+                    "entry {index} hash mismatch: stored {:?}, recomputed {recomputed:?}",
+                    entry.hash
+                ),
+            );
+        }
+        expected_prev = entry.hash.clone();
+        head_hash = entry.hash.clone();
+    }
+    AuditVerifyReport::ok(entries.len(), head_hash)
+}
+
+fn write_u64(hasher: &mut Sha256, value: u64) {
+    hasher.update(value.to_be_bytes());
+}
+
+fn write_str(hasher: &mut Sha256, value: &str) {
+    write_u64(hasher, value.len() as u64);
+    hasher.update(value.as_bytes());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sample_entry(seq: i64, prev: &str) -> AuditEntry {
+        let identity = Identity {
+            user_id: "analyst".into(),
+            machine_name: "lab".into(),
+        };
+        let mut entry = AuditEntry::new(
+            Uuid::nil(),
+            seq,
+            &identity,
+            AuditKind::Export,
+            "Exported",
+            Fields::new(),
+            Vec::new(),
+        );
+        entry.id = Uuid::from_u128(seq as u128);
+        entry.occurred_at = Timestamp::from_timestamp(1_700_000_000, 0).expect("ts");
+        entry.seal_with_prev(prev);
+        entry
+    }
 
     #[test]
     fn kind_round_trips() {
@@ -132,5 +296,48 @@ mod tests {
         ] {
             assert_eq!(AuditKind::parse(kind.as_str()).expect("parse"), kind);
         }
+    }
+
+    #[test]
+    fn hash_is_deterministic_and_length_prefix_avoids_boundary_collision() {
+        let first = sample_entry(1, "");
+        let again = hash_audit_entry(AUDIT_CHAIN_GENESIS, &first);
+        assert_eq!(first.hash, again);
+        assert_eq!(first.prev_hash, AUDIT_CHAIN_GENESIS);
+        let mut a = sample_entry(2, &first.hash);
+        a.summary = "ab".into();
+        a.actor = "c".into();
+        let mut b = sample_entry(2, &first.hash);
+        b.summary = "a".into();
+        b.actor = "bc".into();
+        assert_ne!(
+            hash_audit_entry(&first.hash, &a),
+            hash_audit_entry(&first.hash, &b)
+        );
+    }
+
+    #[test]
+    fn verify_accepts_valid_chain_and_rejects_tampered_hash() {
+        let first = sample_entry(1, "");
+        let second = sample_entry(2, &first.hash);
+        let report = verify_audit_chain(&[first.clone(), second.clone()]);
+        assert!(report.valid);
+        assert_eq!(report.entry_count, 2);
+        assert_eq!(report.head_hash, second.hash);
+        let mut broken = second;
+        broken.summary = "tampered".into();
+        let report = verify_audit_chain(&[first, broken]);
+        assert!(!report.valid);
+        assert_eq!(report.first_broken_index, Some(1));
+    }
+
+    #[test]
+    fn verify_rejects_broken_prev_link() {
+        let first = sample_entry(1, "");
+        let mut second = sample_entry(2, &first.hash);
+        second.prev_hash = "deadbeef".into();
+        let report = verify_audit_chain(&[first, second]);
+        assert!(!report.valid);
+        assert_eq!(report.first_broken_index, Some(1));
     }
 }

@@ -13,7 +13,7 @@ use super::assertions::{
     apply_assertion_superseded_by, insert_assertion_record, list_investigation_assertions,
     synthesize_assertions_from_entity,
 };
-use super::audit::{insert_audit_record, list_audit};
+use super::audit::{insert_sealed_audit_record, list_audit};
 use super::collaboration::{ensure_importer_owner, insert_member_record, list_members};
 use super::events::{insert_event_record, list_events};
 use super::evidence::{
@@ -203,7 +203,7 @@ impl Store {
             insert_event_record(&transaction, event)?;
         }
         for entry in &data.audit {
-            insert_audit_record(&transaction, entry)?;
+            insert_sealed_audit_record(&transaction, entry)?;
         }
         for member in &data.members {
             insert_member_record(&transaction, member)?;
