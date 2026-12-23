@@ -366,6 +366,13 @@ pub enum EntityCommand {
         #[arg(long)]
         history: bool,
     },
+    /// Inspect unresolved post-merge property conflicts on an entity.
+    Conflicts {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Entity short reference (`E-1`) or UUID.
+        entity: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -386,6 +393,9 @@ pub enum ResolveCommand {
         entities: Vec<String>,
         #[arg(long)]
         reason: Option<String>,
+        /// Preview conflicts without writing a resolution bag.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Split a previously resolved bag.
     Unresolve {
@@ -2107,6 +2117,10 @@ fn entity_command(cli: &Cli, command: &EntityCommand) -> Result<()> {
             entity,
             history,
         } => entity_assertions_command(cli, investigation, entity, *history),
+        EntityCommand::Conflicts {
+            investigation,
+            entity,
+        } => entity_conflicts_command(cli, investigation, entity),
     }
 }
 
@@ -2162,6 +2176,72 @@ fn entity_assertions_command(
         );
     }
     Ok(())
+}
+
+fn entity_conflicts_command(
+    cli: &Cli,
+    investigation_query: &str,
+    entity_query: &str,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(investigation_query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let workspace = Workspace::new(data);
+    let entity_id = resolve_entity_query(&workspace, entity_query)?;
+    let conflicts = runtime
+        .store
+        .entity_conflicts(entity_id)
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&conflicts);
+    }
+    print_property_conflicts_text(&workspace, &conflicts);
+    Ok(())
+}
+
+fn print_property_conflicts_text(
+    workspace: &Workspace,
+    conflicts: &[crate::model::PropertyConflict],
+) {
+    if conflicts.is_empty() {
+        println!("(no property conflicts)");
+        return;
+    }
+    for conflict in conflicts {
+        let values: Vec<String> = conflict
+            .assertions
+            .iter()
+            .map(|item| item.value.clone())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        println!(
+            "CONFLICT  {}  {} distinct value(s): {}",
+            conflict.key,
+            values.len(),
+            values.join(" | ")
+        );
+        for assertion in &conflict.assertions {
+            let entity_ref = workspace
+                .ref_of(assertion.entity_id)
+                .map(|reference| reference.to_string())
+                .unwrap_or_else(|| assertion.entity_id.to_string());
+            let source = assertion
+                .source_id
+                .and_then(|id| workspace.ref_of(id))
+                .map(|reference| reference.to_string())
+                .unwrap_or_else(|| "-".into());
+            println!(
+                "  {}  {}  [{}]  {}  src={}  {}",
+                entity_ref,
+                truncate_cli(&assertion.value, 24),
+                assertion.provenance.badge(),
+                assertion.confidence.as_str(),
+                source,
+                assertion.asserted_at.to_rfc3339()
+            );
+        }
+    }
 }
 
 fn truncate_cli(value: &str, width: usize) -> String {
@@ -2371,7 +2451,50 @@ fn resolve_command(cli: &Cli, command: &ResolveCommand) -> Result<()> {
             let investigation = runtime.store.require_investigation(investigation)?;
             let data = runtime.store.load_investigation(investigation.id)?;
             let workspace = Workspace::new(data);
-            print_json(&crate::query::resolution_suggestion_views(&workspace))
+            let views = crate::query::resolution_suggestion_views(&workspace);
+            if cli.json {
+                return print_json(&views);
+            }
+            if views.is_empty() {
+                println!("No resolution suggestions.");
+                return Ok(());
+            }
+            for view in &views {
+                let refs: Vec<String> = view
+                    .entities
+                    .iter()
+                    .map(|entity| entity.reference.clone())
+                    .collect();
+                println!(
+                    "SUGGEST  score {}  {}  {}",
+                    view.score,
+                    view.rule,
+                    refs.join(" + ")
+                );
+                println!("  reason    {}", view.reason);
+                for evidence in &view.evidence {
+                    println!("  evidence  {}", evidence.display_line());
+                }
+                if view.conflicts.is_empty() {
+                    println!("  conflicts none");
+                } else {
+                    println!(
+                        "  conflicts {} key(s) with competing values (preserved on merge)",
+                        view.conflicts.len()
+                    );
+                    for conflict in &view.conflicts {
+                        let values: Vec<&str> = conflict
+                            .assertions
+                            .iter()
+                            .map(|item| item.value.as_str())
+                            .collect::<std::collections::BTreeSet<_>>()
+                            .into_iter()
+                            .collect();
+                        println!("    {} → {}", conflict.key, values.join(" | "));
+                    }
+                }
+            }
+            Ok(())
         }
         ResolveCommand::Propose {
             investigation,
@@ -2400,6 +2523,7 @@ fn resolve_command(cli: &Cli, command: &ResolveCommand) -> Result<()> {
             investigation,
             entities,
             reason,
+            dry_run,
         } => {
             let mut runtime = Runtime::load(cli)?;
             let investigation = runtime.store.require_investigation(investigation)?;
@@ -2411,6 +2535,39 @@ fn resolve_command(cli: &Cli, command: &ResolveCommand) -> Result<()> {
             }
             if ids.len() < 2 {
                 return Err(user_err("merge needs at least two distinct entities"));
+            }
+            let conflicts = runtime
+                .store
+                .preview_merge_conflicts(&ids)
+                .map_err(user_err)?;
+            if *dry_run {
+                if cli.json {
+                    return print_json(&serde_json::json!({
+                        "dry_run": true,
+                        "entity_ids": ids,
+                        "canonical_id": ids[0],
+                        "reason": reason.as_deref().unwrap_or("cli merge"),
+                        "conflicts": conflicts,
+                    }));
+                }
+                println!(
+                    "Dry-run merge of {} entities (canonical {}). Nothing written.",
+                    ids.len(),
+                    workspace
+                        .ref_of(ids[0])
+                        .map(|reference| reference.to_string())
+                        .unwrap_or_else(|| ids[0].to_string())
+                );
+                if conflicts.is_empty() {
+                    println!("No competing property assertions.");
+                } else {
+                    println!(
+                        "Warning: {} conflicting property key(s) would be preserved on the survivor.",
+                        conflicts.len()
+                    );
+                    print_property_conflicts_text(&workspace, &conflicts);
+                }
+                return Ok(());
             }
             if !confirm_write(cli, "Merge these entities? This writes a resolution bag.")? {
                 return Err(user_err("cancelled; nothing written"));
@@ -2424,6 +2581,16 @@ fn resolve_command(cli: &Cli, command: &ResolveCommand) -> Result<()> {
                 reason.as_deref().unwrap_or("cli merge"),
                 &actor,
             )?;
+            let post_conflicts = runtime
+                .store
+                .entity_conflicts(resolution.canonical_id)
+                .map_err(user_err)?;
+            if cli.json {
+                return print_json(&serde_json::json!({
+                    "resolution": resolution,
+                    "conflicts": post_conflicts,
+                }));
+            }
             println!(
                 "Merged {} into {}",
                 ids.len(),
@@ -2432,6 +2599,13 @@ fn resolve_command(cli: &Cli, command: &ResolveCommand) -> Result<()> {
                     .map(|reference| reference.to_string())
                     .unwrap_or_else(|| canonical.to_string())
             );
+            if !post_conflicts.is_empty() {
+                println!(
+                    "Warning: {} conflicting property key(s) preserved on the survivor. Inspect with `os-int entity conflicts` and resolve via assert_property.",
+                    post_conflicts.len()
+                );
+                print_property_conflicts_text(&workspace, &post_conflicts);
+            }
             Ok(())
         }
         ResolveCommand::Unresolve {
@@ -2785,6 +2959,40 @@ mod tests {
                 ..
             }) if kind == "entity"
         ));
+        let conflicts = Cli::try_parse_from(["os-int", "entity", "conflicts", "Case", "E-1"])
+            .expect("conflicts");
+        assert!(matches!(
+            conflicts.command,
+            Some(Command::Entity {
+                command: EntityCommand::Conflicts { .. }
+            })
+        ));
+        let suggest = Cli::try_parse_from(["os-int", "--json", "resolve", "suggest", "Case"])
+            .expect("suggest");
+        assert!(suggest.json);
+        assert!(matches!(
+            suggest.command,
+            Some(Command::Resolve {
+                command: ResolveCommand::Suggest { .. }
+            })
+        ));
+        let dry_merge = Cli::try_parse_from([
+            "os-int",
+            "--json",
+            "resolve",
+            "merge",
+            "Case",
+            "E-1",
+            "E-2",
+            "--dry-run",
+        ])
+        .expect("dry merge");
+        match dry_merge.command {
+            Some(Command::Resolve {
+                command: ResolveCommand::Merge { dry_run, .. },
+            }) => assert!(dry_run),
+            other => panic!("expected dry-run merge {other:?}"),
+        }
         let serve =
             Cli::try_parse_from(["os-int", "serve", "--bind", "127.0.0.1:0"]).expect("serve");
         match serve.command {
@@ -3125,5 +3333,161 @@ mod tests {
                 "{mark}"
             );
         }
+    }
+
+    #[test]
+    fn resolve_suggest_merge_dry_run_and_entity_conflicts_cli() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let config = directory.path().join("config.toml");
+        let data = directory.path().join("data");
+        std::fs::create_dir_all(&data).expect("data dir");
+        let database = data.join("os-int.sqlite3");
+        let mut store = Store::open(&database).expect("store");
+        let investigation = store
+            .create_investigation("Conflict Case", "")
+            .expect("case");
+        let left = store
+            .add_entity(
+                investigation.id,
+                EntityKind::Domain,
+                "example.com",
+                crate::model::Provenance::Collected,
+                None,
+            )
+            .expect("left");
+        let right = store
+            .add_entity(
+                investigation.id,
+                EntityKind::Hostname,
+                "example.com",
+                crate::model::Provenance::External,
+                None,
+            )
+            .expect("right");
+        store
+            .assert_property(
+                investigation.id,
+                crate::model::NewPropertyAssertion::new(
+                    left,
+                    "owner",
+                    "Alice",
+                    crate::model::Provenance::Collected,
+                ),
+            )
+            .expect("left assert");
+        store
+            .assert_property(
+                investigation.id,
+                crate::model::NewPropertyAssertion::new(
+                    right,
+                    "owner",
+                    "Bob",
+                    crate::model::Provenance::External,
+                ),
+            )
+            .expect("right assert");
+        drop(store);
+
+        let config_path = config.to_str().expect("utf-8");
+        let data_path = data.to_str().expect("utf-8");
+        let suggest = Cli::try_parse_from([
+            "os-int",
+            "--config",
+            config_path,
+            "--data-dir",
+            data_path,
+            "--json",
+            "resolve",
+            "suggest",
+            "Conflict Case",
+        ])
+        .expect("suggest parse");
+        resolve_command(
+            &suggest,
+            &ResolveCommand::Suggest {
+                investigation: "Conflict Case".into(),
+            },
+        )
+        .expect("suggest");
+
+        let dry = Cli::try_parse_from([
+            "os-int",
+            "--config",
+            config_path,
+            "--data-dir",
+            data_path,
+            "--json",
+            "resolve",
+            "merge",
+            "Conflict Case",
+            "E-1",
+            "E-2",
+            "--dry-run",
+        ])
+        .expect("dry parse");
+        resolve_command(
+            &dry,
+            &ResolveCommand::Merge {
+                investigation: "Conflict Case".into(),
+                entities: vec!["E-1".into(), "E-2".into()],
+                reason: None,
+                dry_run: true,
+            },
+        )
+        .expect("dry-run");
+
+        let merge = Cli::try_parse_from([
+            "os-int",
+            "--config",
+            config_path,
+            "--data-dir",
+            data_path,
+            "--yes",
+            "--json",
+            "resolve",
+            "merge",
+            "Conflict Case",
+            "E-1",
+            "E-2",
+        ])
+        .expect("merge parse");
+        resolve_command(
+            &merge,
+            &ResolveCommand::Merge {
+                investigation: "Conflict Case".into(),
+                entities: vec!["E-1".into(), "E-2".into()],
+                reason: Some("cli test".into()),
+                dry_run: false,
+            },
+        )
+        .expect("merge");
+
+        let conflicts = Cli::try_parse_from([
+            "os-int",
+            "--config",
+            config_path,
+            "--data-dir",
+            data_path,
+            "--json",
+            "entity",
+            "conflicts",
+            "Conflict Case",
+            "E-1",
+        ])
+        .expect("conflicts parse");
+        entity_command(
+            &conflicts,
+            &EntityCommand::Conflicts {
+                investigation: "Conflict Case".into(),
+                entity: "E-1".into(),
+            },
+        )
+        .expect("conflicts");
+
+        let store = Store::open(&database).expect("reopen");
+        let post = store.entity_conflicts(left).expect("post conflicts");
+        assert_eq!(post.len(), 1);
+        assert_eq!(post[0].key, "owner");
+        assert_eq!(post[0].assertions.len(), 2);
     }
 }

@@ -131,12 +131,20 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
             get(list_entity_assertions),
         )
         .route(
+            "/v1/investigations/{id}/entities/{entity_id}/conflicts",
+            get(list_entity_conflicts),
+        )
+        .route(
             "/v1/investigations/{id}/search-around",
             get(search_around_handler),
         )
         .route("/v1/investigations/{id}/search", get(search_handler))
         .route(
             "/v1/investigations/{id}/resolutions/suggest",
+            get(suggest_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/resolutions/suggestions",
             get(suggest_handler),
         )
         .route("/v1/investigations/{id}/actions", post(propose_handler))
@@ -335,6 +343,28 @@ async fn search_around_handler(
     )
     .map_err(ApiError::not_found)?;
     Ok(Json(view))
+}
+
+async fn list_entity_conflicts(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, entity_id)): Path<(String, String)>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    let resolved =
+        crate::query::parse_entity_seed(&workspace, &entity_id).map_err(ApiError::not_found)?;
+    let conflicts = store
+        .entity_conflicts(resolved)
+        .map_err(ApiError::not_found)?;
+    Ok(Json(serde_json::json!({ "conflicts": conflicts })))
 }
 
 async fn suggest_handler(
@@ -910,6 +940,145 @@ mod tests {
             .await
             .expect("bad kind");
         assert_eq!(bad_kind.status(), reqwest::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn resolution_suggestions_include_evidence_and_auth() {
+        let mut store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        store
+            .add_entity(
+                id,
+                EntityKind::Hostname,
+                "example.com",
+                Provenance::External,
+                None,
+            )
+            .expect("hostname");
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let unauthorized = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/resolutions/suggestions"
+            ))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let response = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/resolutions/suggestions"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("suggestions");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&response.bytes().await.expect("bytes")).expect("json");
+        let suggestions = body["suggestions"].as_array().expect("suggestions");
+        assert!(!suggestions.is_empty(), "{body}");
+        assert!(
+            suggestions.iter().all(|item| {
+                item["evidence"]
+                    .as_array()
+                    .is_some_and(|evidence| !evidence.is_empty())
+                    && item.get("conflicts").is_some()
+            }),
+            "{body}"
+        );
+        let alias = client
+            .get(format!("{base}/v1/investigations/{id}/resolutions/suggest"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("alias");
+        assert_eq!(alias.status(), reqwest::StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn entity_conflicts_endpoint_auth_and_payload() {
+        let mut store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let data = store.load_investigation(id).expect("load");
+        let left = data.entities[0].id;
+        let right = store
+            .add_entity(
+                id,
+                crate::model::EntityKind::Hostname,
+                "example.com",
+                Provenance::External,
+                None,
+            )
+            .expect("right");
+        store
+            .assert_property(
+                id,
+                crate::model::NewPropertyAssertion::new(
+                    left,
+                    "owner",
+                    "Alice",
+                    Provenance::Collected,
+                ),
+            )
+            .expect("left");
+        store
+            .assert_property(
+                id,
+                crate::model::NewPropertyAssertion::new(
+                    right,
+                    "owner",
+                    "Bob",
+                    Provenance::External,
+                ),
+            )
+            .expect("right");
+        store
+            .resolve_entities(id, &[left, right], left, "same host", "tester")
+            .expect("merge");
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let unauthorized = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/entities/{left}/conflicts"
+            ))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let response = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/entities/{left}/conflicts"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("conflicts");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&response.bytes().await.expect("bytes")).expect("json");
+        let conflicts = body["conflicts"].as_array().expect("conflicts");
+        assert_eq!(conflicts.len(), 1);
+        assert_eq!(conflicts[0]["key"], "owner");
+        assert_eq!(
+            conflicts[0]["assertions"]
+                .as_array()
+                .expect("assertions")
+                .len(),
+            2
+        );
     }
 
     #[tokio::test]

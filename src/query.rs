@@ -8,8 +8,9 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::model::{
-    AgentAction, EntityKind, ObjectView, Proposal, RefKind, SearchAroundQuery, SearchAroundResult,
-    SearchItemKind, Workspace, search_around, suggest_resolutions,
+    AgentAction, EntityKind, MatchEvidence, ObjectView, PropertyConflict, Proposal, RefKind,
+    SearchAroundQuery, SearchAroundResult, SearchItemKind, Workspace, detect_property_conflicts,
+    search_around, suggest_resolutions,
 };
 use crate::storage::{SearchOptions, SearchPage, Store};
 
@@ -56,6 +57,8 @@ pub struct ResolutionSuggestionView {
     pub score: u32,
     pub rule: String,
     pub reason: String,
+    pub evidence: Vec<MatchEvidence>,
+    pub conflicts: Vec<PropertyConflict>,
     pub entities: Vec<ObjectSummary>,
 }
 
@@ -157,25 +160,33 @@ pub fn search_around_view(
 pub fn resolution_suggestion_views(workspace: &Workspace) -> Vec<ResolutionSuggestionView> {
     suggest_resolutions(&workspace.data)
         .into_iter()
-        .map(|suggestion| ResolutionSuggestionView {
-            score: suggestion.score,
-            rule: suggestion.rule.as_str().to_string(),
-            reason: suggestion.reason,
-            entities: suggestion
-                .entity_ids
-                .iter()
-                .filter_map(|id| {
-                    let entity = workspace.entity(*id)?;
-                    Some(object_summary(
-                        workspace,
-                        entity.id,
-                        entity.kind.as_str(),
-                        &entity.value,
-                        entity.display_name(),
-                        entity.provenance.as_str(),
-                    ))
-                })
-                .collect(),
+        .map(|suggestion| {
+            let conflicts = detect_property_conflicts(
+                &workspace.data.property_assertions,
+                &suggestion.entity_ids,
+            );
+            ResolutionSuggestionView {
+                score: suggestion.score,
+                rule: suggestion.rule.as_str().to_string(),
+                reason: suggestion.reason,
+                evidence: suggestion.evidence,
+                conflicts,
+                entities: suggestion
+                    .entity_ids
+                    .iter()
+                    .filter_map(|id| {
+                        let entity = workspace.entity(*id)?;
+                        Some(object_summary(
+                            workspace,
+                            entity.id,
+                            entity.kind.as_str(),
+                            &entity.value,
+                            entity.display_name(),
+                            entity.provenance.as_str(),
+                        ))
+                    })
+                    .collect(),
+            }
         })
         .collect()
 }

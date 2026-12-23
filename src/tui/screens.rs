@@ -2235,6 +2235,32 @@ fn entity_inspector_props(
             theme.muted,
         )),
     ];
+    let property_conflicts =
+        crate::model::detect_property_conflicts(&workspace.data.property_assertions, &[entity.id]);
+    if !property_conflicts.is_empty() {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            format!("PROPERTY CONFLICTS  ({})", property_conflicts.len()),
+            theme.err,
+        )));
+        for conflict in property_conflicts.iter().take(6) {
+            let values: Vec<&str> = conflict
+                .assertions
+                .iter()
+                .map(|assertion| assertion.value.as_str())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            lines.push(Line::from(Span::styled(
+                format!("  {} → {}", conflict.key, values.join(" | ")),
+                theme.err,
+            )));
+        }
+        lines.push(Line::from(Span::styled(
+            "  resolve with assert_property / CLI entity conflicts",
+            theme.muted,
+        )));
+    }
     if !entity.fields.is_empty() {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled("PROPERTIES", theme.header)));
@@ -2244,9 +2270,18 @@ fn entity_inspector_props(
                 .property_assertion_for(entity.id, key, value)
                 .map(|assertion| assertion.provenance)
                 .unwrap_or(entity.provenance);
+            let conflict_mark = if property_conflicts
+                .iter()
+                .any(|conflict| conflict.key == *key)
+            {
+                if theme.glyphs.ascii { " ! " } else { " ⚠ " }
+            } else {
+                "   "
+            };
             lines.push(Line::from(vec![
+                Span::styled(conflict_mark, theme.err),
                 Span::raw(format!(
-                    "  {key:<12}  {}  ",
+                    "{key:<12}  {}  ",
                     ellipsize(value, 18, theme.glyphs.ascii)
                 )),
                 Span::styled(

@@ -36,9 +36,10 @@ token = ""
 | `GET` | `/v1/investigations/{id}/objects?kind=domain` | Visible entities |
 | `GET` | `/v1/investigations/{id}/objects/{ref}` | **Object View** (`E-1` or `P-1`) |
 | `GET` | `/v1/investigations/{id}/entities/{entity_id}/assertions?include_history=false` | Property assertions (active, or full history) |
+| `GET` | `/v1/investigations/{id}/entities/{entity_id}/conflicts` | Unresolved property conflicts (competing active values) |
 | `GET` | `/v1/investigations/{id}/search-around?seed=E-1&hops=2` | Search Around |
 | `GET` | `/v1/investigations/{id}/search?q=example.com&kind=entity&limit=50&cursor=…` | Full-text search (FTS5) across entities, sources, findings, notes, events |
-| `GET` | `/v1/investigations/{id}/resolutions/suggest` | Scored merge suggestions (never applied) |
+| `GET` | `/v1/investigations/{id}/resolutions/suggestions` | Scored merge suggestions with `evidence` + pre-merge `conflicts` (never applied; `/resolutions/suggest` is an alias) |
 | `POST` | `/v1/investigations/{id}/actions` | Propose Actions; **202** with `status: pending` |
 | `GET` | `/v1/investigations/{id}/proposals` | List proposals |
 
@@ -65,17 +66,20 @@ os-int objects CASE
 os-int get CASE E-1
 os-int entity assertions CASE E-1
 os-int entity assertions CASE E-1 --history --json
+os-int entity conflicts CASE E-1
 os-int search-around CASE E-1 --hops 2
 os-int search CASE "example.com" --kind entity --limit 20
 os-int resolve suggest CASE
+os-int resolve suggest CASE --json
 os-int resolve propose CASE E-1 E-4 --reason "same host"
-os-int resolve merge CASE E-1 E-4     # analyst action; not the API
+os-int resolve merge CASE E-1 E-4 --dry-run   # preview conflicts; no write
+os-int resolve merge CASE E-1 E-4             # analyst action; not the API
 os-int resolve reject CASE E-1 E-4 --reason "not the same host"
 os-int export CASE --format stix -o bundle.json
 ```
 
 `GET /v1/investigations/{id}/search` returns `{ query, match_query, hits, next_cursor }`. Each hit has `kind`, `item_id`, `seq`, `short_ref`, `title`, `snippet`, and `rank` (BM25; lower is better). The query string is sanitized before `MATCH` so domains, emails, IPs, quotes, and FTS operators never produce a syntax error. Empty queries return zero hits. Pagination is stable: pass `next_cursor` as `cursor` for the next page.
 
-`resolve propose` stores a pending `PROPOSE_RESOLVE`. `resolve merge` is the same confirmation the workbench uses. `resolve reject` persists a not-same pair locally (suppresses later suggestions) and is not an HTTP write.
+`resolve propose` stores a pending `PROPOSE_RESOLVE`. `resolve merge` is the same confirmation the workbench uses; `--dry-run` previews property conflicts without writing. `resolve suggest` includes structured `evidence` and pre-merge `conflicts`. `entity conflicts` inspects competing active assertions left on a survivor after merge. `resolve reject` persists a not-same pair locally (suppresses later suggestions) and is not an HTTP write.
 
 OpenAPI lives at [`src/api/openapi.json`](../src/api/openapi.json) and is served at `/openapi.json`.

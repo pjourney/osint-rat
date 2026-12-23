@@ -576,9 +576,11 @@ os-int get "Example Corp" E-1
 os-int objects "Example Corp" --kind domain
 os-int entity assertions "Example Corp" E-1
 os-int entity assertions "Example Corp" E-1 --history --json
+os-int entity conflicts "Example Corp" E-1
 os-int search-around "Example Corp" example.com --hops 2
 os-int search "Example Corp" example.com
 os-int resolve suggest "Example Corp"
+os-int resolve merge "Example Corp" E-1 E-2 --dry-run
 os-int serve --token "$OS_INT_API_TOKEN"
 ```
 
@@ -623,9 +625,10 @@ os-int [OPTIONS] [COMMAND]
 | `get <name> <ref>` | Object View JSON for `E-n` / `P-n` |
 | `objects <name> [--kind domain]` | Visible entities as JSON. Unknown `--kind` values are errors, not an empty list |
 | `entity assertions <name> <entity> [--history] [--json]` | Per-property assertions (provenance, confidence, history) |
+| `entity conflicts <name> <entity> [--json]` | Unresolved competing property values on an entity (post-merge) |
 | `search-around <name> <seed> [--hops 2]` | Search Around JSON. `<seed>` is `E-n`, a UUID, or a unique entity value |
 | `search <name> <query> [--kind entity\|source\|finding\|note\|event] [--limit N] [--cursor …]` | Case-wide FTS5 search (JSON with `--json`) |
-| `resolve suggest\|propose\|merge\|unresolve\|reject` | Suggestions stay scored; `propose` is pending; `merge` / `reject` are analyst actions |
+| `resolve suggest\|propose\|merge\|unresolve\|reject` | Suggestions include structured evidence; `propose` is pending; `merge [--dry-run]` / `reject` are analyst actions |
 | `serve [--bind 127.0.0.1:8743]` | Localhost ontology HTTP API |
 | `bench [--sizes 1000,10000,100000]` | Load/query timings for synthetic graphs |
 | `import <path> [--rename]` | Import an export directory |

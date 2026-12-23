@@ -350,6 +350,35 @@ fn review_item_from_suggestion(
         ascii,
     );
     item.title = format!("{}  score {}", item.title, suggestion.score);
+    let conflicts = crate::model::detect_property_conflicts(
+        &workspace.data.property_assertions,
+        &suggestion.entity_ids,
+    );
+    for evidence in &suggestion.evidence {
+        item.preview
+            .push(format!("  evidence  {}", evidence.display_line()));
+    }
+    if conflicts.is_empty() {
+        item.preview.push("  conflicts  none".into());
+    } else {
+        let mark = if ascii { "!" } else { "⚠" };
+        item.title = format!("{}  {mark}{} conflict(s)", item.title, conflicts.len());
+        item.preview.push(format!(
+            "  conflicts  {} key(s) with competing values (preserved on merge)",
+            conflicts.len()
+        ));
+        for conflict in &conflicts {
+            let values: Vec<&str> = conflict
+                .assertions
+                .iter()
+                .map(|assertion| assertion.value.as_str())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            item.preview
+                .push(format!("    {} → {}", conflict.key, values.join(" | ")));
+        }
+    }
     item
 }
 
