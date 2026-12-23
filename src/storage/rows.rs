@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
-use crate::model::Timestamp;
+use crate::model::{Provenance, Timestamp};
 
 pub fn ts(value: &Timestamp) -> String {
     value.to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -42,6 +42,7 @@ pub trait RowExt {
     fn opt_uuid(&self, index: usize) -> rusqlite::Result<Option<Uuid>>;
     fn timestamp(&self, index: usize) -> rusqlite::Result<Timestamp>;
     fn opt_timestamp(&self, index: usize) -> rusqlite::Result<Option<Timestamp>>;
+    fn provenance(&self, index: usize) -> rusqlite::Result<Provenance>;
     fn json<T: DeserializeOwned>(&self, index: usize) -> rusqlite::Result<T>;
 }
 
@@ -66,6 +67,11 @@ impl RowExt for Row<'_> {
         let text: Option<String> = self.get(index)?;
         text.map(|value| parse_timestamp(&value).map_err(|error| conversion_error(index, error)))
             .transpose()
+    }
+
+    fn provenance(&self, index: usize) -> rusqlite::Result<Provenance> {
+        let text: String = self.get(index)?;
+        Provenance::require(&text).map_err(|error| conversion_error(index, error))
     }
 
     fn json<T: DeserializeOwned>(&self, index: usize) -> rusqlite::Result<T> {
