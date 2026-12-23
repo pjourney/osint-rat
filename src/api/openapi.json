@@ -131,6 +131,7 @@
     "/v1/investigations/{id}/resolutions/suggestions": {
       "get": {
         "summary": "Scored merge suggestions with structured evidence and pre-merge conflicts (never auto-applied)",
+        "description": "Rules: same_canonical_value, shared_identifier, username_profile_url, normalized_name, shared_neighbors. Evidence types: canonical_value_match, username_profile_url, normalized_name, shared_identifier, shared_neighbors. Multi-signal pairs emit one suggestion with combined evidence. Same-kind only for name/identifier/neighbor rules; never auto-applied.",
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
         "responses": {
           "200": { "description": "Suggestions with evidence and conflicts arrays" },
@@ -142,6 +143,7 @@
     "/v1/investigations/{id}/resolutions/suggest": {
       "get": {
         "summary": "Alias of /resolutions/suggestions",
+        "description": "Same payload as /resolutions/suggestions (rules and MatchEvidence include normalized_name, shared_identifier, shared_neighbors).",
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
         "responses": {
           "200": { "description": "Suggestions with evidence and conflicts arrays" },
