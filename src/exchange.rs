@@ -1465,4 +1465,153 @@ mod tests {
         assert!(report.valid);
         assert_eq!(target.integrity_check().expect("integrity"), "ok");
     }
+
+    #[test]
+    fn redacted_export_does_not_copy_stripped_source_artifact_files() {
+        use crate::model::{
+            Artifact, ArtifactKind, Entity, EntityKind, Fields, Marking, OBJECT_MARKING_FIELD,
+            Provenance, Source, SourceKind, now,
+        };
+
+        const CANARY: &str = "CANARY_RED_99";
+        let timestamp = now();
+        let directory = tempfile::tempdir().expect("tempdir");
+        let files_root = directory.path().join("case-files");
+        fs::create_dir_all(files_root.join("files")).expect("files dir");
+        let red_relative = format!("files/red-{CANARY}.bin");
+        let clear_relative = "files/clear.bin".to_string();
+        fs::write(files_root.join(&red_relative), CANARY.as_bytes()).expect("red file");
+        fs::write(files_root.join(&clear_relative), b"ok").expect("clear file");
+
+        let investigation_id = Uuid::new_v4();
+        let mut data = InvestigationData::empty(crate::model::Investigation {
+            id: investigation_id,
+            name: "Artifact leak fixture".into(),
+            description: String::new(),
+            tags: Vec::new(),
+            marking: Marking::TlpClear,
+            created_at: timestamp,
+            updated_at: timestamp,
+        });
+        let mut red_fields = Fields::new();
+        red_fields.set(OBJECT_MARKING_FIELD, Marking::TlpRed.as_str());
+        let red_entity = Uuid::new_v4();
+        let red_source = Uuid::new_v4();
+        let clear_source = Uuid::new_v4();
+        data.entities.push(Entity {
+            id: red_entity,
+            investigation_id,
+            seq: 1,
+            kind: EntityKind::Domain,
+            value: CANARY.into(),
+            label: String::new(),
+            notes: String::new(),
+            provenance: Provenance::Analyst,
+            fields: red_fields.clone(),
+            source_ids: Vec::new(),
+            created_at: timestamp,
+            updated_at: timestamp,
+        });
+        data.sources.push(Source {
+            id: red_source,
+            investigation_id,
+            seq: 1,
+            kind: SourceKind::Manual,
+            title: "red".into(),
+            url: Some(format!("https://evil.example/{CANARY}")),
+            retrieved_at: timestamp,
+            last_seen_at: None,
+            published_at: None,
+            author: None,
+            collector: None,
+            content_hash: None,
+            snapshot_path: Some(format!("snapshots/{CANARY}.bin")),
+            content: CANARY.into(),
+            fields: red_fields,
+            notes: String::new(),
+            provenance: Provenance::External,
+            page_id: None,
+            job_id: None,
+        });
+        data.sources.push(Source {
+            id: clear_source,
+            investigation_id,
+            seq: 2,
+            kind: SourceKind::Manual,
+            title: "clear".into(),
+            url: Some("https://clear.example/".into()),
+            retrieved_at: timestamp,
+            last_seen_at: None,
+            published_at: None,
+            author: None,
+            collector: None,
+            content_hash: None,
+            snapshot_path: None,
+            content: "ok".into(),
+            fields: Fields::new(),
+            notes: String::new(),
+            provenance: Provenance::External,
+            page_id: None,
+            job_id: None,
+        });
+        fs::create_dir_all(files_root.join("snapshots")).expect("snap dir");
+        fs::write(
+            files_root.join(format!("snapshots/{CANARY}.bin")),
+            CANARY.as_bytes(),
+        )
+        .expect("snap");
+        data.artifacts.push(Artifact {
+            id: Uuid::new_v4(),
+            investigation_id,
+            seq: 1,
+            page_id: None,
+            kind: ArtifactKind::Snapshot,
+            name: format!("red-{CANARY}.bin"),
+            path: red_relative.clone(),
+            mime: None,
+            size_bytes: CANARY.len() as i64,
+            sha256: None,
+            fields: Fields::new(),
+            source_id: Some(red_source),
+            created_at: timestamp,
+        });
+        data.artifacts.push(Artifact {
+            id: Uuid::new_v4(),
+            investigation_id,
+            seq: 2,
+            page_id: None,
+            kind: ArtifactKind::File,
+            name: "clear.bin".into(),
+            path: clear_relative.clone(),
+            mime: None,
+            size_bytes: 2,
+            sha256: None,
+            fields: Fields::new(),
+            source_id: Some(clear_source),
+            created_at: timestamp,
+        });
+
+        let export_dir = directory.path().join("archive");
+        let (manifest_path, redaction) =
+            export_data_with_ceiling(&data, &files_root, &export_dir, Some(Marking::TlpGreen))
+                .expect("export");
+        let text = fs::read_to_string(&manifest_path).expect("manifest");
+        assert!(!text.contains(CANARY), "canary leaked in archive JSON");
+        assert!(redaction.expect("redaction").total_redacted >= 2);
+        assert!(
+            !export_dir.join("files").join(&red_relative).exists(),
+            "stripped red artifact file was copied into the export"
+        );
+        assert!(
+            !export_dir
+                .join("files")
+                .join(format!("snapshots/{CANARY}.bin"))
+                .exists(),
+            "stripped source snapshot was copied into the export"
+        );
+        assert!(
+            export_dir.join("files").join(&clear_relative).exists(),
+            "clear artifact should still be copied"
+        );
+    }
 }

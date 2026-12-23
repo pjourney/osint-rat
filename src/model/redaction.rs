@@ -343,25 +343,99 @@ fn scrub_resolutions(data: &mut InvestigationData, stripped_entities: &HashSet<U
 }
 
 fn scrub_page_entities(data: &mut InvestigationData, stripped_entities: &HashSet<Uuid>) {
-    data.page_entities
-        .retain(|link| !stripped_entities.contains(&link.entity_id));
-    for page in &mut data.pages {
-        if page
-            .entity_id
-            .is_some_and(|id| stripped_entities.contains(&id))
+    // Pages scoped to a stripped entity carry titles/notes about that entity — drop them.
+    let stripped_pages: HashSet<Uuid> = data
+        .pages
+        .iter()
+        .filter(|page| {
+            page.entity_id
+                .is_some_and(|id| stripped_entities.contains(&id))
+        })
+        .map(|page| page.id)
+        .collect();
+    data.pages.retain(|page| !stripped_pages.contains(&page.id));
+    data.page_entities.retain(|link| {
+        !stripped_entities.contains(&link.entity_id) && !stripped_pages.contains(&link.page_id)
+    });
+    scrub_page_refs(data, &stripped_pages);
+}
+
+fn scrub_page_refs(data: &mut InvestigationData, stripped_pages: &HashSet<Uuid>) {
+    if stripped_pages.is_empty() {
+        return;
+    }
+    for source in &mut data.sources {
+        if source
+            .page_id
+            .is_some_and(|id| stripped_pages.contains(&id))
         {
-            page.entity_id = None;
+            source.page_id = None;
+        }
+    }
+    for finding in &mut data.findings {
+        if finding
+            .page_id
+            .is_some_and(|id| stripped_pages.contains(&id))
+        {
+            finding.page_id = None;
+        }
+    }
+    for note in &mut data.notes {
+        if note.page_id.is_some_and(|id| stripped_pages.contains(&id)) {
+            note.page_id = None;
+        }
+    }
+    for event in &mut data.events {
+        if event.page_id.is_some_and(|id| stripped_pages.contains(&id)) {
+            event.page_id = None;
+        }
+    }
+    for artifact in &mut data.artifacts {
+        if artifact
+            .page_id
+            .is_some_and(|id| stripped_pages.contains(&id))
+        {
+            artifact.page_id = None;
+        }
+    }
+    for event in &mut data.timeline {
+        if event.page_id.is_some_and(|id| stripped_pages.contains(&id)) {
+            event.page_id = None;
+        }
+    }
+    for job in &mut data.jobs {
+        if job.page_id.is_some_and(|id| stripped_pages.contains(&id)) {
+            job.page_id = None;
+        }
+    }
+    for run in &mut data.agent_runs {
+        if run.page_id.is_some_and(|id| stripped_pages.contains(&id)) {
+            run.page_id = None;
         }
     }
 }
 
 fn scrub_artifacts(data: &mut InvestigationData, stripped_sources: &HashSet<Uuid>) {
-    for artifact in &mut data.artifacts {
-        if artifact
-            .source_id
-            .is_some_and(|id| stripped_sources.contains(&id))
+    // Artifacts belonging to stripped sources still point at on-disk files that
+    // `copy_referenced_files` would otherwise ship — drop the whole record.
+    let stripped_artifacts: HashSet<Uuid> = data
+        .artifacts
+        .iter()
+        .filter(|artifact| {
+            artifact
+                .source_id
+                .is_some_and(|id| stripped_sources.contains(&id))
+        })
+        .map(|artifact| artifact.id)
+        .collect();
+    data.artifacts
+        .retain(|artifact| !stripped_artifacts.contains(&artifact.id));
+    for run in &mut data.agent_runs {
+        if run
+            .context_artifact_id
+            .is_some_and(|id| stripped_artifacts.contains(&id))
         {
-            artifact.source_id = None;
+            run.context_artifact_id = None;
         }
     }
 }
@@ -371,29 +445,25 @@ fn scrub_timeline(
     stripped_entities: &HashSet<Uuid>,
     stripped_sources: &HashSet<Uuid>,
 ) {
-    for event in &mut data.timeline {
-        if event
+    // Timeline titles/descriptions often name the stripped object — drop the row.
+    data.timeline.retain(|event| {
+        !event
             .entity_id
             .is_some_and(|id| stripped_entities.contains(&id))
-        {
-            event.entity_id = None;
-        }
-        if event
-            .source_id
-            .is_some_and(|id| stripped_sources.contains(&id))
-        {
-            event.source_id = None;
-        }
-    }
+            && !event
+                .source_id
+                .is_some_and(|id| stripped_sources.contains(&id))
+    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::{
-        AuditEntry, AuditKind, Confidence, Entity, EntityKind, Event, Finding, Identity,
-        Investigation, Note, PropertyAssertion, Provenance, Relationship, ResolutionRejection,
-        Source, SourceKind, TimelineKind, verify_audit_chain,
+        Artifact, ArtifactKind, AuditEntry, AuditKind, Confidence, Entity, EntityKind, Event,
+        Finding, Identity, Investigation, Note, Page, PageEntityLink, PageKind, PropertyAssertion,
+        Provenance, Relationship, ResolutionRejection, Source, SourceKind, TimelineEvent,
+        TimelineKind, verify_audit_chain,
     };
 
     const CANARY_AMBER: &str = "CANARY_AMBER_99";
@@ -820,6 +890,105 @@ mod tests {
         audit_red.occurred_at = timestamp;
         data.audit = vec![audit_clear, audit_amber, audit_red];
         reseal_audit_entries(&mut data.audit);
+        let red_page = Page {
+            id: Uuid::from_u128(90),
+            investigation_id: data.investigation.id,
+            seq: 1,
+            title: format!("Page about {CANARY_RED}"),
+            kind: PageKind::Domain,
+            target: Some(CANARY_RED.into()),
+            description: format!("Scoped to {CANARY_RED}"),
+            notes: format!("analyst notes on {CANARY_RED}"),
+            entity_id: Some(red.id),
+            created_at: timestamp,
+            updated_at: timestamp,
+        };
+        let clear_page = Page {
+            id: Uuid::from_u128(91),
+            investigation_id: data.investigation.id,
+            seq: 2,
+            title: "clear page".into(),
+            kind: PageKind::Domain,
+            target: Some("clear.example".into()),
+            description: String::new(),
+            notes: String::new(),
+            entity_id: Some(clear.id),
+            created_at: timestamp,
+            updated_at: timestamp,
+        };
+        data.pages = vec![red_page.clone(), clear_page.clone()];
+        data.page_entities = vec![
+            PageEntityLink {
+                page_id: red_page.id,
+                entity_id: red.id,
+            },
+            PageEntityLink {
+                page_id: clear_page.id,
+                entity_id: clear.id,
+            },
+        ];
+        data.artifacts = vec![
+            Artifact {
+                id: Uuid::from_u128(92),
+                investigation_id: data.investigation.id,
+                seq: 1,
+                page_id: Some(red_page.id),
+                kind: ArtifactKind::Snapshot,
+                name: format!("red-snapshot-{CANARY_RED}.bin"),
+                path: format!("files/red-{CANARY_RED}.bin"),
+                mime: Some("application/octet-stream".into()),
+                size_bytes: 12,
+                sha256: None,
+                fields: Fields::new(),
+                source_id: Some(source_red.id),
+                created_at: timestamp,
+            },
+            Artifact {
+                id: Uuid::from_u128(93),
+                investigation_id: data.investigation.id,
+                seq: 2,
+                page_id: Some(clear_page.id),
+                kind: ArtifactKind::File,
+                name: "clear-file.bin".into(),
+                path: "files/clear.bin".into(),
+                mime: None,
+                size_bytes: 4,
+                sha256: None,
+                fields: Fields::new(),
+                source_id: Some(source_clear.id),
+                created_at: timestamp,
+            },
+        ];
+        data.timeline = vec![
+            TimelineEvent {
+                id: Uuid::from_u128(94),
+                investigation_id: data.investigation.id,
+                seq: 1,
+                occurred_at: timestamp,
+                kind: TimelineKind::EntitiesResolved,
+                title: format!("Added domain {CANARY_RED}"),
+                description: format!("Observed {CANARY_RED}"),
+                provenance: Provenance::Analyst,
+                source_id: Some(source_red.id),
+                entity_id: Some(red.id),
+                page_id: Some(red_page.id),
+                created_at: timestamp,
+            },
+            TimelineEvent {
+                id: Uuid::from_u128(95),
+                investigation_id: data.investigation.id,
+                seq: 2,
+                occurred_at: timestamp,
+                kind: TimelineKind::Observed,
+                title: "clear timeline".into(),
+                description: String::new(),
+                provenance: Provenance::Analyst,
+                source_id: Some(source_clear.id),
+                entity_id: Some(clear.id),
+                page_id: Some(clear_page.id),
+                created_at: timestamp,
+            },
+        ];
         data
     }
 
@@ -857,6 +1026,13 @@ mod tests {
         assert_eq!(redacted.property_assertions.len(), 1);
         assert_eq!(redacted.resolution_rejections.len(), 1);
         assert_eq!(redacted.audit.len(), 1);
+        assert_eq!(redacted.pages.len(), 1);
+        assert_eq!(redacted.pages[0].title, "clear page");
+        assert_eq!(redacted.page_entities.len(), 1);
+        assert_eq!(redacted.artifacts.len(), 1);
+        assert_eq!(redacted.artifacts[0].path, "files/clear.bin");
+        assert_eq!(redacted.timeline.len(), 1);
+        assert_eq!(redacted.timeline[0].title, "clear timeline");
         assert!(verify_audit_chain(&redacted.audit).valid);
         assert_eq!(manifest.max_marking, Marking::TlpGreen);
         assert_eq!(
