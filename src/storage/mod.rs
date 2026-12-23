@@ -6,6 +6,7 @@
 
 mod activity;
 mod apply;
+mod assertions;
 mod audit;
 mod collaboration;
 mod delta;

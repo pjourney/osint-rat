@@ -43,6 +43,11 @@ pub const MIGRATIONS: &[(i64, &str, &str)] = &[
         "FTS5 search_index across entities, sources, findings, notes, events",
         V8,
     ),
+    (
+        9,
+        "property_assertions with per-property provenance and supersede history",
+        V9,
+    ),
 ];
 
 const V1: &str = r#"
@@ -645,6 +650,72 @@ SELECT investigation_id, 'event', id, seq, title, description
 FROM events;
 "#;
 
+/// Per-property assertions. Forward-only: do not edit.
+///
+/// `entities.fields` stays the deterministic projection. V8→V9 backfills one active assertion
+/// per field key (last value wins when the JSON bag holds duplicates), inheriting the entity's
+/// provenance, first linked source, and timestamps.
+const V9: &str = r#"
+CREATE TABLE property_assertions (
+    id TEXT PRIMARY KEY,
+    investigation_id TEXT NOT NULL REFERENCES investigations (id) ON DELETE CASCADE,
+    entity_id TEXT NOT NULL REFERENCES entities (id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    provenance TEXT NOT NULL,
+    confidence TEXT NOT NULL,
+    source_id TEXT REFERENCES sources (id) ON DELETE SET NULL,
+    asserted_by TEXT NOT NULL DEFAULT '',
+    asserted_at TEXT NOT NULL,
+    superseded_at TEXT,
+    superseded_by TEXT REFERENCES property_assertions (id) ON DELETE SET NULL
+);
+CREATE INDEX property_assertions_entity_key
+    ON property_assertions (entity_id, key, superseded_at);
+CREATE INDEX property_assertions_investigation
+    ON property_assertions (investigation_id, entity_id);
+
+INSERT INTO property_assertions (
+    id, investigation_id, entity_id, key, value, provenance, confidence,
+    source_id, asserted_by, asserted_at, superseded_at, superseded_by
+)
+SELECT
+    lower(hex(randomblob(4))) || '-' ||
+        lower(hex(randomblob(2))) || '-' ||
+        '4' || substr(lower(hex(randomblob(2))), 2) || '-' ||
+        substr('89ab', abs(random()) % 4 + 1, 1) || substr(lower(hex(randomblob(2))), 2) || '-' ||
+        lower(hex(randomblob(6))),
+    e.investigation_id,
+    e.id,
+    json_extract(pair.value, '$[0]'),
+    json_extract(pair.value, '$[1]'),
+    e.provenance,
+    'unknown',
+    (
+        SELECT es.source_id
+        FROM entity_sources es
+        WHERE es.entity_id = e.id
+        ORDER BY es.source_id
+        LIMIT 1
+    ),
+    '',
+    e.updated_at,
+    NULL,
+    NULL
+FROM entities e
+JOIN json_each(e.fields) AS pair
+WHERE json_valid(e.fields)
+  AND json_type(e.fields) = 'array'
+  AND json_type(pair.value) = 'array'
+  AND json_array_length(pair.value) >= 2
+  AND pair.rowid = (
+      SELECT MAX(inner_pair.rowid)
+      FROM json_each(e.fields) AS inner_pair
+      WHERE json_type(inner_pair.value) = 'array'
+        AND json_extract(inner_pair.value, '$[0]') = json_extract(pair.value, '$[0]')
+  );
+"#;
+
 /// Applies all pending migrations inside individual transactions. Returns the number applied.
 pub fn migrate(connection: &mut Connection) -> rusqlite::Result<usize> {
     connection.execute_batch(
@@ -774,7 +845,7 @@ mod tests {
             .expect("v1 finding");
         assert_eq!(current_version(&connection).expect("v1 version"), 1);
         let applied = migrate(&mut connection).expect("applies later versions");
-        assert_eq!(applied, 7);
+        assert_eq!(applied, 8);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -822,7 +893,7 @@ mod tests {
         assert_eq!(count, 1);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 8",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 9",
                 [],
                 |row| row.get(0),
             )
@@ -882,7 +953,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v2 version"), 2);
         let applied = migrate(&mut connection).expect("applies v3+");
-        assert_eq!(applied, 6);
+        assert_eq!(applied, 7);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -947,7 +1018,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v3 version"), 3);
         let applied = migrate(&mut connection).expect("applies v4+");
-        assert_eq!(applied, 5);
+        assert_eq!(applied, 6);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -963,7 +1034,7 @@ mod tests {
         assert_eq!(entity_value, "example.com");
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 8",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 9",
                 [],
                 |row| row.get(0),
             )
@@ -1009,7 +1080,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v4 version"), 4);
         let applied = migrate(&mut connection).expect("applies v5+");
-        assert_eq!(applied, 4);
+        assert_eq!(applied, 5);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1029,7 +1100,7 @@ mod tests {
         assert_eq!(count, 0);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 8",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 9",
                 [],
                 |row| row.get(0),
             )
@@ -1069,7 +1140,7 @@ mod tests {
             .expect("investigation");
         assert_eq!(current_version(&connection).expect("v5 version"), 5);
         let applied = migrate(&mut connection).expect("applies v6+");
-        assert_eq!(applied, 3);
+        assert_eq!(applied, 4);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1137,7 +1208,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v6 version"), 6);
         let applied = migrate(&mut connection).expect("applies v7+");
-        assert_eq!(applied, 2);
+        assert_eq!(applied, 3);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1244,9 +1315,12 @@ mod tests {
             )
             .expect("event");
         assert_eq!(current_version(&connection).expect("v7 version"), 7);
-        let applied = migrate(&mut connection).expect("applies v8");
-        assert_eq!(applied, 1);
-        assert_eq!(current_version(&connection).expect("v8"), 8);
+        let applied = migrate(&mut connection).expect("applies v8+");
+        assert_eq!(applied, 2);
+        assert_eq!(
+            current_version(&connection).expect("latest"),
+            latest_version()
+        );
         assert_eq!(migrate(&mut connection).expect("idempotent"), 0);
         let indexed: i64 = connection
             .query_row("SELECT COUNT(*) FROM search_index", [], |row| row.get(0))
@@ -1266,6 +1340,97 @@ mod tests {
             })
             .expect("kinds");
         assert_eq!(kinds, 5);
+    }
+
+    #[test]
+    fn v9_backfills_property_assertions_from_existing_v8_fields() {
+        let mut connection = Connection::open_in_memory().expect("in-memory db");
+        connection
+            .execute_batch(
+                "CREATE TABLE schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    description TEXT NOT NULL,
+                    applied_at TEXT NOT NULL
+                );",
+            )
+            .expect("migrations table");
+        connection.execute_batch(V1).expect("v1");
+        connection.execute_batch(V2).expect("v2");
+        connection.execute_batch(V3).expect("v3");
+        connection.execute_batch(V4).expect("v4");
+        connection.execute_batch(V5).expect("v5");
+        connection.execute_batch(V6).expect("v6");
+        connection.execute_batch(V7).expect("v7");
+        connection.execute_batch(V8).expect("v8");
+        connection
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at) VALUES (1, 'initial schema', ?1), (2, 'ontology runtime', ?1), (3, 'resolution bags', ?1), (4, 'playbooks', ?1), (5, 'events', ?1), (6, 'markings', ?1), (7, 'rejections', ?1), (8, 'fts', ?1)",
+                params![now().to_rfc3339()],
+            )
+            .expect("record v1-v8");
+        let stamp = now().to_rfc3339();
+        connection
+            .execute(
+                "INSERT INTO investigations (id, name, description, tags, marking, created_at, updated_at)
+                 VALUES ('11111111-1111-4111-8111-111111111111', 'V8 Case', '', '[]', 'unmarked', ?1, ?1)",
+                params![stamp],
+            )
+            .expect("investigation");
+        connection
+            .execute(
+                "INSERT INTO sources (id, investigation_id, seq, kind, title, url, retrieved_at, content, fields, notes, provenance)
+                 VALUES ('66666666-6666-4666-8666-666666666666', '11111111-1111-4111-8111-111111111111', 1, 'dns', 'DNS', NULL, ?1, '', '[]', '', 'collected')",
+                params![stamp],
+            )
+            .expect("source");
+        connection
+            .execute(
+                "INSERT INTO entities (id, investigation_id, seq, kind, value, label, notes, provenance, fields, created_at, updated_at)
+                 VALUES ('55555555-5555-4555-8555-555555555555', '11111111-1111-4111-8111-111111111111', 1, 'domain', 'example.com', '', '', 'collected', ?2, ?1, ?1)",
+                params![stamp, r#"[["registrar","Example"],["asn","AS64500"],["registrar","Other"]]"#],
+            )
+            .expect("entity");
+        connection
+            .execute(
+                "INSERT INTO entity_sources (entity_id, source_id) VALUES ('55555555-5555-4555-8555-555555555555', '66666666-6666-4666-8666-666666666666')",
+                [],
+            )
+            .expect("entity source");
+        assert_eq!(current_version(&connection).expect("v8 version"), 8);
+        let applied = migrate(&mut connection).expect("applies v9");
+        assert_eq!(applied, 1);
+        assert_eq!(current_version(&connection).expect("v9"), 9);
+        assert_eq!(migrate(&mut connection).expect("idempotent"), 0);
+        let count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM property_assertions", [], |row| {
+                row.get(0)
+            })
+            .expect("count");
+        assert_eq!(count, 2, "duplicate keys collapse to last value");
+        let registrar: (String, String, Option<String>, Option<String>) = connection
+            .query_row(
+                "SELECT value, provenance, source_id, superseded_at FROM property_assertions
+                 WHERE entity_id = '55555555-5555-4555-8555-555555555555' AND key = 'registrar'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("registrar");
+        assert_eq!(registrar.0, "Other");
+        assert_eq!(registrar.1, "collected");
+        assert_eq!(
+            registrar.2.as_deref(),
+            Some("66666666-6666-4666-8666-666666666666")
+        );
+        assert!(registrar.3.is_none());
+        let asn: String = connection
+            .query_row(
+                "SELECT value FROM property_assertions
+                 WHERE entity_id = '55555555-5555-4555-8555-555555555555' AND key = 'asn'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("asn");
+        assert_eq!(asn, "AS64500");
     }
 
     #[test]
@@ -1291,6 +1456,7 @@ mod tests {
             "investigation_members",
             "resolution_rejections",
             "search_index",
+            "property_assertions",
         ];
         for table in expected {
             let count: i64 = connection

@@ -35,6 +35,7 @@ token = ""
 | `GET` | `/v1/investigations/{id}` | One case |
 | `GET` | `/v1/investigations/{id}/objects?kind=domain` | Visible entities |
 | `GET` | `/v1/investigations/{id}/objects/{ref}` | **Object View** (`E-1` or `P-1`) |
+| `GET` | `/v1/investigations/{id}/entities/{entity_id}/assertions?include_history=false` | Property assertions (active, or full history) |
 | `GET` | `/v1/investigations/{id}/search-around?seed=E-1&hops=2` | Search Around |
 | `GET` | `/v1/investigations/{id}/search?q=example.com&kind=entity&limit=50&cursor=…` | Full-text search (FTS5) across entities, sources, findings, notes, events |
 | `GET` | `/v1/investigations/{id}/resolutions/suggest` | Scored merge suggestions (never applied) |
@@ -62,6 +63,8 @@ A `reader` on a shared-data-dir case receives **403** on POST.
 ```bash
 os-int objects CASE
 os-int get CASE E-1
+os-int entity assertions CASE E-1
+os-int entity assertions CASE E-1 --history --json
 os-int search-around CASE E-1 --hops 2
 os-int search CASE "example.com" --kind entity --limit 20
 os-int resolve suggest CASE

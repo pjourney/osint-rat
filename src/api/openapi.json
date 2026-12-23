@@ -68,6 +68,21 @@
         }
       }
     },
+    "/v1/investigations/{id}/entities/{entity_id}/assertions": {
+      "get": {
+        "summary": "Property assertions for an entity (active, or full history)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "entity_id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Entity UUID or short ref (E-n)" },
+          { "name": "include_history", "in": "query", "schema": { "type": "boolean", "default": false } }
+        ],
+        "responses": {
+          "200": { "description": "Assertions ordered by key, asserted_at desc" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or entity" }
+        }
+      }
+    },
     "/v1/investigations/{id}/search-around": {
       "get": {
         "summary": "Search Around from a seed entity",

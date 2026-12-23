@@ -6,13 +6,13 @@ Two related payloads move investigation data in and out of os-int:
 2. **Evidence batch** — the in-memory and connector payload collectors and ingest return. `storage::apply` writes it in one transaction. On disk / sidecar stdout it uses envelope `format` `os-int-evidence-batch`, `format_version` **1** (`ingest::BATCH_FORMAT_VERSION`). That constant is not the archive `FORMAT_VERSION`.
 3. **STIX 2.1 bundle** — `os-int export --format stix` / `os-int ingest --format stix`. A separate envelope (`type: bundle`, `spec_version: 2.1`). It does **not** bump archive `FORMAT_VERSION`. Mapping and gaps: [connectors.md](connectors.md#stix-21).
 
-This page describes **today’s** shapes from [`src/exchange.rs`](../src/exchange.rs), [`src/model/batch.rs`](../src/model/batch.rs), and [`docs/schema.md`](schema.md), then reserved later-version extension points and the rules for bumping `FORMAT_VERSION`. Version 2 ships **resolution bags** as `data.resolutions`. Version 3 ships **first-class Event objects** as `data.events`. Version 4 ships **structured markings** on `investigation.marking`, **`data.audit`**, and **`data.members`**. Playbook YAML is a **separate** envelope (`os-int-playbook`, `PLAYBOOK_FORMAT_VERSION` 1) and is not this archive. Do not emit reserved keys that are not listed as implemented.
+This page describes **today’s** shapes from [`src/exchange.rs`](../src/exchange.rs), [`src/model/batch.rs`](../src/model/batch.rs), and [`docs/schema.md`](schema.md), then reserved later-version extension points and the rules for bumping `FORMAT_VERSION`. Version 2 ships **resolution bags** as `data.resolutions`. Version 3 ships **first-class Event objects** as `data.events`. Version 4 ships **structured markings** on `investigation.marking`, **`data.audit`**, and **`data.members`**. Version 5 ships **`data.property_assertions`** (per-property provenance and supersede history; `entities.fields` remains the projection). Playbook YAML is a **separate** envelope (`os-int-playbook`, `PLAYBOOK_FORMAT_VERSION` 1) and is not this archive. Do not emit reserved keys that are not listed as implemented.
 
 The product thesis is in [VISION.md](../VISION.md). Phase gates are in [PHASED_ROADMAP.md](../PHASED_ROADMAP.md).
 
 ---
 
-## Investigation archive (format version 4)
+## Investigation archive (format version 5)
 
 `os-int export` writes a directory:
 
@@ -22,7 +22,7 @@ The product thesis is in [VISION.md](../VISION.md). Phase gates are in [PHASED_R
   files/                      # copy of the investigation directory (if it exists)
 ```
 
-`exchange::MANIFEST_NAME` is `investigation.osint.json`. `exchange::FORMAT_VERSION` is `4`. Version 1–3 archives still import (`events` / `audit` / `members` default to empty; `investigation.marking` defaults to `unmarked`). Suggested directory name: `<sanitized-investigation-name>-<32 hex digits>` (`exchange::suggested_export_name` uses `Uuid::simple()`, no hyphens).
+`exchange::MANIFEST_NAME` is `investigation.osint.json`. `exchange::FORMAT_VERSION` is `5`. Version 1–4 archives still import (`events` / `audit` / `members` / `property_assertions` default to empty; `investigation.marking` defaults to `unmarked`; format ≤4 synthesizes active assertions from `entities.fields` on import). Suggested directory name: `<sanitized-investigation-name>-<32 hex digits>` (`exchange::suggested_export_name` uses `Uuid::simple()`, no hyphens).
 
 Import accepts either the directory or a path to the JSON file. When the path is a file, `files/` is taken as a sibling of that file.
 
@@ -33,7 +33,7 @@ Import accepts either the directory or a path to the JSON file. When the path is
 | Field | Type | Today |
 | --- | --- | --- |
 | `format` | string | Always `os-int-investigation`. |
-| `format_version` | `u32` | `4` (`exchange::FORMAT_VERSION`). Readers accept any version ≤ 4. |
+| `format_version` | `u32` | `5` (`exchange::FORMAT_VERSION`). Readers accept any version ≤ 5. |
 | `exported_at` | RFC 3339 timestamp | Set at export time (`model::now()`, millisecond UTC). |
 | `data` | object | `InvestigationData` — every record of one investigation. |
 
@@ -62,6 +62,7 @@ Paths inside `data` stay **relative** to the investigation directory. Export doe
 | `page_entities` | `{ "page_id", "entity_id" }` links (`page_entities` table). A page’s `entity_id` is the primary subject and may be omitted from this list. |
 | `audit` | Append-only governance log (Phase 7). Empty / omitted on version-1–3 archives (`#[serde(default)]`). |
 | `members` | Case members and roles. Empty means single-user owner. Empty / omitted on version-1–3 archives. |
+| `property_assertions` | Per-property provenance and supersede history (format version 5). Empty / omitted on version-1–4 archives (`#[serde(default)]`); import synthesizes active rows from `entities.fields`. |
 
 **Not exported:** `ui_state` (last view, last page, agent thread), `playbook_runs`, `automations`, and `resolution_rejections`. Those are local workbench chrome, not case evidence. Playbook YAML lives under [`playbooks/`](../playbooks/) or a path you pass to `os-int playbook run`; it is not packed into the archive.
 
@@ -139,15 +140,32 @@ Each member: `investigation_id`, `user_id`, `role` (`owner` / `analyst` / `reade
 
 Object-level markings are optional keys on `entities.fields` (`marking`). They do not have their own collection.
 
-### Import behavior (v1, v2, v3, and v4)
+### `data.property_assertions` (format version 5)
+
+Each assertion:
+
+| Field | Notes |
+| --- | --- |
+| `id`, `investigation_id` | Stable UUID. No short ref. |
+| `entity_id` | Owning entity. `--rename` remaps. |
+| `key`, `value` | Property bag key and exact string value (same fidelity as `entities.fields`). |
+| `provenance` | `collected` \| `external` \| `analyst` \| `agent`. Unknown values are rejected on import. |
+| `confidence` | Same enum as findings/relationships. |
+| `source_id` | Optional supporting source. |
+| `asserted_by`, `asserted_at` | Actor (may be empty) and timestamp. |
+| `superseded_at`, `superseded_by` | Set when a later single-valued assert replaces this row. |
+
+`entities.fields` remains the deterministic current projection. Active assertions (`superseded_at` null) may temporarily compete after a merge (distinct provenances reparented onto the survivor); the projection stays deterministic via existing merge rules. Format ≤4 archives omit this collection; import synthesizes one active assertion per field key from `entities.fields`.
+
+### Import behavior (v1–v5)
 
 From `exchange::import_investigation`:
 
 1. Parse the manifest. If `format_version` **>** `FORMAT_VERSION`, reject. Older or equal versions are accepted.
 2. Reject artifact `path` or source `snapshot_path` values that are not safe relative paths (`paths::is_safe_relative_path`).
-3. If an investigation with the same `id` exists: reject unless `--rename`. `--rename` assigns a new investigation UUID, suffixes the name with ` (imported)`, remaps every record UUID (pages, sources, entities, relationships, resolutions, events, audit entries, and all internal references), and rewrites `investigation_id` on child rows and members.
+3. If an investigation with the same `id` exists: reject unless `--rename`. `--rename` assigns a new investigation UUID, suffixes the name with ` (imported)`, remaps every record UUID (pages, sources, entities, relationships, resolutions, events, audit entries, property assertions, and all internal references), and rewrites `investigation_id` on child rows and members.
 4. If the name already exists (case-insensitive), append ` (2)`, ` (3)`, … or a UUID suffix.
-5. Insert `InvestigationData`, then copy `files/` into the new investigation directory.
+5. Insert `InvestigationData` (synthesizing `property_assertions` when the archive omitted them), then copy `files/` into the new investigation directory.
 
 Copy skips `.`, `..`, and names starting with `tmp-`. Directory depth is capped at 32. All symlinks are skipped (`DirEntry::metadata` does not follow them, so they are neither `is_dir` nor `is_file`). The cycle check is only for overlapping real directories (`canonicalize` plus a prefix test) before recursing.
 
@@ -167,7 +185,7 @@ This is the ingest shape connectors emit as JSON. It is **not** `investigation.o
 { "format": "os-int-evidence-batch", "format_version": 1, "batch": { … } }
 ```
 
-`ingest::BATCH_FORMAT_VERSION` is **1**. A raw batch object (no envelope) is accepted. Versions greater than 1 are refused. An `os-int-investigation` archive is refused here (`os-int import` is the archive path). Do not overload the archive `FORMAT_VERSION` (currently **4**). Protocol, caps, and examples: [connectors.md](connectors.md). Optional `events` on a batch is additive (`#[serde(default)]`) and does not bump the batch envelope.
+`ingest::BATCH_FORMAT_VERSION` is **1**. A raw batch object (no envelope) is accepted. Versions greater than 1 are refused. An `os-int-investigation` archive is refused here (`os-int import` is the archive path). Do not overload the archive `FORMAT_VERSION` (currently **5**). Protocol, caps, and examples: [connectors.md](connectors.md). Optional `events` on a batch is additive (`#[serde(default)]`) and does not bump the batch envelope.
 
 | Field | Role |
 | --- | --- |
@@ -222,7 +240,7 @@ Reserved **`EvidenceBatch` keys** for a future connector protocol: `objects`, `l
 
 ## `FORMAT_VERSION` bump rules
 
-`FORMAT_VERSION` lives in `src/exchange.rs` and is **`4`**. Phase 3 added `resolutions` (1 → 2). Phase 6 added `events` (2 → 3). Phase 7 added markings, `data.audit`, and `data.members` (3 → 4) so a down-level binary refuses the file instead of dropping the governance slice. Version-1–3 archives still import (`resolutions` / `events` / `audit` / `members` default to empty; `marking` defaults to unmarked). Import still rejects any archive whose `format_version` is **greater** than the running binary.
+`FORMAT_VERSION` lives in `src/exchange.rs` and is **`5`**. Phase 3 added `resolutions` (1 → 2). Phase 6 added `events` (2 → 3). Phase 7 added markings, `data.audit`, and `data.members` (3 → 4). Property assertions added `data.property_assertions` (4 → 5) so history and per-property provenance survive round-trip. Version-1–4 archives still import (`resolutions` / `events` / `audit` / `members` / `property_assertions` default to empty; `marking` defaults to unmarked; ≤4 synthesizes assertions from fields). Import still rejects any archive whose `format_version` is **greater** than the running binary.
 
 Checked-in proof: `tests/fixtures/archives/v1-minimal/investigation.osint.json` (no `decided_by`, no `resolutions`, no `events`, no `audit`) plus `export_then_import_round_trips`, `export_import_preserves_resolution_bags`, `export_import_preserves_events_and_rename_remaps_them`, and `export_import_preserves_marking_and_audit_and_rename_remaps_them`. `--rename` remaps every record UUID, including `events.id`, `audit.id`, and `audit.target_ids`.
 
@@ -230,7 +248,7 @@ Cross-phase rule (roadmap): a format bump **and** import compatibility notes lan
 
 ### Must bump
 
-Bump `FORMAT_VERSION` (1 → 2 → 3 → 4, never reuse a number) when any of the following is true:
+Bump `FORMAT_VERSION` (1 → 2 → 3 → 4 → 5, never reuse a number) when any of the following is true:
 
 1. A required field is added, removed, renamed, or retyped on the manifest or on `InvestigationData` (or a nested record that has no default).
 2. A new first-class collection must survive export → import (resolution bags, audit, first-class Event objects, structured markings). Silent drop by a v1 reader is not acceptable — the higher version makes old binaries refuse the file instead of losing data.

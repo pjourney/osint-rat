@@ -235,7 +235,28 @@ impl Confidence {
             _ => None,
         }
     }
+
+    /// Strict parse for storage and archive boundaries. Unknown strings are an error.
+    pub fn require(value: &str) -> Result<Confidence, ConfidenceError> {
+        Self::parse(value).ok_or_else(|| ConfidenceError(value.trim().to_string()))
+    }
 }
+
+/// An unrecognised confidence string at a storage or exchange boundary.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfidenceError(pub String);
+
+impl std::fmt::Display for ConfidenceError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "unknown confidence {:?}; use unknown, low, medium, high, or confirmed",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for ConfidenceError {}
 
 /// Ordered key/value metadata attached to sources, entities, and artifacts.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

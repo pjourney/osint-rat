@@ -9,6 +9,10 @@ use super::activity::{
     insert_agent_run_record, insert_job_record, insert_proposal_record, list_agent_runs, list_jobs,
     list_proposals,
 };
+use super::assertions::{
+    apply_assertion_superseded_by, insert_assertion_record, list_investigation_assertions,
+    synthesize_assertions_from_entity,
+};
 use super::audit::{insert_audit_record, list_audit};
 use super::collaboration::{ensure_importer_owner, insert_member_record, list_members};
 use super::events::{insert_event_record, list_events};
@@ -20,7 +24,7 @@ use super::graph::{catalogue_link_type, list_entities, list_page_entities, list_
 use super::pages::{insert_note, insert_page, list_notes, list_pages};
 use super::resolution::{insert_resolution_record, list_resolution_rejections, list_resolutions};
 use super::rows::{id, json, ts};
-use crate::model::InvestigationData;
+use crate::model::{InvestigationData, Provenance};
 
 pub(crate) fn load_investigation_on(
     connection: &Connection,
@@ -52,6 +56,7 @@ pub(crate) fn load_investigation_on(
         events: list_events(connection, investigation_id)?,
         audit: list_audit(connection, investigation_id)?,
         members: list_members(connection, investigation_id)?,
+        property_assertions: list_investigation_assertions(connection, investigation_id)?,
         resolution_rejections: list_resolution_rejections(connection, investigation_id)?,
     })
 }
@@ -112,6 +117,28 @@ impl Store {
                     params![id(&entity.id), id(source_id)],
                 )?;
             }
+        }
+        let assertions = if data.property_assertions.is_empty() {
+            data.entities
+                .iter()
+                .flat_map(synthesize_assertions_from_entity)
+                .collect::<Vec<_>>()
+        } else {
+            for assertion in &data.property_assertions {
+                Provenance::require(assertion.provenance.as_str())
+                    .map_err(|error| eyre!(error.to_string()))?;
+            }
+            data.property_assertions.clone()
+        };
+        // Insert every row first with superseded_by unset so array order cannot
+        // trip the self-referential FK when a superseded assertion precedes its successor.
+        for assertion in &assertions {
+            let mut pending = assertion.clone();
+            pending.superseded_by = None;
+            insert_assertion_record(&transaction, &pending)?;
+        }
+        for assertion in &assertions {
+            apply_assertion_superseded_by(&transaction, assertion)?;
         }
         for link in &data.page_entities {
             transaction.execute(

@@ -66,35 +66,6 @@ pub(crate) fn upsert_entity(
     Ok((entity_id, true))
 }
 
-/// Merges `fields` into an entity's metadata; new values replace existing values for the same key.
-pub(crate) fn merge_entity_fields(
-    connection: &Connection,
-    entity_id: Uuid,
-    fields: &Fields,
-) -> rusqlite::Result<()> {
-    if fields.is_empty() {
-        return Ok(());
-    }
-    let current: String = connection.query_row(
-        "SELECT fields FROM entities WHERE id = ?1",
-        params![id(&entity_id)],
-        |row| row.get(0),
-    )?;
-    let mut merged: Fields = serde_json::from_str(&current).unwrap_or_default();
-    for (key, value) in fields.iter() {
-        if let Some(slot) = merged.0.iter_mut().find(|(existing, _)| existing == key) {
-            slot.1 = value.to_string();
-        } else {
-            merged.push(key, value);
-        }
-    }
-    connection.execute(
-        "UPDATE entities SET fields = ?2 WHERE id = ?1",
-        params![id(&entity_id), json(&merged)],
-    )?;
-    Ok(())
-}
-
 pub(crate) fn link_entity_source(
     connection: &Connection,
     entity_id: Uuid,
@@ -466,7 +437,7 @@ impl Store {
             |row| Ok((row.uuid(0)?, row.get(1)?)),
         )?;
         self.assert_can_mutate(investigation_id)?;
-        let mut fields: Fields =
+        let fields: Fields =
             serde_json::from_str(&previous).wrap_err("entity fields JSON is invalid")?;
         let from = fields
             .get(OBJECT_MARKING_FIELD)
@@ -475,17 +446,41 @@ impl Store {
         if from == marking {
             return Ok(());
         }
-        if marking == Marking::Unmarked {
-            fields.remove(OBJECT_MARKING_FIELD);
-        } else {
-            fields.set(OBJECT_MARKING_FIELD, marking.as_str());
-        }
         let identity = self.identity().clone();
         let transaction = self.connection_mut().transaction()?;
-        transaction.execute(
-            "UPDATE entities SET fields = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id(&entity_id), json(&fields), ts(&now())],
-        )?;
+        if marking == Marking::Unmarked {
+            let mut cleared = fields;
+            cleared.remove(OBJECT_MARKING_FIELD);
+            transaction.execute(
+                "UPDATE entities SET fields = ?2, updated_at = ?3 WHERE id = ?1",
+                params![id(&entity_id), json(&cleared), ts(&now())],
+            )?;
+            let stamp = ts(&now());
+            for assertion in
+                super::assertions::list_property_assertions_on(&transaction, entity_id, false)?
+                    .into_iter()
+                    .filter(|assertion| assertion.key == OBJECT_MARKING_FIELD)
+            {
+                transaction.execute(
+                    "UPDATE property_assertions
+                     SET superseded_at = ?2, superseded_by = NULL
+                     WHERE id = ?1 AND superseded_at IS NULL",
+                    params![id(&assertion.id), stamp],
+                )?;
+            }
+        } else {
+            super::assertions::assert_property_on(
+                &transaction,
+                investigation_id,
+                &crate::model::NewPropertyAssertion::new(
+                    entity_id,
+                    OBJECT_MARKING_FIELD,
+                    marking.as_str(),
+                    Provenance::Analyst,
+                )
+                .with_asserted_by(identity.user_id.clone()),
+            )?;
+        }
         let mut details = Fields::new();
         details.push("from", from.as_str());
         details.push("to", marking.as_str());
