@@ -77,6 +77,12 @@ pub struct Relationship {
     pub notes: String,
     pub source_ids: Vec<Uuid>,
     pub created_at: Timestamp,
+    /// Inclusive start of valid time (when the link held in the world). Open when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_from: Option<Timestamp>,
+    /// Inclusive end of valid time. Open when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_to: Option<Timestamp>,
 }
 
 impl Relationship {

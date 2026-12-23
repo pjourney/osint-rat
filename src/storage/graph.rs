@@ -6,12 +6,12 @@ use color_eyre::eyre::{Result, WrapErr, bail};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use uuid::Uuid;
 
-use super::rows::{RowExt, id, json, ts};
+use super::rows::{RowExt, id, json, opt_ts, ts};
 use super::{SeqTable, Store, next_seq, touch_investigation};
 use crate::model::{
     AuditKind, CataloguedLink, Confidence, Entity, EntityKey, EntityKind, Fields, Marking,
     OBJECT_MARKING_FIELD, PageEntityLink, Provenance, Relationship, SearchAroundQuery,
-    SearchAroundResult, normalize_relationship_kind, now, search_around,
+    SearchAroundResult, Timestamp, ValidityWindow, normalize_relationship_kind, now, search_around,
 };
 
 /// Inserts an entity or returns the existing one with the same kind and canonical value.
@@ -100,6 +100,35 @@ pub(crate) fn upsert_relationship(
     provenance: Provenance,
     confidence: Confidence,
 ) -> rusqlite::Result<(Uuid, bool)> {
+    upsert_relationship_with_validity(
+        connection,
+        investigation_id,
+        from_id,
+        kind,
+        to_id,
+        provenance,
+        confidence,
+        None,
+        None,
+    )
+}
+
+/// Inserts a relationship with an optional valid-time window, or returns the existing edge.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn upsert_relationship_with_validity(
+    connection: &Connection,
+    investigation_id: Uuid,
+    from_id: Uuid,
+    kind: &str,
+    to_id: Uuid,
+    provenance: Provenance,
+    confidence: Confidence,
+    valid_from: Option<Timestamp>,
+    valid_to: Option<Timestamp>,
+) -> rusqlite::Result<(Uuid, bool)> {
+    ValidityWindow::new(valid_from, valid_to).map_err(|error| {
+        rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(error.message)))
+    })?;
     let kind = normalize_relationship_kind(kind);
     let existing: Option<String> = connection
         .query_row(
@@ -121,8 +150,10 @@ pub(crate) fn upsert_relationship(
     let relationship_id = Uuid::new_v4();
     let seq = next_seq(connection, SeqTable::Relationships, investigation_id)?;
     connection.execute(
-        "INSERT INTO relationships (id, investigation_id, seq, from_id, to_id, kind, provenance, confidence, notes, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, '', ?9)",
+        "INSERT INTO relationships (
+            id, investigation_id, seq, from_id, to_id, kind, provenance, confidence, notes, created_at,
+            valid_from, valid_to
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, '', ?9, ?10, ?11)",
         params![
             id(&relationship_id),
             id(&investigation_id),
@@ -133,6 +164,8 @@ pub(crate) fn upsert_relationship(
             provenance.as_str(),
             confidence.as_str(),
             ts(&now()),
+            opt_ts(&valid_from),
+            opt_ts(&valid_to),
         ],
     )?;
     catalogue_link_type(connection, investigation_id, &kind)?;
@@ -309,29 +342,34 @@ pub(crate) fn list_relationships(
         investigation_id,
     )?;
     let mut statement = connection.prepare(
-        "SELECT id, investigation_id, seq, from_id, to_id, kind, provenance, confidence, notes, created_at
+        "SELECT id, investigation_id, seq, from_id, to_id, kind, provenance, confidence, notes, created_at,
+                valid_from, valid_to
          FROM relationships WHERE investigation_id = ?1 ORDER BY seq",
     )?;
-    let rows = statement.query_map(params![id(&investigation_id)], |row| {
-        Ok(Relationship {
-            id: row.uuid(0)?,
-            investigation_id: row.uuid(1)?,
-            seq: row.get(2)?,
-            from_id: row.uuid(3)?,
-            to_id: row.uuid(4)?,
-            kind: row.get(5)?,
-            provenance: row.provenance(6)?,
-            confidence: Confidence::parse(&row.get::<_, String>(7)?).unwrap_or_default(),
-            notes: row.get(8)?,
-            source_ids: Vec::new(),
-            created_at: row.timestamp(9)?,
-        })
-    })?;
+    let rows = statement.query_map(params![id(&investigation_id)], map_relationship)?;
     let mut relationships = rows.collect::<rusqlite::Result<Vec<_>>>()?;
     for relationship in &mut relationships {
         relationship.source_ids = links.remove(&relationship.id).unwrap_or_default();
     }
     Ok(relationships)
+}
+
+fn map_relationship(row: &rusqlite::Row<'_>) -> rusqlite::Result<Relationship> {
+    Ok(Relationship {
+        id: row.uuid(0)?,
+        investigation_id: row.uuid(1)?,
+        seq: row.get(2)?,
+        from_id: row.uuid(3)?,
+        to_id: row.uuid(4)?,
+        kind: row.get(5)?,
+        provenance: row.provenance(6)?,
+        confidence: Confidence::parse(&row.get::<_, String>(7)?).unwrap_or_default(),
+        notes: row.get(8)?,
+        source_ids: Vec::new(),
+        created_at: row.timestamp(9)?,
+        valid_from: row.opt_timestamp(10)?,
+        valid_to: row.opt_timestamp(11)?,
+    })
 }
 
 pub(crate) fn list_page_entities(
@@ -408,12 +446,41 @@ impl Store {
         confidence: Confidence,
         source_ids: &[Uuid],
     ) -> Result<Uuid> {
+        self.link_entities_with_validity(
+            investigation_id,
+            from_id,
+            kind,
+            to_id,
+            provenance,
+            confidence,
+            source_ids,
+            None,
+            None,
+        )
+    }
+
+    /// Creates (or reuses) a relationship with an optional valid-time window.
+    #[allow(clippy::too_many_arguments)]
+    pub fn link_entities_with_validity(
+        &mut self,
+        investigation_id: Uuid,
+        from_id: Uuid,
+        kind: &str,
+        to_id: Uuid,
+        provenance: Provenance,
+        confidence: Confidence,
+        source_ids: &[Uuid],
+        valid_from: Option<Timestamp>,
+        valid_to: Option<Timestamp>,
+    ) -> Result<Uuid> {
         if from_id == to_id {
             bail!("an entity cannot be related to itself");
         }
+        ValidityWindow::new(valid_from, valid_to)
+            .map_err(|error| color_eyre::eyre::eyre!("{error}"))?;
         self.assert_can_mutate(investigation_id)?;
         let transaction = self.connection_mut().transaction()?;
-        let (relationship_id, _) = upsert_relationship(
+        let (relationship_id, _) = upsert_relationship_with_validity(
             &transaction,
             investigation_id,
             from_id,
@@ -421,6 +488,8 @@ impl Store {
             to_id,
             provenance,
             confidence,
+            valid_from,
+            valid_to,
         )?;
         for source_id in source_ids {
             link_relationship_source(&transaction, relationship_id, *source_id)?;
@@ -428,6 +497,67 @@ impl Store {
         touch_investigation(&transaction, investigation_id)?;
         transaction.commit()?;
         Ok(relationship_id)
+    }
+
+    /// Sets the valid-time window on an existing relationship and appends an audit entry.
+    pub fn set_relationship_validity(
+        &mut self,
+        relationship_id: Uuid,
+        valid_from: Option<Timestamp>,
+        valid_to: Option<Timestamp>,
+    ) -> Result<Relationship> {
+        ValidityWindow::new(valid_from, valid_to)
+            .map_err(|error| color_eyre::eyre::eyre!("{error}"))?;
+        self.assert_can_mutate_record("relationships", relationship_id)?;
+        let identity = self.identity().clone();
+        let transaction = self.connection_mut().transaction()?;
+        let investigation_id: Uuid = transaction.query_row(
+            "SELECT investigation_id FROM relationships WHERE id = ?1",
+            params![id(&relationship_id)],
+            |row| row.uuid(0),
+        )?;
+        let previous: (Option<String>, Option<String>) = transaction.query_row(
+            "SELECT valid_from, valid_to FROM relationships WHERE id = ?1",
+            params![id(&relationship_id)],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        transaction.execute(
+            "UPDATE relationships SET valid_from = ?2, valid_to = ?3 WHERE id = ?1",
+            params![id(&relationship_id), opt_ts(&valid_from), opt_ts(&valid_to)],
+        )?;
+        let mut details = Fields::new();
+        if let Some(value) = &previous.0 {
+            details.push("from_valid_from", value);
+        }
+        if let Some(value) = &previous.1 {
+            details.push("from_valid_to", value);
+        }
+        if let Some(value) = valid_from {
+            details.push("to_valid_from", value.to_rfc3339());
+        }
+        if let Some(value) = valid_to {
+            details.push("to_valid_to", value.to_rfc3339());
+        }
+        super::audit::append_audit_on(
+            &transaction,
+            investigation_id,
+            &identity,
+            AuditKind::RelationshipValidityChanged,
+            "Relationship validity window updated",
+            details,
+            vec![relationship_id],
+        )?;
+        touch_investigation(&transaction, investigation_id)?;
+        let relationship = transaction
+            .query_row(
+                "SELECT id, investigation_id, seq, from_id, to_id, kind, provenance, confidence, notes, created_at,
+                        valid_from, valid_to
+                 FROM relationships WHERE id = ?1",
+                params![id(&relationship_id)],
+                map_relationship,
+            )?;
+        transaction.commit()?;
+        Ok(relationship)
     }
 
     pub fn set_entity_marking(&mut self, entity_id: Uuid, marking: Marking) -> Result<()> {

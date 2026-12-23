@@ -767,6 +767,8 @@ mod tests {
             notes: String::new(),
             source_ids: Vec::new(),
             created_at,
+            valid_from: None,
+            valid_to: None,
         }
     }
 

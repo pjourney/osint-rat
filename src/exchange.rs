@@ -1231,6 +1231,93 @@ mod tests {
     }
 
     #[test]
+    fn format5_round_trip_preserves_validity_windows() {
+        use chrono::{TimeZone, Utc};
+
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Validity Archive", "")
+            .expect("created");
+        let domain = store
+            .add_entity(
+                investigation.id,
+                crate::model::EntityKind::Domain,
+                "example.com",
+                crate::model::Provenance::Collected,
+                None,
+            )
+            .expect("domain");
+        let ip = store
+            .add_entity(
+                investigation.id,
+                crate::model::EntityKind::Ip,
+                "192.0.2.10",
+                crate::model::Provenance::Collected,
+                None,
+            )
+            .expect("ip");
+        let from = Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).single().unwrap();
+        let to = Utc.with_ymd_and_hms(2024, 6, 30, 0, 0, 0).single().unwrap();
+        let relationship_id = store
+            .link_entities_with_validity(
+                investigation.id,
+                domain,
+                crate::model::relation::RESOLVES_TO,
+                ip,
+                crate::model::Provenance::Analyst,
+                crate::model::Confidence::High,
+                &[],
+                Some(from),
+                Some(to),
+            )
+            .expect("link");
+        store
+            .assert_property(
+                investigation.id,
+                crate::model::NewPropertyAssertion::new(
+                    domain,
+                    "registrar",
+                    "Example Registrar",
+                    crate::model::Provenance::Analyst,
+                )
+                .with_validity(Some(from), Some(to)),
+            )
+            .expect("assert");
+        let directory = tempfile::tempdir().expect("tempdir");
+        let export_dir = directory.path().join("archive");
+        export_investigation(&mut store, investigation.id, directory.path(), &export_dir)
+            .expect("export");
+        let text = fs::read_to_string(export_dir.join(MANIFEST_NAME)).expect("manifest");
+        let manifest: ArchiveManifest = serde_json::from_str(&text).expect("parse");
+        assert_eq!(manifest.format_version, 5);
+        let exported_rel = manifest
+            .data
+            .relationships
+            .iter()
+            .find(|item| item.id == relationship_id)
+            .expect("rel");
+        assert_eq!(exported_rel.valid_from, Some(from));
+        assert_eq!(exported_rel.valid_to, Some(to));
+        assert_eq!(manifest.data.property_assertions[0].valid_from, Some(from));
+        assert_eq!(manifest.data.property_assertions[0].valid_to, Some(to));
+        let mut target = Store::open_in_memory().expect("target");
+        let paths = crate::paths::AppPaths::new(
+            directory.path().join("cfg"),
+            directory.path().join("data"),
+        );
+        paths.ensure_dirs().expect("dirs");
+        let imported =
+            import_investigation(&mut target, &export_dir, &paths, false).expect("import");
+        let loaded = target
+            .load_investigation(imported.investigation.id)
+            .expect("load");
+        assert_eq!(loaded.relationships[0].valid_from, Some(from));
+        assert_eq!(loaded.relationships[0].valid_to, Some(to));
+        assert_eq!(loaded.property_assertions[0].valid_from, Some(from));
+        assert_eq!(loaded.property_assertions[0].valid_to, Some(to));
+    }
+
+    #[test]
     fn format4_import_synthesizes_active_assertions_from_fields() {
         let directory = tempfile::tempdir().expect("tempdir");
         let fixture_dir = directory.path().join("v4");
@@ -1371,6 +1458,8 @@ mod tests {
                 asserted_at: stamp,
                 superseded_at: Some(later),
                 superseded_by: Some(new_id),
+                valid_from: None,
+                valid_to: None,
             },
             crate::model::PropertyAssertion {
                 id: new_id,
@@ -1385,6 +1474,8 @@ mod tests {
                 asserted_at: later,
                 superseded_at: None,
                 superseded_by: None,
+                valid_from: None,
+                valid_to: None,
             },
         ];
         let manifest = ArchiveManifest {

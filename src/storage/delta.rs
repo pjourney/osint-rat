@@ -244,7 +244,8 @@ fn relationship_by_id(
 ) -> rusqlite::Result<Option<Relationship>> {
     let mut relationship = connection
         .query_row(
-            "SELECT id, investigation_id, seq, from_id, to_id, kind, provenance, confidence, notes, created_at
+            "SELECT id, investigation_id, seq, from_id, to_id, kind, provenance, confidence, notes, created_at,
+                    valid_from, valid_to
              FROM relationships WHERE id = ?1",
             params![id(&relationship_id)],
             |row| {
@@ -260,6 +261,8 @@ fn relationship_by_id(
                     notes: row.get(8)?,
                     source_ids: Vec::new(),
                     created_at: row.timestamp(9)?,
+                    valid_from: row.opt_timestamp(10)?,
+                    valid_to: row.opt_timestamp(11)?,
                 })
             },
         )

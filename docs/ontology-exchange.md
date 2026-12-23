@@ -65,7 +65,8 @@ Paths inside `data` stay **relative** to the investigation directory. Export doe
 | `page_entities` | `{ "page_id", "entity_id" }` links (`page_entities` table). A page’s `entity_id` is the primary subject and may be omitted from this list. |
 | `audit` | Append-only governance log (Phase 7). Empty / omitted on version-1–3 archives (`#[serde(default)]`). |
 | `members` | Case members and roles. Empty means single-user owner. Empty / omitted on version-1–3 archives. |
-| `property_assertions` | Per-property provenance and supersede history (format version 5). Empty / omitted on version-1–4 archives (`#[serde(default)]`); import synthesizes active rows from `entities.fields`. |
+| `property_assertions` | Per-property provenance and supersede history (format version 5). Empty / omitted on version-1–4 archives (`#[serde(default)]`); import synthesizes active rows from `entities.fields`. Optional `valid_from` / `valid_to` (RFC3339) are additive and do **not** bump `FORMAT_VERSION`. |
+| `relationships[].valid_from` / `valid_to` | Optional inclusive valid-time window on each edge (schema V12). Omitted / null means unbounded. Additive on Format 5; older archives import with open windows. |
 | `hypotheses` | Competing hypotheses for ACH. Empty / omitted on older Format-5 archives (`#[serde(default)]`). Does **not** bump `FORMAT_VERSION`. |
 | `hypothesis_evidence` | Stance/weight links from hypotheses to sources, findings, entities, events, or notes. Empty / omitted on older Format-5 archives. |
 

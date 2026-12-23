@@ -267,14 +267,16 @@ Resolved constituents are hidden: the graph shows **one node** for the canonical
 
 ### Graph intelligence
 
-Beyond Search Around, os-int can answer path and structure questions on the same snapshot (no schema change):
+Beyond Search Around, os-int can answer path and structure questions on the same snapshot:
 
-- **Shortest paths** — `os-int graph path CASE FROM TO [--directed] [--max-hops 8] [--max-paths 3]` (or palette **Shortest path…** from a selected entity). Exact shortest hop length; deterministic UUID tie-breaking; undirected by default.
-- **Common neighbors** — `os-int graph common CASE LEFT RIGHT` (palette **Common neighbors…**). Jaccard and Adamic–Adar over undirected neighbors.
-- **Connected components** — `os-int graph components CASE [--min-size N]` (palette **Graph components**). Weakly connected clusters, density, and top hubs.
-- **Bridges & articulations** — `os-int graph bridges CASE` (palette **Graph bridges**). Iterative Tarjan; parallel edges between the same pair are never bridges.
+- **Shortest paths** — `os-int graph path CASE FROM TO [--directed] [--max-hops 8] [--max-paths 3] [--as-of RFC3339] [--known-at RFC3339]` (or palette **Shortest path…** from a selected entity). Exact shortest hop length; deterministic UUID tie-breaking; undirected by default.
+- **Common neighbors** — `os-int graph common CASE LEFT RIGHT [--as-of …] [--known-at …]` (palette **Common neighbors…**). Jaccard and Adamic–Adar over undirected neighbors.
+- **Connected components** — `os-int graph components CASE [--min-size N] [--as-of …]` (palette **Graph components**). Weakly connected clusters, density, and top hubs.
+- **Bridges & articulations** — `os-int graph bridges CASE [--as-of …]` (palette **Graph bridges**). Iterative Tarjan; parallel edges between the same pair are never bridges.
+- **Bi-temporal diff** — `os-int graph diff CASE --from RFC3339 --to RFC3339 [--known-at RFC3339] [--json]`. Lists relationships/assertions added or removed between two valid-time snapshots, plus property keys whose active values changed.
+- **Time-bounded links** — `os-int graph link CASE FROM KIND TO [--valid-from RFC3339] [--valid-to RFC3339]` and `os-int graph set-validity CASE R-n [--valid-from …] [--valid-to …]`. Open ends are unbounded; inverted ranges are refused.
 
-All four accept `--json`. The HTTP API mirrors them under `/v1/investigations/{id}/graph/…`.
+`--as-of` filters edges (and assertions) by their valid-time window; optional `--known-at` is the transaction-time ceiling (`created_at` / `asserted_at`). All of the above accept `--json` where listed. The HTTP API mirrors them under `/v1/investigations/{id}/graph/…` (`?as_of=` / `?known_at=` / `/graph/diff`).
 
 ## Timeline and geospatial
 

@@ -37,12 +37,13 @@ token = ""
 | `GET` | `/v1/investigations/{id}/objects/{ref}` | **Object View** (`E-1` or `P-1`) |
 | `GET` | `/v1/investigations/{id}/entities/{entity_id}/assertions?include_history=false` | Property assertions (active, or full history) |
 | `GET` | `/v1/investigations/{id}/entities/{entity_id}/conflicts` | Unresolved property conflicts (competing active values) |
-| `GET` | `/v1/investigations/{id}/search-around?seed=E-1&hops=2` | Search Around |
+| `GET` | `/v1/investigations/{id}/search-around?seed=E-1&hops=2&as_of=…&known_at=…` | Search Around (optional bi-temporal as-of) |
 | `GET` | `/v1/investigations/{id}/search?q=example.com&kind=entity&limit=50&cursor=…` | Full-text search (FTS5) across entities, sources, findings, notes, events |
-| `GET` | `/v1/investigations/{id}/graph/path?from=E-1&to=E-2&directed=false&max_hops=8&max_paths=3` | Shortest simple paths |
-| `GET` | `/v1/investigations/{id}/graph/common?left=E-1&right=E-2` | Common neighbors (Jaccard, Adamic–Adar) |
-| `GET` | `/v1/investigations/{id}/graph/components` | Weakly connected components |
-| `GET` | `/v1/investigations/{id}/graph/bridges` | Bridges and articulation points |
+| `GET` | `/v1/investigations/{id}/graph/path?from=E-1&to=E-2&directed=false&max_hops=8&max_paths=3&as_of=…` | Shortest simple paths |
+| `GET` | `/v1/investigations/{id}/graph/common?left=E-1&right=E-2&as_of=…` | Common neighbors (Jaccard, Adamic–Adar) |
+| `GET` | `/v1/investigations/{id}/graph/components?as_of=…` | Weakly connected components |
+| `GET` | `/v1/investigations/{id}/graph/bridges?as_of=…` | Bridges and articulation points |
+| `GET` | `/v1/investigations/{id}/graph/diff?from=…&to=…&known_at=…` | Bi-temporal graph/property diff |
 | `GET` | `/v1/investigations/{id}/hypotheses` | Competing hypotheses |
 | `GET` | `/v1/investigations/{id}/hypotheses/matrix` | ACH matrix (ranked hypotheses + diagnostic evidence) |
 | `GET` | `/v1/investigations/{id}/resolutions/suggestions` | Scored merge suggestions with `evidence` + pre-merge `conflicts` (never applied; `/resolutions/suggest` is an alias) |
@@ -76,7 +77,10 @@ os-int get CASE E-1
 os-int entity assertions CASE E-1
 os-int entity assertions CASE E-1 --history --json
 os-int entity conflicts CASE E-1
-os-int search-around CASE E-1 --hops 2
+os-int search-around CASE E-1 --hops 2 --as-of 2024-06-01T00:00:00Z
+os-int graph path CASE E-1 E-2 --as-of 2024-06-01T00:00:00Z
+os-int graph diff CASE --from 2024-01-01T00:00:00Z --to 2024-12-31T00:00:00Z --json
+os-int graph link CASE E-1 resolves_to E-2 --valid-from 2024-01-01T00:00:00Z --valid-to 2024-06-01T00:00:00Z
 os-int search CASE "example.com" --kind entity --limit 20
 os-int graph path CASE E-1 E-2
 os-int graph common CASE E-1 E-2
