@@ -303,11 +303,13 @@ Merge records that are the same real-world thing without destroying history. Unr
 
 ## Markings, audit, and team
 
-Case and the title bar show the investigation marking (`unmarked` or `TLP:CLEAR` / `GREEN` / `AMBER` / `AMBER+STRICT` / `RED`). Palette **Set marking** cycles the investigation label. Object markings are CLI-only (`os-int marking set … --entity E-1`). The **Audit** screen lists append-only governance events (merges, accepted Actions, playbook runs, exports, marking and membership changes). That log is not the investigative Timeline. Deleting a case is owner-only (it removes the audit log with the investigation). `[identity] user_id` matching is case-insensitive.
+Case and the title bar show the investigation marking (`unmarked` or `TLP:CLEAR` / `GREEN` / `AMBER` / `AMBER+STRICT` / `RED`). Palette **Set marking** cycles the investigation label. Object markings are CLI-only (`os-int marking set … --entity E-1`). The **Audit** screen lists append-only governance events (merges, accepted Actions, playbook runs, exports, marking and membership changes). That log is not the investigative Timeline. Each investigation's audit rows are SHA-256 hash-chained (`prev_hash` / `hash`); `os-int audit verify` and `os-int doctor` recompute the chain. Deleting a case is owner-only (it removes that case's audit log with the investigation without invalidating other cases). `[identity] user_id` matching is case-insensitive.
 
 ```bash
 os-int marking set "Example Corp" TLP:AMBER
-os-int audit "Example Corp"
+os-int audit list "Example Corp"
+os-int audit verify "Example Corp"
+os-int audit verify
 os-int team add "Example Corp" bob --role analyst
 ```
 
@@ -649,8 +651,9 @@ os-int [OPTIONS] [COMMAND]
 | `import <path> [--rename]` | Import an export directory |
 | `marking get\|set <name> [TLP:…]` | Show or set the case (or `--entity`) marking (`get` supports `--json`) |
 | `team list\|add\|set-role\|remove` | Case members (`owner` / `analyst` / `reader`; `list` supports `--json`) |
-| `audit <name> [--kind …]` | Print the append-only audit log |
-| `doctor` | Check the database, config, network, logs, and common programs (`--json` supported) |
+| `audit list <name> [--kind …]` | Print the append-only audit log |
+| `audit verify [<name>]` | Verify the SHA-256 audit hash chain (one case, or every case) |
+| `doctor` | Check the database (including audit hash chains), config, network, logs, and common programs (`--json` supported) |
 | `config` | Print the resolved config, data, database, and log paths |
 | `theme preview [name\|--all]` | Print cockpit role swatches, a sample strip, and colour-blind ΔE without opening the TUI |
 | `case <name>` | Print the Case home dashboard (targets, glance, NEXT) |

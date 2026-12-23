@@ -138,8 +138,34 @@ fn database_health(store: &Store) -> Result<String, String> {
     let indexed = store
         .search_index_count()
         .map_err(|error| error.to_string())?;
+    let audit_reports = store
+        .verify_all_audit_chains()
+        .map_err(|error| error.to_string())?;
+    let broken: Vec<String> = audit_reports
+        .iter()
+        .filter(|(_, _, report)| !report.valid)
+        .map(|(id, name, report)| {
+            format!(
+                "{name} ({id}): broken at index {}",
+                report
+                    .first_broken_index
+                    .map(|index| index.to_string())
+                    .unwrap_or_else(|| "?".into())
+            )
+        })
+        .collect();
+    if !broken.is_empty() {
+        return Err(format!(
+            "audit chain verification failed: {}",
+            broken.join("; ")
+        ));
+    }
+    let audit_entries: usize = audit_reports
+        .iter()
+        .map(|(_, _, report)| report.entry_count)
+        .sum();
     Ok(format!(
-        "integrity ok, foreign keys ok, search_index {indexed} rows"
+        "integrity ok, foreign keys ok, search_index {indexed} rows, audit chains ok ({audit_entries} entries)"
     ))
 }
 

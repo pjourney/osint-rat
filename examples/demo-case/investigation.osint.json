@@ -2,6 +2,8 @@
   "format": "os-int-investigation",
   "format_version": 5,
   "exported_at": "2024-06-15T12:00:00.000+00:00",
+  "audit_chain_head": "77c0bff11d5f219295b6585edae7237a82b14a3214e3bbacae3a09cd7fae815e",
+  "audit_entry_count": 2,
   "data": {
     "investigation": {
       "id": "01234567-89ab-4cde-8000-000000000001",
@@ -1148,7 +1150,9 @@
             "domain-infra"
           ]
         ],
-        "target_ids": []
+        "target_ids": [],
+        "prev_hash": "GENESIS",
+        "hash": "672c700c39af0e4e23e7ff034759ab0be04736e53023e40623d73da0c14eef96"
       },
       {
         "id": "01234567-89ab-4cde-8000-00000000006f",
@@ -1163,7 +1167,9 @@
         "target_ids": [
           "01234567-89ab-4cde-8000-00000000001e",
           "01234567-89ab-4cde-8000-00000000001f"
-        ]
+        ],
+        "prev_hash": "672c700c39af0e4e23e7ff034759ab0be04736e53023e40623d73da0c14eef96",
+        "hash": "77c0bff11d5f219295b6585edae7237a82b14a3214e3bbacae3a09cd7fae815e"
       }
     ],
     "members": [],

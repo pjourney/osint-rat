@@ -19,6 +19,17 @@ pub fn render_markdown(workspace: &Workspace) -> String {
         "**Marking:** {}.\n\n",
         investigation.marking.label()
     ));
+    let audit_count = workspace.data.audit.len();
+    let audit_head = workspace
+        .data
+        .audit
+        .last()
+        .map(|entry| entry.hash.as_str())
+        .filter(|hash| !hash.is_empty())
+        .unwrap_or("-");
+    out.push_str(&format!(
+        "**Audit chain:** {audit_count} entries, head `{audit_head}`.\n\n"
+    ));
     out.push_str("> AI-written analysis is labelled **AI inference (unverified)**. Claims that can be tied to a source keep their source IDs.\n\n");
     if !investigation.description.trim().is_empty() {
         out.push_str("## Executive Summary\n\n");
@@ -329,6 +340,7 @@ mod tests {
         for heading in [
             "# Example Corp",
             "**Marking:** unmarked.",
+            "**Audit chain:** 0 entries, head `-`.",
             "## Executive Summary",
             "## Scope",
             "## Diagnostics",

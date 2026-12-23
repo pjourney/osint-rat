@@ -1,15 +1,16 @@
-//! Append-only audit log. Rows are never updated.
+//! Append-only audit log. Rows are never updated; hashes chain per investigation.
 
 use color_eyre::eyre::Result;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use super::rows::{RowExt, id, json, ts};
 use super::{SeqTable, Store, next_seq, touch_investigation};
-use crate::model::{AuditEntry, AuditKind, Fields, Identity};
+use crate::model::{
+    AuditEntry, AuditKind, AuditVerifyReport, Fields, Identity, verify_audit_chain,
+};
 
-const COLUMNS: &str =
-    "id, investigation_id, seq, kind, actor, machine, occurred_at, summary, details, target_ids";
+const COLUMNS: &str = "id, investigation_id, seq, kind, actor, machine, occurred_at, summary, details, target_ids, prev_hash, hash";
 
 pub(crate) fn insert_audit_record(
     connection: &Connection,
@@ -18,7 +19,7 @@ pub(crate) fn insert_audit_record(
     connection.execute(
         &format!(
             "INSERT INTO audit_log ({COLUMNS})
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"
         ),
         params![
             id(&entry.id),
@@ -31,9 +32,25 @@ pub(crate) fn insert_audit_record(
             entry.summary,
             json(&entry.details),
             json(&entry.target_ids),
+            entry.prev_hash,
+            entry.hash,
         ],
     )?;
     Ok(())
+}
+
+fn chain_head_hash(connection: &Connection, investigation_id: Uuid) -> rusqlite::Result<String> {
+    let head: Option<String> = connection
+        .query_row(
+            "SELECT hash FROM audit_log
+             WHERE investigation_id = ?1
+             ORDER BY seq DESC, rowid DESC
+             LIMIT 1",
+            params![id(&investigation_id)],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(head.unwrap_or_default())
 }
 
 pub(crate) fn append_audit_on(
@@ -46,7 +63,7 @@ pub(crate) fn append_audit_on(
     target_ids: Vec<Uuid>,
 ) -> rusqlite::Result<AuditEntry> {
     let seq = next_seq(connection, SeqTable::Audit, investigation_id)?;
-    let entry = AuditEntry::new(
+    let mut entry = AuditEntry::new(
         investigation_id,
         seq,
         identity,
@@ -55,9 +72,22 @@ pub(crate) fn append_audit_on(
         details,
         target_ids,
     );
+    let prev = chain_head_hash(connection, investigation_id)?;
+    entry.seal_with_prev(&prev);
     insert_audit_record(connection, &entry)?;
     touch_investigation(connection, investigation_id)?;
     Ok(entry)
+}
+
+/// Seals an existing entry (import path) against the current chain head, then inserts it.
+pub(crate) fn insert_sealed_audit_record(
+    connection: &Connection,
+    entry: &AuditEntry,
+) -> rusqlite::Result<()> {
+    let mut sealed = entry.clone();
+    let prev = chain_head_hash(connection, sealed.investigation_id)?;
+    sealed.seal_with_prev(&prev);
+    insert_audit_record(connection, &sealed)
 }
 
 pub(crate) fn list_audit(
@@ -65,7 +95,7 @@ pub(crate) fn list_audit(
     investigation_id: Uuid,
 ) -> rusqlite::Result<Vec<AuditEntry>> {
     let mut statement = connection.prepare(&format!(
-        "SELECT {COLUMNS} FROM audit_log WHERE investigation_id = ?1 ORDER BY seq"
+        "SELECT {COLUMNS} FROM audit_log WHERE investigation_id = ?1 ORDER BY seq, rowid"
     ))?;
     let rows = statement.query_map(params![id(&investigation_id)], audit_from_row)?;
     rows.collect()
@@ -91,6 +121,8 @@ fn audit_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AuditEntry> {
         summary: row.get(7)?,
         details: row.json(8)?,
         target_ids: row.json(9)?,
+        prev_hash: row.get(10)?,
+        hash: row.get(11)?,
     })
 }
 
@@ -122,6 +154,33 @@ impl Store {
 
     pub fn list_audit(&self, investigation_id: Uuid) -> Result<Vec<AuditEntry>> {
         Ok(list_audit(self.connection(), investigation_id)?)
+    }
+
+    /// Verifies the SHA-256 hash chain for one investigation.
+    pub fn verify_audit(&self, investigation_id: Uuid) -> Result<AuditVerifyReport> {
+        let entries = list_audit(self.connection(), investigation_id)?;
+        Ok(verify_audit_chain(&entries))
+    }
+
+    /// Verifies every investigation's audit chain. Empty stores report valid.
+    pub fn verify_all_audit_chains(&self) -> Result<Vec<(Uuid, String, AuditVerifyReport)>> {
+        let investigations = self.list_investigations()?;
+        let mut reports = Vec::with_capacity(investigations.len());
+        for summary in investigations {
+            let report = self.verify_audit(summary.investigation.id)?;
+            reports.push((summary.investigation.id, summary.investigation.name, report));
+        }
+        Ok(reports)
+    }
+
+    /// Chain head hash and entry count for export / report metadata.
+    pub fn audit_chain_meta(&self, investigation_id: Uuid) -> Result<(String, usize)> {
+        let entries = list_audit(self.connection(), investigation_id)?;
+        let head = entries
+            .last()
+            .map(|entry| entry.hash.clone())
+            .unwrap_or_default();
+        Ok((head, entries.len()))
     }
 
     /// Records an export. Readers may export without writing an audit row.

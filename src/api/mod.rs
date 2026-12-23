@@ -166,6 +166,10 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
         )
         .route("/v1/investigations/{id}/actions", post(propose_handler))
         .route("/v1/investigations/{id}/proposals", get(list_proposals))
+        .route(
+            "/v1/investigations/{id}/audit/verify",
+            get(audit_verify_handler),
+        )
         .layer(DefaultBodyLimit::max(API_MAX_BODY_BYTES))
         .with_state(state)
 }
@@ -206,6 +210,30 @@ async fn get_investigation(
         .require_investigation(&id)
         .map_err(ApiError::not_found)?;
     Ok(Json(serde_json::json!({ "investigation": investigation })))
+}
+
+async fn audit_verify_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let report = store
+        .verify_audit(investigation.id)
+        .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::json!({
+        "investigation_id": investigation.id,
+        "name": investigation.name,
+        "valid": report.valid,
+        "entry_count": report.entry_count,
+        "head_hash": report.head_hash,
+        "first_broken_index": report.first_broken_index,
+        "error": report.error,
+    })))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1338,5 +1366,40 @@ mod tests {
             history_body["assertions"].as_array().expect("array").len(),
             2
         );
+    }
+
+    #[tokio::test]
+    async fn audit_verify_endpoint_requires_token_and_reports_chain() {
+        let mut store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        store
+            .set_marking(id, crate::model::Marking::TlpGreen)
+            .expect("mark");
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/audit/verify"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let response = client
+            .get(format!("{base}/v1/investigations/{id}/audit/verify"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("verify");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&response.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body["valid"], true);
+        assert!(body["entry_count"].as_u64().expect("count") >= 1);
+        assert!(!body["head_hash"].as_str().expect("head").is_empty());
     }
 }

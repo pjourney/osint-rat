@@ -242,6 +242,17 @@
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
         "responses": { "200": { "description": "Proposals" } }
       }
+    },
+    "/v1/investigations/{id}/audit/verify": {
+      "get": {
+        "summary": "Verify the SHA-256 hash chain for the investigation audit log",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "AuditVerifyReport (valid, entry_count, head_hash, first_broken_index, error)" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
     }
   },
   "components": {

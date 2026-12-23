@@ -1678,7 +1678,7 @@ fn audit_log_rejects_updates() {
         .execute("UPDATE audit_log SET summary = 'rewritten'", [])
         .expect_err("append-only");
     assert!(
-        error.to_string().contains("append-only"),
+        error.to_string().contains("audit log is append-only"),
         "unexpected error: {error}"
     );
 }
@@ -2724,4 +2724,117 @@ fn reject_resolution_pair_is_canonical_idempotent_and_audited() {
     assert!(cross.is_err());
     let missing = store.reject_resolution_pair(investigation.id, domain, Uuid::new_v4(), None);
     assert!(missing.is_err());
+}
+
+#[test]
+fn audit_log_is_hash_chained_and_verifies() {
+    let (mut store, investigation) = store_with_investigation();
+    store
+        .set_marking(investigation.id, Marking::TlpGreen)
+        .expect("mark");
+    store
+        .record_export(investigation.id, "/tmp/out")
+        .expect("export");
+    let entries = store.list_audit(investigation.id).expect("list");
+    assert!(entries.len() >= 2);
+    assert_eq!(entries[0].prev_hash, crate::model::AUDIT_CHAIN_GENESIS);
+    assert!(!entries[0].hash.is_empty());
+    assert_eq!(entries[1].prev_hash, entries[0].hash);
+    let report = store.verify_audit(investigation.id).expect("verify");
+    assert!(report.valid, "{report:?}");
+    assert_eq!(report.entry_count, entries.len());
+    assert_eq!(report.head_hash, entries.last().expect("head").hash);
+}
+
+#[test]
+fn audit_log_rejects_updates_and_deletes_on_active_investigation() {
+    let (mut store, investigation) = store_with_investigation();
+    store
+        .set_marking(investigation.id, Marking::TlpGreen)
+        .expect("mark");
+    let update_error = store
+        .connection()
+        .execute("UPDATE audit_log SET summary = 'rewritten'", [])
+        .expect_err("append-only update");
+    assert!(
+        update_error.to_string().contains("append-only"),
+        "{update_error}"
+    );
+    let delete_error = store
+        .connection()
+        .execute("DELETE FROM audit_log", [])
+        .expect_err("append-only delete");
+    assert!(
+        delete_error.to_string().contains("append-only"),
+        "{delete_error}"
+    );
+}
+
+#[test]
+fn audit_chain_tamper_is_detected_at_exact_index() {
+    let (mut store, investigation) = store_with_investigation();
+    store
+        .set_marking(investigation.id, Marking::TlpGreen)
+        .expect("mark");
+    store
+        .record_export(investigation.id, "/tmp/a")
+        .expect("export a");
+    store
+        .record_export(investigation.id, "/tmp/b")
+        .expect("export b");
+    let entries = store.list_audit(investigation.id).expect("list");
+    assert!(entries.len() >= 3);
+    let middle_id = entries[1].id.to_string();
+    store
+        .connection()
+        .execute_batch(
+            "DROP TRIGGER IF EXISTS audit_log_no_update;
+             DROP TRIGGER IF EXISTS audit_log_no_delete;",
+        )
+        .expect("drop triggers");
+    store
+        .connection()
+        .execute(
+            "UPDATE audit_log SET summary = summary || 'x' WHERE id = ?1",
+            params![middle_id],
+        )
+        .expect("tamper payload");
+    let report = store.verify_audit(investigation.id).expect("verify");
+    assert!(!report.valid);
+    assert_eq!(report.first_broken_index, Some(1));
+    store
+        .connection()
+        .execute(
+            "UPDATE audit_log SET summary = TRIM(summary, 'x'), prev_hash = 'deadbeef' WHERE id = ?1",
+            params![middle_id],
+        )
+        .expect("tamper prev");
+    let report = store.verify_audit(investigation.id).expect("verify prev");
+    assert!(!report.valid);
+    assert_eq!(report.first_broken_index, Some(1));
+    store
+        .connection()
+        .execute("DELETE FROM audit_log WHERE id = ?1", params![middle_id])
+        .expect("delete middle");
+    let report = store.verify_audit(investigation.id).expect("verify gap");
+    assert!(!report.valid);
+    assert_eq!(report.first_broken_index, Some(1));
+}
+
+#[test]
+fn deleting_one_investigation_leaves_other_audit_chain_valid() {
+    let (mut store, case_a) = store_with_investigation();
+    let case_b = store.create_investigation("Case B", "").expect("case b");
+    store
+        .set_marking(case_a.id, Marking::TlpGreen)
+        .expect("mark a");
+    store
+        .set_marking(case_b.id, Marking::TlpAmber)
+        .expect("mark b");
+    store.record_export(case_b.id, "/tmp/b").expect("export b");
+    assert!(store.verify_audit(case_b.id).expect("before").valid);
+    store.delete_investigation(case_a.id).expect("delete a");
+    let report = store.verify_audit(case_b.id).expect("after");
+    assert!(report.valid, "{report:?}");
+    assert!(report.entry_count >= 2);
 }
