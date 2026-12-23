@@ -8,8 +8,8 @@ use super::graph::load_links;
 use super::rows::{RowExt, id, json, opt_id, opt_ts, ts};
 use super::{SeqTable, Store, next_seq, touch_investigation};
 use crate::model::{
-    Artifact, ArtifactKind, Confidence, Finding, NewArtifact, NewCollectedFinding, NewSource,
-    Provenance, Source, SourceKind, TimelineEvent, TimelineKind, Timestamp, now,
+    Artifact, ArtifactKind, Confidence, Finding, Marking, NewArtifact, NewCollectedFinding,
+    NewSource, Provenance, Source, SourceKind, TimelineEvent, TimelineKind, Timestamp, now,
 };
 use crate::paths::is_safe_relative_path;
 
@@ -260,6 +260,7 @@ pub(crate) fn sync_collected_finding(
         confidence,
         provenance: Provenance::Collected,
         source_ids: source_ids.to_vec(),
+        marking: Marking::Unmarked,
         created_at: timestamp,
         updated_at: timestamp,
     };
@@ -296,6 +297,7 @@ pub(crate) fn insert_ingested_finding(
         confidence: finding.confidence,
         provenance: finding.provenance,
         source_ids: source_ids.to_vec(),
+        marking: Marking::Unmarked,
         created_at: timestamp,
         updated_at: timestamp,
     };
@@ -422,6 +424,7 @@ pub(crate) fn list_findings(
             confidence: Confidence::parse(&row.get::<_, String>(6)?).unwrap_or_default(),
             provenance: row.provenance(7)?,
             source_ids: Vec::new(),
+            marking: Marking::Unmarked,
             created_at: row.timestamp(8)?,
             updated_at: row.timestamp(9)?,
         })
@@ -721,6 +724,7 @@ impl Store {
             confidence: input.confidence,
             provenance: input.provenance,
             source_ids: input.source_ids,
+            marking: Marking::Unmarked,
             created_at: timestamp,
             updated_at: timestamp,
         };

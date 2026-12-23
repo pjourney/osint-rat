@@ -101,6 +101,9 @@ pub enum Command {
         /// `archive` (default) writes `investigation.osint.json`. `geojson` writes a FeatureCollection.
         #[arg(long, default_value = "archive")]
         format: String,
+        /// Strip records above this TLP ceiling (`tlp-green`, `TLP:AMBER`, …).
+        #[arg(long)]
+        max_marking: Option<String>,
     },
     /// Write GeoJSON for entities that have a country, prefix, or coordinates.
     Geojson {
@@ -185,6 +188,9 @@ pub enum Command {
         /// Copy the report to this path as well as storing it in the investigation.
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// Strip records above this TLP ceiling before rendering (`tlp-green`, `TLP:AMBER`, …).
+        #[arg(long)]
+        max_marking: Option<String>,
     },
     /// Run, list, or validate a playbook.
     ///
@@ -673,7 +679,14 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
             ref investigation,
             ref output,
             ref format,
-        }) => export(&cli, investigation, output.as_deref(), format),
+            ref max_marking,
+        }) => export(
+            &cli,
+            investigation,
+            output.as_deref(),
+            format,
+            max_marking.as_deref(),
+        ),
         Some(Command::Geojson {
             ref investigation,
             ref output,
@@ -716,7 +729,14 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
             ref investigation,
             ref format,
             ref output,
-        }) => report(&cli, investigation, format, output.as_deref()),
+            ref max_marking,
+        }) => report(
+            &cli,
+            investigation,
+            format,
+            output.as_deref(),
+            max_marking.as_deref(),
+        ),
         Some(Command::Playbook { ref command }) => playbook_command(&cli, command).await,
         Some(Command::Watch {
             ref playbook,
@@ -914,18 +934,39 @@ fn list(cli: &Cli) -> Result<()> {
     Ok(())
 }
 
-fn export(cli: &Cli, query: &str, output: Option<&std::path::Path>, format: &str) -> Result<()> {
+fn export(
+    cli: &Cli,
+    query: &str,
+    output: Option<&std::path::Path>,
+    format: &str,
+    max_marking: Option<&str>,
+) -> Result<()> {
+    let ceiling = parse_max_marking(max_marking)?;
     match format.trim().to_ascii_lowercase().as_str() {
-        "archive" | "osint" | "" => export_archive(cli, query, output),
-        "geojson" | "geo" => geojson(cli, query, output),
-        "stix" | "stix2" | "stix2.1" => export_stix(cli, query, output),
+        "archive" | "osint" | "" => export_archive(cli, query, output, ceiling),
+        "geojson" | "geo" => geojson_with_ceiling(cli, query, output, ceiling),
+        "stix" | "stix2" | "stix2.1" => export_stix(cli, query, output, ceiling),
         other => Err(user_err(format!(
             "unknown export format {other:?}; use archive, geojson, or stix"
         ))),
     }
 }
 
-fn export_archive(cli: &Cli, query: &str, output: Option<&std::path::Path>) -> Result<()> {
+fn parse_max_marking(value: Option<&str>) -> Result<Option<crate::model::Marking>> {
+    match value {
+        None => Ok(None),
+        Some(raw) => crate::model::Marking::parse(raw)
+            .map(Some)
+            .map_err(user_err),
+    }
+}
+
+fn export_archive(
+    cli: &Cli,
+    query: &str,
+    output: Option<&std::path::Path>,
+    max_marking: Option<crate::model::Marking>,
+) -> Result<()> {
     let mut runtime = Runtime::load(cli)?;
     let investigation = runtime.store.require_investigation(query)?;
     let data = runtime.store.load_investigation(investigation.id)?;
@@ -934,24 +975,45 @@ fn export_archive(cli: &Cli, query: &str, output: Option<&std::path::Path>) -> R
         None => PathBuf::from(crate::exchange::suggested_export_name(&data)),
     };
     let files = runtime.paths.investigation_dir(investigation.id);
-    let manifest = crate::exchange::export_investigation(
+    let (manifest, redaction) = crate::exchange::export_investigation_with_ceiling(
         &mut runtime.store,
         investigation.id,
         &files,
         &destination,
+        max_marking,
     )?;
     println!(
         "Exported {} to {}",
         investigation.name,
         manifest.parent().unwrap_or(&destination).display()
     );
+    if let Some(manifest) = redaction {
+        println!(
+            "Redacted {} record(s) above {}",
+            manifest.total_redacted,
+            manifest.max_marking.label()
+        );
+    }
     Ok(())
 }
 
 fn geojson(cli: &Cli, query: &str, output: Option<&std::path::Path>) -> Result<()> {
+    geojson_with_ceiling(cli, query, output, None)
+}
+
+fn geojson_with_ceiling(
+    cli: &Cli,
+    query: &str,
+    output: Option<&std::path::Path>,
+    max_marking: Option<crate::model::Marking>,
+) -> Result<()> {
     let runtime = Runtime::load(cli)?;
     let investigation = runtime.store.require_investigation(query)?;
     let data = runtime.store.load_investigation(investigation.id)?;
+    let data = match max_marking {
+        Some(ceiling) => crate::model::redact_investigation(&data, ceiling).0,
+        None => data,
+    };
     let collection = crate::model::geojson_collection(&data);
     let json = serde_json::to_string_pretty(&collection).wrap_err("could not serialize GeoJSON")?;
     let destination = match output {
@@ -1233,14 +1295,28 @@ fn ingest_file(
     Ok(())
 }
 
-fn report(cli: &Cli, query: &str, format: &str, output: Option<&std::path::Path>) -> Result<()> {
+fn report(
+    cli: &Cli,
+    query: &str,
+    format: &str,
+    output: Option<&std::path::Path>,
+    max_marking: Option<&str>,
+) -> Result<()> {
+    let ceiling = parse_max_marking(max_marking)?;
     let runtime = Runtime::load(cli)?;
     let investigation = runtime.store.require_investigation(query)?;
     let data = runtime.store.load_investigation(investigation.id)?;
-    let workspace = Workspace::new(data);
+    let (workspace, redaction) = match ceiling {
+        Some(marking) => {
+            let (redacted, manifest) = crate::model::redact_investigation(&data, marking);
+            (Workspace::new(redacted), Some(manifest))
+        }
+        None => (Workspace::new(data), None),
+    };
     let files = InvestigationFiles::new(&runtime.paths, investigation.id);
     files.ensure()?;
-    let blob = crate::report::write_report(&workspace, &files, format).map_err(user_err)?;
+    let blob = crate::report::write_report(&workspace, &files, format, redaction.as_ref())
+        .map_err(user_err)?;
     let absolute = files
         .resolve(&blob.relative_path)
         .ok_or_else(|| user_err("unsafe report path"))?;
@@ -2205,10 +2281,19 @@ fn print_json(value: &impl serde::Serialize) -> Result<()> {
     Ok(())
 }
 
-fn export_stix(cli: &Cli, query: &str, output: Option<&std::path::Path>) -> Result<()> {
+fn export_stix(
+    cli: &Cli,
+    query: &str,
+    output: Option<&std::path::Path>,
+    max_marking: Option<crate::model::Marking>,
+) -> Result<()> {
     let mut runtime = Runtime::load(cli)?;
     let investigation = runtime.store.require_investigation(query)?;
     let data = runtime.store.load_investigation(investigation.id)?;
+    let data = match max_marking {
+        Some(ceiling) => crate::model::redact_investigation(&data, ceiling).0,
+        None => data,
+    };
     let bundle = crate::ingest::export_stix_bundle(&data);
     let json = serde_json::to_string_pretty(&bundle).wrap_err("could not serialize STIX")?;
     let destination = match output {

@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::common::{Confidence, Provenance, Timestamp};
 use super::ids::{RefKind, ShortRef};
+use super::marking::Marking;
 
 /// A conclusion drawn from evidence. Findings cite the sources that support them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -25,6 +26,11 @@ pub struct Finding {
     /// from the palette is `analyst`. Accepting an agent proposal keeps `agent`.
     pub provenance: Provenance,
     pub source_ids: Vec<Uuid>,
+    /// Optional object-level TLP. Absent on older archives and SQLite rows (defaults unmarked).
+    /// Effective release marking still restricts with the investigation marking and cited
+    /// source/entity markings during marking-ceiling redaction.
+    #[serde(default)]
+    pub marking: Marking,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

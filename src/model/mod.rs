@@ -31,6 +31,7 @@ pub mod note;
 pub mod ontology;
 pub mod page;
 pub mod playbook;
+pub mod redaction;
 pub mod relationship;
 pub mod resolution;
 pub mod source;
@@ -101,6 +102,10 @@ pub use playbook::{
     MAX_PLAYBOOK_PROPOSALS, MAX_PLAYBOOK_STEPS, MAX_TOOL_STEPS, PLAYBOOK_FORMAT,
     PLAYBOOK_FORMAT_VERSION, PlannedAction, Playbook, PlaybookOrigin, PlaybookOutput, PlaybookPlan,
     PlaybookRun, PlaybookSeed, PlaybookStep,
+};
+pub use redaction::{
+    RedactionCounts, RedactionManifest, effective_marking, marking_from_fields,
+    redact_investigation,
 };
 pub use relationship::{Relationship, kinds as relation, normalize_relationship_kind};
 pub use resolution::{

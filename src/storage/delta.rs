@@ -10,8 +10,8 @@ use super::events::event_by_id;
 use super::evidence::{SOURCE_COLUMNS, artifact_by_id, timeline_by_id};
 use super::rows::{RowExt, id};
 use crate::model::{
-    Artifact, Confidence, Entity, EntityKind, Event, Finding, Page, PageEntityLink, PageKind,
-    RefKind, Relationship, ShortRef, Source, SourceKind, TimelineEvent, WorkspaceDelta,
+    Artifact, Confidence, Entity, EntityKind, Event, Finding, Marking, Page, PageEntityLink,
+    PageKind, RefKind, Relationship, ShortRef, Source, SourceKind, TimelineEvent, WorkspaceDelta,
 };
 
 impl Store {
@@ -292,6 +292,7 @@ fn finding_by_id(connection: &Connection, finding_id: Uuid) -> rusqlite::Result<
                     confidence: Confidence::parse(&row.get::<_, String>(6)?).unwrap_or_default(),
                     provenance: row.provenance(7)?,
                     source_ids: Vec::new(),
+                    marking: Marking::Unmarked,
                     created_at: row.timestamp(8)?,
                     updated_at: row.timestamp(9)?,
                 })
