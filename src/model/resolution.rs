@@ -2,9 +2,11 @@
 //!
 //! Merges are reversible. Constituent rows stay in SQLite; the bag records property and
 //! source writes applied to the canonical so unresolve can restore them. Suggestions are
-//! scored only — nothing auto-merges.
+//! scored only — nothing auto-merges. Certificates stay linked to hostnames by graph edges;
+//! they are never suggested as the same identity.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -12,12 +14,84 @@ use uuid::Uuid;
 use super::common::{Timestamp, now};
 use super::entity::{Entity, EntityKind};
 use super::ids::{RefKind, ShortRef};
-use super::target::{normalize_hostname, normalize_url};
+use super::target::normalize_url;
 use super::workspace::InvestigationData;
 
 /// Special property-write keys for entity columns that are not in `fields`.
 pub const LABEL_WRITE_KEY: &str = "__label";
 pub const NOTES_WRITE_KEY: &str = "__notes";
+
+/// Canonical unordered pair of distinct entity ids (`entity_a < entity_b`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct EntityPair {
+    pub entity_a: Uuid,
+    pub entity_b: Uuid,
+}
+
+/// Why [`EntityPair::try_new`] rejected a pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntityPairError {
+    SameEntity,
+}
+
+impl fmt::Display for EntityPairError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EntityPairError::SameEntity => {
+                write!(formatter, "entity pair requires two distinct ids")
+            }
+        }
+    }
+}
+
+impl std::error::Error for EntityPairError {}
+
+impl EntityPair {
+    /// Rejects `a == b` and normalizes so `entity_a < entity_b`.
+    pub fn try_new(left: Uuid, right: Uuid) -> Result<Self, EntityPairError> {
+        if left == right {
+            return Err(EntityPairError::SameEntity);
+        }
+        if left < right {
+            Ok(Self {
+                entity_a: left,
+                entity_b: right,
+            })
+        } else {
+            Ok(Self {
+                entity_a: right,
+                entity_b: left,
+            })
+        }
+    }
+
+    pub fn contains(self, entity_id: Uuid) -> bool {
+        self.entity_a == entity_id || self.entity_b == entity_id
+    }
+}
+
+/// Persisted analyst decision that two entities are not the same identity.
+///
+/// Local to the workbench database (not part of the investigation archive). Loaded into
+/// [`InvestigationData`] so suggestion scoring can suppress the pair.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolutionRejection {
+    pub investigation_id: Uuid,
+    pub entity_a: Uuid,
+    pub entity_b: Uuid,
+    #[serde(default)]
+    pub reason: Option<String>,
+    pub created_at: Timestamp,
+}
+
+impl ResolutionRejection {
+    pub fn pair(&self) -> EntityPair {
+        EntityPair {
+            entity_a: self.entity_a,
+            entity_b: self.entity_b,
+        }
+    }
+}
 
 /// A scored, human-reviewed merge candidate. Never applied automatically.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,7 +107,6 @@ pub struct ResolutionSuggestion {
 pub enum SuggestionRule {
     SameCanonicalValue,
     UsernameProfileUrl,
-    CertSanCluster,
 }
 
 impl SuggestionRule {
@@ -41,7 +114,6 @@ impl SuggestionRule {
         match self {
             SuggestionRule::SameCanonicalValue => "same_canonical_value",
             SuggestionRule::UsernameProfileUrl => "username_profile_url",
-            SuggestionRule::CertSanCluster => "cert_san_cluster",
         }
     }
 }
@@ -178,15 +250,19 @@ impl InvestigationData {
     }
 }
 
-/// Rules v1: same canonical email/domain/IP/repo URL; username↔profile URL; cert SAN clusters.
+/// Rules v1: same canonical email/domain/IP/repo URL; username↔profile URL.
+///
+/// Certificate↔host links stay on the graph (`covers` / `presents_certificate`). They are never
+/// merge suggestions. Persisted [`ResolutionRejection`] rows suppress matching pairs.
 pub fn suggest_resolutions(data: &InvestigationData) -> Vec<ResolutionSuggestion> {
     let mut suggestions = Vec::new();
     push_same_canonical_value(&mut suggestions, data);
     push_username_profile_urls(&mut suggestions, data);
-    push_cert_san_clusters(&mut suggestions, data);
     suggestions.retain(|suggestion| suggestion.entity_ids.len() >= 2);
     dedupe_suggestions(&mut suggestions);
     suggestions.retain(|suggestion| !already_resolved(data, &suggestion.entity_ids));
+    suggestions
+        .retain(|suggestion| !contains_rejected_pair(suggestion, &data.resolution_rejections));
     suggestions.sort_by(|left, right| {
         right
             .score
@@ -194,6 +270,27 @@ pub fn suggest_resolutions(data: &InvestigationData) -> Vec<ResolutionSuggestion
             .then_with(|| left.entity_ids.cmp(&right.entity_ids))
     });
     suggestions
+}
+
+fn contains_rejected_pair(
+    suggestion: &ResolutionSuggestion,
+    rejections: &[ResolutionRejection],
+) -> bool {
+    if rejections.is_empty() {
+        return false;
+    }
+    let ids = &suggestion.entity_ids;
+    for left_index in 0..ids.len() {
+        for right_index in (left_index + 1)..ids.len() {
+            let Ok(pair) = EntityPair::try_new(ids[left_index], ids[right_index]) else {
+                continue;
+            };
+            if rejections.iter().any(|rejection| rejection.pair() == pair) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn already_resolved(data: &InvestigationData, entity_ids: &[Uuid]) -> bool {
@@ -327,67 +424,6 @@ fn push_username_profile_urls(out: &mut Vec<ResolutionSuggestion>, data: &Invest
             }
         }
     }
-}
-
-fn push_cert_san_clusters(out: &mut Vec<ResolutionSuggestion>, data: &InvestigationData) {
-    let hosts: Vec<&Entity> = data
-        .entities
-        .iter()
-        .filter(|entity| matches!(entity.kind, EntityKind::Domain | EntityKind::Hostname))
-        .collect();
-    for cert in data
-        .entities
-        .iter()
-        .filter(|entity| entity.kind == EntityKind::Certificate)
-    {
-        let names = certificate_sans(cert);
-        if names.is_empty() {
-            continue;
-        }
-        let mut ids = vec![cert.id];
-        let mut matched = Vec::new();
-        for host in &hosts {
-            if names.contains(&host.value) {
-                ids.push(host.id);
-                matched.push(host.display_name().to_string());
-            }
-        }
-        ids = order_suggestion_ids(data, &ids);
-        if ids.len() < 2 {
-            continue;
-        }
-        out.push(ResolutionSuggestion {
-            entity_ids: ids,
-            score: 70,
-            rule: SuggestionRule::CertSanCluster,
-            reason: format!("certificate SAN cluster ({})", matched.join(", ")),
-        });
-    }
-}
-
-fn certificate_sans(entity: &Entity) -> HashSet<String> {
-    const KEYS: &[&str] = &[
-        "san",
-        "sans",
-        "dns_names",
-        "dns_name",
-        "subject_alt_name",
-        "subject_alt_names",
-        "covers",
-        "names",
-        "alt_names",
-    ];
-    let mut names = HashSet::new();
-    for key in KEYS {
-        if let Some(value) = entity.fields.get(key) {
-            for part in value.split(|ch: char| ch == ',' || ch == ';' || ch.is_whitespace()) {
-                if let Ok(host) = normalize_hostname(part) {
-                    names.insert(host);
-                }
-            }
-        }
-    }
-    names
 }
 
 fn profile_username(value: &str) -> Option<String> {
@@ -667,17 +703,52 @@ mod tests {
     }
 
     #[test]
-    fn suggests_cert_san_cluster() {
+    fn does_not_suggest_certificate_and_san_host_as_same_identity() {
         let mut cert = entity(EntityKind::Certificate, "abcd");
         cert.fields.push("san", "www.example.com, example.com");
         let domain = entity(EntityKind::Domain, "example.com");
         let data = data_with(vec![cert.clone(), domain.clone()]);
         let actual = suggest_resolutions(&data);
         assert!(
-            actual.iter().any(|item| {
-                item.rule == SuggestionRule::CertSanCluster
-                    && item.entity_ids.contains(&cert.id)
-                    && item.entity_ids.contains(&domain.id)
+            actual.iter().all(|item| {
+                !(item.entity_ids.contains(&cert.id) && item.entity_ids.contains(&domain.id))
+            }),
+            "certificate and hostname stay distinct: {actual:?}"
+        );
+    }
+
+    #[test]
+    fn entity_pair_rejects_self_and_canonicalizes_order() {
+        let low = Uuid::from_u128(1);
+        let high = Uuid::from_u128(2);
+        assert_eq!(
+            EntityPair::try_new(low, low),
+            Err(EntityPairError::SameEntity)
+        );
+        let forward = EntityPair::try_new(low, high).expect("pair");
+        let reverse = EntityPair::try_new(high, low).expect("pair");
+        assert_eq!(forward, reverse);
+        assert_eq!(forward.entity_a, low);
+        assert_eq!(forward.entity_b, high);
+    }
+
+    #[test]
+    fn rejected_pairs_are_excluded_from_suggestions() {
+        let domain = entity(EntityKind::Domain, "example.com");
+        let host = entity(EntityKind::Hostname, "example.com");
+        let mut data = data_with(vec![domain.clone(), host.clone()]);
+        let pair = EntityPair::try_new(domain.id, host.id).expect("pair");
+        data.resolution_rejections.push(ResolutionRejection {
+            investigation_id: Uuid::nil(),
+            entity_a: pair.entity_a,
+            entity_b: pair.entity_b,
+            reason: Some("not the same host".into()),
+            created_at: now(),
+        });
+        let actual = suggest_resolutions(&data);
+        assert!(
+            actual.iter().all(|item| {
+                !(item.entity_ids.contains(&domain.id) && item.entity_ids.contains(&host.id))
             }),
             "{actual:?}"
         );

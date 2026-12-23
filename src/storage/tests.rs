@@ -2594,3 +2594,134 @@ fn cited_collected_source_still_applies_as_collected() {
             .all(|entity| entity.provenance == Provenance::Collected)
     );
 }
+
+#[test]
+fn certificate_and_san_host_keep_graph_link_without_merge_suggestion() {
+    let (mut store, investigation) = store_with_investigation();
+    let cert = store
+        .add_entity(
+            investigation.id,
+            EntityKind::Certificate,
+            "abcd1234",
+            Provenance::Collected,
+            None,
+        )
+        .expect("cert");
+    let fields = crate::model::Fields(vec![("san".into(), "example.com".into())]);
+    store
+        .connection()
+        .execute(
+            "UPDATE entities SET fields = ?2 WHERE id = ?1",
+            params![
+                cert.to_string(),
+                serde_json::to_string(&fields).expect("json")
+            ],
+        )
+        .expect("san fields");
+    let domain = store
+        .add_entity(
+            investigation.id,
+            EntityKind::Domain,
+            "example.com",
+            Provenance::Collected,
+            None,
+        )
+        .expect("domain");
+    store
+        .link_entities(
+            investigation.id,
+            cert,
+            "covers",
+            domain,
+            Provenance::Collected,
+            Confidence::High,
+            &[],
+        )
+        .expect("covers link");
+    let data = store.load_investigation(investigation.id).expect("load");
+    let suggestions = crate::model::suggest_resolutions(&data);
+    assert!(
+        suggestions.iter().all(|item| {
+            !(item.entity_ids.contains(&cert) && item.entity_ids.contains(&domain))
+        }),
+        "{suggestions:?}"
+    );
+    assert!(
+        data.relationships.iter().any(|relationship| {
+            relationship.kind == "covers"
+                && relationship.from_id == cert
+                && relationship.to_id == domain
+        }),
+        "certificate↔host graph link must remain"
+    );
+}
+
+#[test]
+fn reject_resolution_pair_is_canonical_idempotent_and_audited() {
+    let (mut store, investigation) = store_with_investigation();
+    let domain = store
+        .add_entity(
+            investigation.id,
+            EntityKind::Domain,
+            "example.com",
+            Provenance::Analyst,
+            None,
+        )
+        .expect("domain");
+    let host = store
+        .add_entity(
+            investigation.id,
+            EntityKind::Hostname,
+            "example.com",
+            Provenance::Analyst,
+            None,
+        )
+        .expect("host");
+    let first = store
+        .reject_resolution_pair(investigation.id, domain, host, Some("distinct records"))
+        .expect("reject ab");
+    let second = store
+        .reject_resolution_pair(investigation.id, host, domain, Some("distinct records"))
+        .expect("reject ba");
+    assert_eq!(first.entity_a, second.entity_a);
+    assert_eq!(first.entity_b, second.entity_b);
+    assert!(first.entity_a < first.entity_b);
+    let listed = store
+        .list_resolution_rejections(investigation.id)
+        .expect("list");
+    assert_eq!(listed.len(), 1);
+    let data = store.load_investigation(investigation.id).expect("load");
+    let suggestions = crate::model::suggest_resolutions(&data);
+    assert!(
+        suggestions.iter().all(|item| {
+            !(item.entity_ids.contains(&domain) && item.entity_ids.contains(&host))
+        }),
+        "{suggestions:?}"
+    );
+    let audit = store.list_audit(investigation.id).expect("audit");
+    let rejected: Vec<_> = audit
+        .iter()
+        .filter(|entry| entry.kind == AuditKind::ResolutionRejected)
+        .collect();
+    assert_eq!(rejected.len(), 1, "{audit:?}");
+    assert!(rejected[0].target_ids.contains(&domain));
+    assert!(rejected[0].target_ids.contains(&host));
+    let self_pair = store.reject_resolution_pair(investigation.id, domain, domain, None);
+    assert!(self_pair.is_err());
+    let other = store
+        .create_investigation("Other Case", "")
+        .expect("other case");
+    let foreign = store
+        .add_entity(
+            other.id,
+            EntityKind::Domain,
+            "other.com",
+            Provenance::Analyst,
+            None,
+        )
+        .expect("foreign");
+    let cross = store.reject_resolution_pair(investigation.id, domain, foreign, None);
+    assert!(cross.is_err());
+    let missing = store.reject_resolution_pair(investigation.id, domain, Uuid::new_v4(), None);
+    assert!(missing.is_err());
+}

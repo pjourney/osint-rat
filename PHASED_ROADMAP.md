@@ -141,7 +141,7 @@ Entity resolution with reversible merge: merge records that are the same real-wo
 
 - **Resolution bags**: canonical object + constituent objects; property writes tracked for clean unresolve.
 - **Manual merge / split UI**: select 2+ entities → propose merge → confirm; unresolve from Object View.
-- **Suggestion engine (rules v1)**: same canonical email/domain/IP/repo URL; username↔profile URL; optional shared cert SAN clusters—scored suggestions, never auto-merge.
+- **Suggestion engine (rules v1)**: same canonical email/domain/IP/repo URL; username↔profile URL—scored suggestions, never auto-merge. (Certificate↔host merge suggestions were later removed; certificates stay linked by graph edges.)
 - Agent Action: `PROPOSE_RESOLVE` / `PROPOSE_UNRESOLVE` (accept required).
 - Timeline events: `entities_resolved` / `entities_unresolved` with actor + constituents.
 - Docs: analyst guide for safe merge practices.

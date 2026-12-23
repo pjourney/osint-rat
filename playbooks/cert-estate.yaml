@@ -28,4 +28,4 @@ steps:
         Confirm presented certificates, SANs, and issuers are cited. Accept
         this finding only after reviewing the graph.
   - propose_resolve:
-      reason: Shared certificate SAN cluster
+      reason: Same registrable domain or hostname from certificate collection

@@ -13,6 +13,7 @@ use super::ids::{RefKind, ShortRef};
 pub enum AuditKind {
     EntitiesMerged,
     EntitiesUnresolved,
+    ResolutionRejected,
     ActionAccepted,
     PlaybookRun,
     Export,
@@ -27,6 +28,7 @@ impl AuditKind {
         match self {
             AuditKind::EntitiesMerged => "entities_merged",
             AuditKind::EntitiesUnresolved => "entities_unresolved",
+            AuditKind::ResolutionRejected => "resolution_rejected",
             AuditKind::ActionAccepted => "action_accepted",
             AuditKind::PlaybookRun => "playbook_run",
             AuditKind::Export => "export",
@@ -41,6 +43,7 @@ impl AuditKind {
         match value.trim().to_ascii_lowercase().as_str() {
             "entities_merged" | "merged" | "merge" => Ok(AuditKind::EntitiesMerged),
             "entities_unresolved" | "unresolved" | "unresolve" => Ok(AuditKind::EntitiesUnresolved),
+            "resolution_rejected" | "rejected" | "reject" => Ok(AuditKind::ResolutionRejected),
             "action_accepted" | "accept" | "accepted" => Ok(AuditKind::ActionAccepted),
             "playbook_run" | "playbook" => Ok(AuditKind::PlaybookRun),
             "export" => Ok(AuditKind::Export),
@@ -56,6 +59,7 @@ impl AuditKind {
         match self {
             AuditKind::EntitiesMerged => "merged",
             AuditKind::EntitiesUnresolved => "unresolved",
+            AuditKind::ResolutionRejected => "not-same",
             AuditKind::ActionAccepted => "accepted Action",
             AuditKind::PlaybookRun => "playbook",
             AuditKind::Export => "export",
@@ -121,6 +125,7 @@ mod tests {
     fn kind_round_trips() {
         for kind in [
             AuditKind::EntitiesMerged,
+            AuditKind::ResolutionRejected,
             AuditKind::ActionAccepted,
             AuditKind::Export,
             AuditKind::MarkingChanged,

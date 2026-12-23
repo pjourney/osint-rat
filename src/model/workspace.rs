@@ -22,7 +22,7 @@ use super::job::JobRecord;
 use super::note::Note;
 use super::page::Page;
 use super::relationship::Relationship;
-use super::resolution::Resolution;
+use super::resolution::{Resolution, ResolutionRejection};
 use super::source::Source;
 use super::timeline::TimelineEvent;
 
@@ -61,6 +61,9 @@ pub struct InvestigationData {
     /// Case members and roles (Phase 7). Empty means single-user owner.
     #[serde(default)]
     pub members: Vec<Member>,
+    /// Local not-same decisions. Loaded from SQLite; omitted from archives (`skip_serializing`).
+    #[serde(default, skip_serializing)]
+    pub resolution_rejections: Vec<ResolutionRejection>,
 }
 
 impl InvestigationData {
@@ -83,6 +86,7 @@ impl InvestigationData {
             events: Vec::new(),
             audit: Vec::new(),
             members: Vec::new(),
+            resolution_rejections: Vec::new(),
         }
     }
 }

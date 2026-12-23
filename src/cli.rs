@@ -358,6 +358,14 @@ pub enum ResolveCommand {
         /// Canonical entity or resolution ref (`E-n` / `V-n`).
         target: String,
     },
+    /// Persist that two entities are not the same identity. Suppresses future suggestions.
+    Reject {
+        investigation: String,
+        entity_a: String,
+        entity_b: String,
+        #[arg(long)]
+        reason: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -2285,6 +2293,38 @@ fn resolve_command(cli: &Cli, command: &ResolveCommand) -> Result<()> {
             let actor = runtime.store.identity().user_id.clone();
             runtime.store.unresolve_entities(resolution_id, &actor)?;
             println!("Unresolved {target}");
+            Ok(())
+        }
+        ResolveCommand::Reject {
+            investigation,
+            entity_a,
+            entity_b,
+            reason,
+        } => {
+            let mut runtime = Runtime::load(cli)?;
+            let investigation = runtime.store.require_investigation(investigation)?;
+            let data = runtime.store.load_investigation(investigation.id)?;
+            let workspace = Workspace::new(data);
+            let left = resolve_entity_query(&workspace, entity_a)?;
+            let right = resolve_entity_query(&workspace, entity_b)?;
+            let rejection = runtime
+                .store
+                .reject_resolution_pair(investigation.id, left, right, reason.as_deref())
+                .map_err(user_err)?;
+            if cli.json {
+                return print_json(&rejection);
+            }
+            println!(
+                "Rejected {} and {} as not the same identity",
+                workspace
+                    .ref_of(rejection.entity_a)
+                    .map(|reference| reference.to_string())
+                    .unwrap_or_else(|| rejection.entity_a.to_string()),
+                workspace
+                    .ref_of(rejection.entity_b)
+                    .map(|reference| reference.to_string())
+                    .unwrap_or_else(|| rejection.entity_b.to_string())
+            );
             Ok(())
         }
     }

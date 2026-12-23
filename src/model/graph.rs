@@ -837,6 +837,7 @@ mod tests {
             events: Vec::new(),
             audit: Vec::new(),
             members: Vec::new(),
+            resolution_rejections: Vec::new(),
         };
         (data, domain, ip, nameserver, asn, ns_ip, isolated)
     }
@@ -1077,6 +1078,7 @@ mod tests {
             events: Vec::new(),
             audit: Vec::new(),
             members: Vec::new(),
+            resolution_rejections: Vec::new(),
         };
         let one = search_around(&data, &SearchAroundQuery::new(vec![domain.id], 1));
         assert_eq!(one.nodes.len(), 3);
@@ -1116,6 +1118,7 @@ mod tests {
             events: Vec::new(),
             audit: Vec::new(),
             members: Vec::new(),
+            resolution_rejections: Vec::new(),
         };
         let one = search_around(&data, &SearchAroundQuery::new(vec![alpha.id], 1));
         assert_eq!(one.nodes.len(), 3);
@@ -1157,6 +1160,7 @@ mod tests {
             events: Vec::new(),
             audit: Vec::new(),
             members: Vec::new(),
+            resolution_rejections: Vec::new(),
         };
         let mut query = SearchAroundQuery::new(vec![domain.id], 2);
         query.link_types = vec!["resolves_to".into()];
@@ -1224,6 +1228,7 @@ mod tests {
             events: Vec::new(),
             audit: Vec::new(),
             members: Vec::new(),
+            resolution_rejections: Vec::new(),
         };
         data.investigation.id = domain.investigation_id;
         let result = search_around(&data, &SearchAroundQuery::new(vec![domain.id], 1));

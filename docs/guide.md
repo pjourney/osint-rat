@@ -310,7 +310,7 @@ A shared `--data-dir` plus roles is optional. Empty membership is single-user ow
 - After merge, open Object View and check constituents, sources, and links. Both sides' citations must still be there.
 - Unresolve (palette **Unresolve entity**, then `y`) if the bag was wrong. Constituents return; property writes from that bag are undone. SQLite rows are not deleted, so `os-int doctor` should stay clean.
 - Do not accept an agent `PROPOSE_RESOLVE` without checking the entity ids. AI only proposes.
-- Suggestions (palette **Resolution suggestions**) are scored hints: same canonical email/domain/IP/repo URL, username↔profile URL, certificate SAN clusters. They never auto-merge.
+- Suggestions (palette **Resolution suggestions**) are scored hints: same canonical email/domain/IP/repo URL, username↔profile URL. Certificates stay linked to hosts by graph edges and are never merge suggestions. `os-int resolve reject` persists a not-same decision and suppresses that pair. They never auto-merge.
 
 ### Keys
 
@@ -620,7 +620,7 @@ os-int [OPTIONS] [COMMAND]
 | `get <name> <ref>` | Object View JSON for `E-n` / `P-n` |
 | `objects <name> [--kind domain]` | Visible entities as JSON. Unknown `--kind` values are errors, not an empty list |
 | `search-around <name> <seed> [--hops 2]` | Search Around JSON. `<seed>` is `E-n`, a UUID, or a unique entity value |
-| `resolve suggest\|propose\|merge\|unresolve` | Suggestions stay scored; `propose` is pending; `merge` is an analyst action |
+| `resolve suggest\|propose\|merge\|unresolve\|reject` | Suggestions stay scored; `propose` is pending; `merge` / `reject` are analyst actions |
 | `serve [--bind 127.0.0.1:8743]` | Localhost ontology HTTP API |
 | `bench [--sizes 1000,10000,100000]` | Load/query timings for synthetic graphs |
 | `import <path> [--rename]` | Import an export directory |
