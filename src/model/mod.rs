@@ -46,8 +46,8 @@ pub mod workspace;
 pub use admiralty::{
     AdmiraltyError, AdmiraltyRating, ClaimKind, CorroborationClaim, CorroborationReport,
     CorroborationStatus, InfoCredibility, ORIGIN_GROUP_FIELD, SourceReliability,
-    UPSTREAM_SOURCE_ID_FIELD, analyze_corroboration, credibility_rank, origin_signature,
-    reliability_rank,
+    UPSTREAM_SOURCE_ID_FIELD, analyze_corroboration, analyze_corroboration_as_of, credibility_rank,
+    origin_signature, reliability_rank, resolve_origin,
 };
 pub use agent::{AgentAction, AgentRun, Proposal, ProposalStatus};
 pub use artifact::{Artifact, ArtifactKind};

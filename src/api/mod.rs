@@ -21,7 +21,7 @@ use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
     AchMatrix, AgentAction, CorroborationReport, InvestigationData, Marking, ObjectView, Proposal,
-    TemporalQuery, Timestamp, Workspace, ach_matrix, analyze_corroboration, diff_graph_as_of,
+    TemporalQuery, Timestamp, Workspace, ach_matrix, analyze_corroboration_as_of, diff_graph_as_of,
     redact_investigation, snapshot_as_of,
 };
 use crate::query::{
@@ -751,12 +751,17 @@ async fn corroboration_handler(
     let data = store
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
     let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
     let data = match ceiling {
         Some(marking) => redact_investigation(&workspace.data, marking).0,
         None => workspace.data,
     };
-    Ok(Json(analyze_corroboration(&data)))
+    Ok(Json(analyze_corroboration_as_of(&data, known_at)))
 }
 
 async fn list_entity_conflicts(

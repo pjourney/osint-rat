@@ -16,7 +16,7 @@ use crate::model::{
     EvidenceKind, EvidenceStance, EvidenceWeight, HypothesisStatus, JobRecord, JobStatus,
     MAX_CONCURRENT_PLAYBOOK_JOBS, Marking, NewPropertyAssertion, PageKind, Provenance, RefKind,
     Role, Target, TargetKind, TemporalQuery, Timestamp, Workspace, ach_matrix,
-    analyze_corroboration, diff_graph_as_of, now, redact_investigation, snapshot_as_of,
+    analyze_corroboration_as_of, diff_graph_as_of, now, redact_investigation, snapshot_as_of,
 };
 use crate::paths::AppPaths;
 use crate::playbook::{
@@ -2944,6 +2944,7 @@ fn corroboration_command(
 ) -> Result<()> {
     let runtime = Runtime::load(cli)?;
     let investigation = runtime.store.require_investigation(investigation_query)?;
+    let known_at_ts = parse_optional_rfc3339(known_at, "--known-at")?;
     let workspace = load_workspace_as_of(&runtime.store, investigation.id, as_of, known_at)?;
     let data = match max_marking {
         Some(raw) => {
@@ -2952,7 +2953,7 @@ fn corroboration_command(
         }
         None => workspace.data,
     };
-    let report = analyze_corroboration(&data);
+    let report = analyze_corroboration_as_of(&data, known_at_ts);
     if cli.json {
         return print_json(&report);
     }
