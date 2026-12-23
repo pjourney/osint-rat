@@ -93,7 +93,7 @@ A **resolution bag** is a canonical entity plus the constituents absorbed into i
 
 - Manual merge: on **Entities**, `Space` marks rows, `m` proposes; the merge lands in Review. `Shift+A` then `y` writes. Esc cancels. Winner is the highlighted marked row (else the first marked).
 - Unresolve: palette **Unresolve entity** on the canonical, then `y` on the confirm overlay. Enter never writes.
-- Suggestions (rules v1): same canonical email/domain/IP/repo URL; username↔profile URL. Certificates and hostnames stay distinct ontology types linked by edges (`covers` / `presents_certificate`), never merge suggestions. Palette **Resolution suggestions**. Persisted not-same pairs (`os-int resolve reject`) suppress matching suggestions. Scored only — never auto-merge.
+- Suggestions (advisory multi-signal): same canonical email/domain/IP/repo URL; username↔profile URL; normalized Person/Organization names; shared high-selectivity identifiers; shared non-hub neighbors. Same-kind only for name/identifier/neighbor rules. Duplicate entity pairs collapse to one suggestion with combined `MatchEvidence`. Certificates and hostnames stay distinct ontology types linked by edges (`covers` / `presents_certificate`), never merge suggestions. Palette **Resolution suggestions**. Persisted not-same pairs (`os-int resolve reject`) suppress matching suggestions. Scored only — never auto-merge.
 - Agent Actions `PROPOSE_RESOLVE` / `PROPOSE_UNRESOLVE` apply only after accept. Timeline: `entities_resolved` / `entities_unresolved` with actor and constituents.
 - Graph and Search Around collapse constituents onto the canonical (one node). Object View lists constituents and the union of sources, links, and findings.
 

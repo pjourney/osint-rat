@@ -310,7 +310,7 @@ A shared `--data-dir` plus roles is optional. Empty membership is single-user ow
 - After merge, open Object View and check constituents, sources, and links. Both sides' citations must still be there.
 - Unresolve (palette **Unresolve entity**, then `y`) if the bag was wrong. Constituents return; property writes from that bag are undone. SQLite rows are not deleted, so `os-int doctor` should stay clean.
 - Do not accept an agent `PROPOSE_RESOLVE` without checking the entity ids. AI only proposes.
-- Suggestions (palette **Resolution suggestions**) are scored hints: same canonical email/domain/IP/repo URL, username↔profile URL. Certificates stay linked to hosts by graph edges and are never merge suggestions. `os-int resolve reject` persists a not-same decision and suppresses that pair. They never auto-merge.
+- Suggestions (palette **Resolution suggestions**) are scored multi-signal hints: same canonical email/domain/IP/repo URL, username↔profile URL, normalized Person/Organization names, shared high-selectivity identifiers (email/phone/lei/…), and shared non-hub neighbors. Same pair matching several rules yields one suggestion with combined evidence. Certificates stay linked to hosts by graph edges and are never merge suggestions; Person↔Organization is never suggested. `os-int resolve reject` persists a not-same decision and suppresses that pair for every rule. They never auto-merge.
 
 ### Keys
 

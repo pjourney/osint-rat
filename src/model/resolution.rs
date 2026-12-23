@@ -113,6 +113,26 @@ pub enum MatchEvidence {
         profile_url: String,
         handle: String,
     },
+    /// Same-kind Person or Organization names agree after normalization.
+    NormalizedName {
+        entity_kind: String,
+        normalized: String,
+        left_value: String,
+        right_value: String,
+    },
+    /// Same-kind entities share a high-selectivity identifier property.
+    SharedIdentifier {
+        key: String,
+        canonical: String,
+        left_value: String,
+        right_value: String,
+    },
+    /// Same-kind entities share enough non-hub graph neighbors.
+    SharedNeighbors {
+        shared_count: u32,
+        neighbor_ids: Vec<Uuid>,
+        sample_neighbors: Vec<String>,
+    },
 }
 
 impl MatchEvidence {
@@ -142,6 +162,45 @@ impl MatchEvidence {
                 handle.clone(),
                 String::new(),
             ),
+            MatchEvidence::NormalizedName {
+                entity_kind,
+                normalized,
+                left_value,
+                right_value,
+            } => (
+                2,
+                entity_kind.clone(),
+                normalized.clone(),
+                left_value.clone(),
+                right_value.clone(),
+            ),
+            MatchEvidence::SharedIdentifier {
+                key,
+                canonical,
+                left_value,
+                right_value,
+            } => (
+                3,
+                key.clone(),
+                canonical.clone(),
+                left_value.clone(),
+                right_value.clone(),
+            ),
+            MatchEvidence::SharedNeighbors {
+                shared_count,
+                neighbor_ids,
+                sample_neighbors,
+            } => (
+                4,
+                shared_count.to_string(),
+                neighbor_ids
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(","),
+                sample_neighbors.join(","),
+                String::new(),
+            ),
         }
     }
 
@@ -164,6 +223,46 @@ impl MatchEvidence {
                 profile_url,
                 handle,
             } => format!("username {username} ↔ profile {profile_url} (handle {handle})"),
+            MatchEvidence::NormalizedName {
+                entity_kind,
+                normalized,
+                left_value,
+                right_value,
+            } => {
+                if left_value == right_value {
+                    format!("normalized {entity_kind} name: {normalized}")
+                } else {
+                    format!(
+                        "normalized {entity_kind} name: {left_value} ≈ {right_value} ({normalized})"
+                    )
+                }
+            }
+            MatchEvidence::SharedIdentifier {
+                key,
+                canonical,
+                left_value,
+                right_value,
+            } => {
+                if left_value == right_value {
+                    format!("shared {key}: {canonical}")
+                } else {
+                    format!("shared {key}: {left_value} ≈ {right_value} ({canonical})")
+                }
+            }
+            MatchEvidence::SharedNeighbors {
+                shared_count,
+                sample_neighbors,
+                ..
+            } => {
+                if sample_neighbors.is_empty() {
+                    format!("shared neighbors: {shared_count}")
+                } else {
+                    format!(
+                        "shared neighbors: {shared_count} ({})",
+                        sample_neighbors.join(", ")
+                    )
+                }
+            }
         }
     }
 }
@@ -180,18 +279,34 @@ pub struct ResolutionSuggestion {
     pub evidence: Vec<MatchEvidence>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SuggestionRule {
     SameCanonicalValue,
+    SharedIdentifier,
     UsernameProfileUrl,
+    NormalizedName,
+    SharedNeighbors,
 }
 
 impl SuggestionRule {
     pub fn as_str(self) -> &'static str {
         match self {
             SuggestionRule::SameCanonicalValue => "same_canonical_value",
+            SuggestionRule::SharedIdentifier => "shared_identifier",
             SuggestionRule::UsernameProfileUrl => "username_profile_url",
+            SuggestionRule::NormalizedName => "normalized_name",
+            SuggestionRule::SharedNeighbors => "shared_neighbors",
+        }
+    }
+
+    fn score_rank(self) -> u32 {
+        match self {
+            SuggestionRule::SameCanonicalValue => 95,
+            SuggestionRule::SharedIdentifier => 82,
+            SuggestionRule::UsernameProfileUrl => 80,
+            SuggestionRule::NormalizedName => 75,
+            SuggestionRule::SharedNeighbors => 65,
         }
     }
 }
@@ -328,16 +443,22 @@ impl InvestigationData {
     }
 }
 
-/// Rules v1: same canonical email/domain/IP/repo URL; username↔profile URL.
+/// Advisory multi-signal matching: exact canonical values, username↔profile URL, normalized
+/// names, shared high-selectivity identifiers, and shared non-hub neighbors.
 ///
 /// Certificate↔host links stay on the graph (`covers` / `presents_certificate`). They are never
-/// merge suggestions. Persisted [`ResolutionRejection`] rows suppress matching pairs.
+/// merge suggestions. Same-kind only for name / identifier / neighbor rules (never
+/// Person↔Organization or Certificate↔Host). Persisted [`ResolutionRejection`] rows suppress
+/// matching pairs for every rule. Nothing auto-merges.
 pub fn suggest_resolutions(data: &InvestigationData) -> Vec<ResolutionSuggestion> {
     let mut suggestions = Vec::new();
     push_same_canonical_value(&mut suggestions, data);
     push_username_profile_urls(&mut suggestions, data);
+    push_normalized_names(&mut suggestions, data);
+    push_shared_identifiers(&mut suggestions, data);
+    push_shared_neighbors(&mut suggestions, data);
     suggestions.retain(|suggestion| suggestion.entity_ids.len() >= 2);
-    dedupe_suggestions(&mut suggestions);
+    aggregate_suggestions(&mut suggestions);
     suggestions.retain(|suggestion| !already_resolved(data, &suggestion.entity_ids));
     suggestions
         .retain(|suggestion| !contains_rejected_pair(suggestion, &data.resolution_rejections));
@@ -345,6 +466,7 @@ pub fn suggest_resolutions(data: &InvestigationData) -> Vec<ResolutionSuggestion
         right
             .score
             .cmp(&left.score)
+            .then_with(|| left.rule.as_str().cmp(right.rule.as_str()))
             .then_with(|| left.entity_ids.cmp(&right.entity_ids))
     });
     suggestions
@@ -550,26 +672,46 @@ fn sort_evidence(evidence: &mut [MatchEvidence]) {
 }
 
 fn reason_from_evidence(evidence: &[MatchEvidence], fallback: &str) -> String {
-    match evidence.first() {
-        Some(MatchEvidence::CanonicalValueMatch {
-            kind, canonical, ..
-        }) => {
-            let label = match kind.as_str() {
-                "domain_or_hostname" => "same canonical domain or hostname",
-                "url_or_repository" => "same canonical URL or repository URL",
-                "ip" => "same canonical IP",
-                "email" => "same canonical email",
-                other => other,
-            };
-            format!("{label} ({canonical})")
-        }
-        Some(MatchEvidence::UsernameProfileUrl {
-            username,
-            profile_url,
-            ..
-        }) => format!("username {username} matches profile URL {profile_url}"),
-        None => fallback.to_string(),
+    if evidence.is_empty() {
+        return fallback.to_string();
     }
+    if evidence.len() == 1 {
+        return match &evidence[0] {
+            MatchEvidence::CanonicalValueMatch {
+                kind, canonical, ..
+            } => {
+                let label = match kind.as_str() {
+                    "domain_or_hostname" => "same canonical domain or hostname",
+                    "url_or_repository" => "same canonical URL or repository URL",
+                    "ip" => "same canonical IP",
+                    "email" => "same canonical email",
+                    other => other,
+                };
+                format!("{label} ({canonical})")
+            }
+            MatchEvidence::UsernameProfileUrl {
+                username,
+                profile_url,
+                ..
+            } => format!("username {username} matches profile URL {profile_url}"),
+            MatchEvidence::NormalizedName {
+                entity_kind,
+                normalized,
+                ..
+            } => format!("normalized {entity_kind} name ({normalized})"),
+            MatchEvidence::SharedIdentifier { key, canonical, .. } => {
+                format!("shared identifier {key} ({canonical})")
+            }
+            MatchEvidence::SharedNeighbors { shared_count, .. } => {
+                format!("shared neighbors ({shared_count})")
+            }
+        };
+    }
+    evidence
+        .iter()
+        .map(MatchEvidence::display_line)
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn profile_username(value: &str) -> Option<String> {
@@ -678,9 +820,456 @@ fn kind_specificity(kind: &EntityKind) -> u8 {
     }
 }
 
-fn dedupe_suggestions(suggestions: &mut Vec<ResolutionSuggestion>) {
-    let mut seen: HashSet<Vec<Uuid>> = HashSet::new();
-    suggestions.retain(|suggestion| seen.insert(suggestion.entity_ids.clone()));
+/// Keeps one row per `entity_ids` set: highest-scoring rule wins, all evidence is merged, and a
+/// modest multi-signal boost is applied (capped at 99).
+fn aggregate_suggestions(suggestions: &mut Vec<ResolutionSuggestion>) {
+    if suggestions.is_empty() {
+        return;
+    }
+    suggestions.sort_by(|left, right| {
+        left.entity_ids
+            .cmp(&right.entity_ids)
+            .then_with(|| right.score.cmp(&left.score))
+            .then_with(|| left.rule.as_str().cmp(right.rule.as_str()))
+    });
+    let mut aggregated = Vec::new();
+    let mut index = 0;
+    while index < suggestions.len() {
+        let entity_ids = suggestions[index].entity_ids.clone();
+        let mut end = index + 1;
+        while end < suggestions.len() && suggestions[end].entity_ids == entity_ids {
+            end += 1;
+        }
+        let group = &suggestions[index..end];
+        let primary = &group[0];
+        let mut evidence = Vec::new();
+        let mut seen_evidence = HashSet::new();
+        for suggestion in group {
+            for item in &suggestion.evidence {
+                if seen_evidence.insert(item.sort_key()) {
+                    evidence.push(item.clone());
+                }
+            }
+        }
+        sort_evidence(&mut evidence);
+        let signal_count = group.len() as u32;
+        let boosted = primary
+            .score
+            .saturating_add(signal_count.saturating_sub(1).saturating_mul(3))
+            .min(99);
+        aggregated.push(ResolutionSuggestion {
+            entity_ids,
+            score: boosted,
+            rule: primary.rule,
+            reason: reason_from_evidence(&evidence, &primary.reason),
+            evidence,
+        });
+        index = end;
+    }
+    *suggestions = aggregated;
+}
+
+const HIGH_SELECTIVITY_KEYS: &[&str] = &[
+    "email",
+    "phone",
+    "registration_number",
+    "company_number",
+    "tax_id",
+    "ein",
+    "lei",
+    "duns",
+    "cik",
+    "vat",
+    "orcid",
+    "pgp_fingerprint",
+    "ssh_fingerprint",
+    "account_id",
+    "handle",
+    "username",
+];
+const PLACEHOLDER_IDENTIFIER_VALUES: &[&str] = &["unknown", "n/a", "na", "none", "-", "null"];
+const HUB_DEGREE_THRESHOLD: usize = 25;
+const SHARED_NEIGHBOR_MIN: usize = 2;
+const SHARED_NEIGHBOR_JACCARD_MIN: f64 = 0.25;
+const SAMPLE_NEIGHBOR_CAP: usize = 5;
+
+fn push_normalized_names(out: &mut Vec<ResolutionSuggestion>, data: &InvestigationData) {
+    let mut person_groups: HashMap<String, Vec<(Uuid, String)>> = HashMap::new();
+    let mut org_groups: HashMap<String, Vec<(Uuid, String)>> = HashMap::new();
+    for entity in &data.entities {
+        match entity.kind {
+            EntityKind::Person => {
+                let Some(normalized) = normalize_person_name(&entity.value) else {
+                    continue;
+                };
+                person_groups
+                    .entry(normalized)
+                    .or_default()
+                    .push((entity.id, entity.value.clone()));
+            }
+            EntityKind::Organization => {
+                let Some(normalized) = normalize_organization_name(&entity.value) else {
+                    continue;
+                };
+                org_groups
+                    .entry(normalized)
+                    .or_default()
+                    .push((entity.id, entity.value.clone()));
+            }
+            _ => {}
+        }
+    }
+    emit_normalized_name_groups(out, data, person_groups, "person");
+    emit_normalized_name_groups(out, data, org_groups, "organization");
+}
+
+fn emit_normalized_name_groups(
+    out: &mut Vec<ResolutionSuggestion>,
+    data: &InvestigationData,
+    groups: HashMap<String, Vec<(Uuid, String)>>,
+    entity_kind: &str,
+) {
+    for (normalized, members) in groups {
+        if members.len() < 2 {
+            continue;
+        }
+        let ids: Vec<Uuid> = members.iter().map(|(id, _)| *id).collect();
+        let ordered = order_suggestion_ids(data, &ids);
+        if ordered.len() < 2 {
+            continue;
+        }
+        let left_value = members
+            .iter()
+            .find(|(id, _)| Some(*id) == ordered.first().copied())
+            .map(|(_, value)| value.clone())
+            .or_else(|| members.first().map(|(_, value)| value.clone()))
+            .unwrap_or_else(|| normalized.clone());
+        let right_value = members
+            .iter()
+            .find(|(id, _)| Some(*id) == ordered.get(1).copied())
+            .map(|(_, value)| value.clone())
+            .or_else(|| members.get(1).map(|(_, value)| value.clone()))
+            .unwrap_or_else(|| normalized.clone());
+        let mut evidence = vec![MatchEvidence::NormalizedName {
+            entity_kind: entity_kind.into(),
+            normalized: normalized.clone(),
+            left_value,
+            right_value,
+        }];
+        sort_evidence(&mut evidence);
+        out.push(ResolutionSuggestion {
+            entity_ids: ordered,
+            score: SuggestionRule::NormalizedName.score_rank(),
+            rule: SuggestionRule::NormalizedName,
+            reason: reason_from_evidence(&evidence, &format!("normalized {entity_kind} name")),
+            evidence,
+        });
+    }
+}
+
+fn push_shared_identifiers(out: &mut Vec<ResolutionSuggestion>, data: &InvestigationData) {
+    let mut groups: HashMap<(String, String, String), Vec<(Uuid, String)>> = HashMap::new();
+    for entity in &data.entities {
+        for (key, original, canonical) in entity_identifier_values(data, entity) {
+            groups
+                .entry((entity.kind.as_str().to_string(), key, canonical))
+                .or_default()
+                .push((entity.id, original));
+        }
+    }
+    let mut pair_evidence: HashMap<Vec<Uuid>, Vec<MatchEvidence>> = HashMap::new();
+    for ((_, key, canonical), members) in groups {
+        if members.len() < 2 {
+            continue;
+        }
+        for left_index in 0..members.len() {
+            for right_index in (left_index + 1)..members.len() {
+                let left = &members[left_index];
+                let right = &members[right_index];
+                let ordered = order_suggestion_ids(data, &[left.0, right.0]);
+                if ordered.len() < 2 {
+                    continue;
+                }
+                let (left_value, right_value) = if ordered[0] == left.0 {
+                    (left.1.clone(), right.1.clone())
+                } else {
+                    (right.1.clone(), left.1.clone())
+                };
+                pair_evidence
+                    .entry(ordered)
+                    .or_default()
+                    .push(MatchEvidence::SharedIdentifier {
+                        key: key.clone(),
+                        canonical: canonical.clone(),
+                        left_value,
+                        right_value,
+                    });
+            }
+        }
+    }
+    for (entity_ids, mut evidence) in pair_evidence {
+        sort_evidence(&mut evidence);
+        out.push(ResolutionSuggestion {
+            entity_ids,
+            score: SuggestionRule::SharedIdentifier.score_rank(),
+            rule: SuggestionRule::SharedIdentifier,
+            reason: reason_from_evidence(&evidence, "shared identifier"),
+            evidence,
+        });
+    }
+}
+
+fn push_shared_neighbors(out: &mut Vec<ResolutionSuggestion>, data: &InvestigationData) {
+    let mut adjacency: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
+    for relationship in &data.relationships {
+        adjacency
+            .entry(relationship.from_id)
+            .or_default()
+            .insert(relationship.to_id);
+        adjacency
+            .entry(relationship.to_id)
+            .or_default()
+            .insert(relationship.from_id);
+    }
+    let degree: HashMap<Uuid, usize> = adjacency
+        .iter()
+        .map(|(id, neighbors)| (*id, neighbors.len()))
+        .collect();
+    let entities_by_id: HashMap<Uuid, &Entity> = data
+        .entities
+        .iter()
+        .map(|entity| (entity.id, entity))
+        .collect();
+    let mut by_kind: HashMap<String, Vec<Uuid>> = HashMap::new();
+    for entity in &data.entities {
+        by_kind
+            .entry(entity.kind.as_str().to_string())
+            .or_default()
+            .push(entity.id);
+    }
+    for ids in by_kind.values() {
+        if ids.len() < 2 {
+            continue;
+        }
+        for left_index in 0..ids.len() {
+            for right_index in (left_index + 1)..ids.len() {
+                let left_id = ids[left_index];
+                let right_id = ids[right_index];
+                let left_neighbors = non_hub_neighbors(&adjacency, &degree, left_id);
+                let right_neighbors = non_hub_neighbors(&adjacency, &degree, right_id);
+                if left_neighbors.is_empty() || right_neighbors.is_empty() {
+                    continue;
+                }
+                let shared: Vec<Uuid> = left_neighbors
+                    .intersection(&right_neighbors)
+                    .copied()
+                    .collect();
+                if shared.len() < SHARED_NEIGHBOR_MIN {
+                    continue;
+                }
+                let union_len = left_neighbors.union(&right_neighbors).count();
+                if union_len == 0 {
+                    continue;
+                }
+                let jaccard = shared.len() as f64 / union_len as f64;
+                // Precision: require both ≥2 shared non-hub neighbors and Jaccard ≥ 0.25.
+                if jaccard < SHARED_NEIGHBOR_JACCARD_MIN {
+                    continue;
+                }
+                let mut neighbor_ids = shared;
+                neighbor_ids.sort();
+                let sample_neighbors: Vec<String> = neighbor_ids
+                    .iter()
+                    .take(SAMPLE_NEIGHBOR_CAP)
+                    .map(|id| {
+                        entities_by_id
+                            .get(id)
+                            .map(|entity| entity.display_name().to_string())
+                            .unwrap_or_else(|| id.to_string())
+                    })
+                    .collect();
+                let mut evidence = vec![MatchEvidence::SharedNeighbors {
+                    shared_count: neighbor_ids.len() as u32,
+                    neighbor_ids: neighbor_ids.clone(),
+                    sample_neighbors,
+                }];
+                sort_evidence(&mut evidence);
+                out.push(ResolutionSuggestion {
+                    entity_ids: order_suggestion_ids(data, &[left_id, right_id]),
+                    score: SuggestionRule::SharedNeighbors.score_rank(),
+                    rule: SuggestionRule::SharedNeighbors,
+                    reason: reason_from_evidence(&evidence, "shared neighbors"),
+                    evidence,
+                });
+            }
+        }
+    }
+}
+
+fn non_hub_neighbors(
+    adjacency: &HashMap<Uuid, HashSet<Uuid>>,
+    degree: &HashMap<Uuid, usize>,
+    entity_id: Uuid,
+) -> HashSet<Uuid> {
+    adjacency
+        .get(&entity_id)
+        .into_iter()
+        .flatten()
+        .copied()
+        .filter(|neighbor| degree.get(neighbor).copied().unwrap_or(0) <= HUB_DEGREE_THRESHOLD)
+        .collect()
+}
+
+fn entity_identifier_values(
+    data: &InvestigationData,
+    entity: &Entity,
+) -> Vec<(String, String, String)> {
+    let mut values = Vec::new();
+    let mut seen_keys = HashSet::new();
+    for assertion in &data.property_assertions {
+        if assertion.entity_id != entity.id || !assertion.is_active() {
+            continue;
+        }
+        let Some(key) = canonicalize_identifier_key(&assertion.key) else {
+            continue;
+        };
+        if !seen_keys.insert(key.to_string()) {
+            continue;
+        }
+        let Some(canonical) = normalize_identifier_value(key, &assertion.value) else {
+            continue;
+        };
+        values.push((key.to_string(), assertion.value.clone(), canonical));
+    }
+    for (field_key, field_value) in entity.fields.iter() {
+        let Some(key) = canonicalize_identifier_key(field_key) else {
+            continue;
+        };
+        if !seen_keys.insert(key.to_string()) {
+            continue;
+        }
+        let Some(canonical) = normalize_identifier_value(key, field_value) else {
+            continue;
+        };
+        values.push((key.to_string(), field_value.to_string(), canonical));
+    }
+    values
+}
+
+fn canonicalize_identifier_key(raw: &str) -> Option<&'static str> {
+    let needle = raw.trim().to_ascii_lowercase();
+    HIGH_SELECTIVITY_KEYS
+        .iter()
+        .copied()
+        .find(|key| *key == needle)
+}
+
+fn normalize_identifier_value(key: &str, raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lowered = trimmed.to_ascii_lowercase();
+    if PLACEHOLDER_IDENTIFIER_VALUES
+        .iter()
+        .any(|placeholder| *placeholder == lowered)
+    {
+        return None;
+    }
+    let canonical = match key {
+        "phone" => lowered
+            .chars()
+            .filter(|ch| !matches!(ch, ' ' | '-' | '(' | ')' | '.'))
+            .collect::<String>(),
+        _ => lowered,
+    };
+    if canonical.chars().count() < 3 {
+        None
+    } else {
+        Some(canonical)
+    }
+}
+
+fn normalize_person_name(raw: &str) -> Option<String> {
+    let lowered = raw.trim().to_ascii_lowercase();
+    if lowered.is_empty() {
+        return None;
+    }
+    let swapped = if let Some((last, first)) = lowered.split_once(',') {
+        format!("{} {}", first.trim(), last.trim())
+    } else {
+        lowered
+    };
+    let tokens = name_tokens(&swapped);
+    if tokens.len() < 2 {
+        return None;
+    }
+    let mut sorted = tokens;
+    sorted.sort();
+    Some(sorted.join(" "))
+}
+
+fn normalize_organization_name(raw: &str) -> Option<String> {
+    let lowered = raw.trim().to_ascii_lowercase();
+    if lowered.is_empty() {
+        return None;
+    }
+    let stripped: String = lowered
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { ' ' })
+        .collect();
+    let mut tokens: Vec<String> = stripped.split_whitespace().map(str::to_string).collect();
+    const SUFFIXES: &[&str] = &[
+        "inc",
+        "incorporated",
+        "llc",
+        "ltd",
+        "limited",
+        "corp",
+        "corporation",
+        "co",
+        "company",
+        "gmbh",
+        "ag",
+        "sa",
+        "sarl",
+        "plc",
+        "bv",
+        "nv",
+        "pty",
+        "lp",
+        "llp",
+    ];
+    while tokens
+        .last()
+        .is_some_and(|token| SUFFIXES.iter().any(|suffix| suffix == token))
+    {
+        tokens.pop();
+    }
+    let normalized = tokens.join(" ");
+    if normalized.chars().count() < 3 {
+        None
+    } else {
+        Some(normalized)
+    }
+}
+
+fn name_tokens(raw: &str) -> Vec<String> {
+    let cleaned: String = raw
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch.is_whitespace() {
+                ch
+            } else {
+                ' '
+            }
+        })
+        .collect();
+    cleaned
+        .split_whitespace()
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// Builds the writes that would be applied if `others` were merged into `canonical`.
@@ -780,7 +1369,10 @@ pub fn new_resolution(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{EntityKind, Fields, Investigation, InvestigationData, Provenance};
+    use crate::model::{
+        Confidence, EntityKind, Fields, Investigation, InvestigationData, PropertyAssertion,
+        Provenance, Relationship,
+    };
 
     fn entity(kind: EntityKind, value: &str) -> Entity {
         let timestamp = now();
@@ -813,6 +1405,39 @@ mod tests {
         });
         data.entities = entities;
         data
+    }
+
+    fn relationship(from: &Entity, to: &Entity, seq: i64) -> Relationship {
+        Relationship {
+            id: Uuid::new_v4(),
+            investigation_id: Uuid::nil(),
+            seq,
+            from_id: from.id,
+            to_id: to.id,
+            kind: "associated_with".into(),
+            provenance: Provenance::Collected,
+            confidence: Confidence::High,
+            notes: String::new(),
+            source_ids: Vec::new(),
+            created_at: now(),
+        }
+    }
+
+    fn active_assertion(entity_id: Uuid, key: &str, value: &str) -> PropertyAssertion {
+        PropertyAssertion {
+            id: Uuid::new_v4(),
+            investigation_id: Uuid::nil(),
+            entity_id,
+            key: key.into(),
+            value: value.into(),
+            provenance: Provenance::Collected,
+            confidence: Confidence::High,
+            source_id: None,
+            asserted_by: String::new(),
+            asserted_at: now(),
+            superseded_at: None,
+            superseded_by: None,
+        }
     }
 
     #[test]
@@ -1104,5 +1729,341 @@ mod tests {
             })
             .expect("same-host pair");
         assert_eq!(pair.entity_ids[0], cited.id);
+    }
+
+    #[test]
+    fn normalized_name_matches_org_legal_suffix_variants() {
+        let left = entity(EntityKind::Organization, "Acme Corp.");
+        let right = entity(EntityKind::Organization, "ACME Corporation, Inc.");
+        let data = data_with(vec![left.clone(), right.clone()]);
+        let actual = suggest_resolutions(&data);
+        let pair = actual
+            .iter()
+            .find(|item| {
+                item.rule == SuggestionRule::NormalizedName
+                    && item.entity_ids.contains(&left.id)
+                    && item.entity_ids.contains(&right.id)
+            })
+            .expect("org name suggestion");
+        assert_eq!(pair.score, 75);
+        assert!(
+            matches!(
+                pair.evidence.as_slice(),
+                [MatchEvidence::NormalizedName {
+                    entity_kind,
+                    normalized,
+                    ..
+                }] if entity_kind == "organization" && normalized == "acme"
+            ),
+            "{:?}",
+            pair.evidence
+        );
+    }
+
+    #[test]
+    fn normalized_name_matches_person_comma_swap_and_rejects_single_token() {
+        let jane_comma = entity(EntityKind::Person, "Doe, Jane");
+        let jane_plain = entity(EntityKind::Person, "Jane Doe");
+        let lone = entity(EntityKind::Person, "Jane");
+        let other_lone = entity(EntityKind::Person, "jane");
+        let data = data_with(vec![
+            jane_comma.clone(),
+            jane_plain.clone(),
+            lone.clone(),
+            other_lone.clone(),
+        ]);
+        let actual = suggest_resolutions(&data);
+        assert!(
+            actual.iter().any(|item| {
+                item.rule == SuggestionRule::NormalizedName
+                    && item.entity_ids.contains(&jane_comma.id)
+                    && item.entity_ids.contains(&jane_plain.id)
+            }),
+            "{actual:?}"
+        );
+        assert!(
+            actual.iter().all(|item| {
+                !(item.entity_ids.contains(&lone.id) && item.entity_ids.contains(&other_lone.id))
+            }),
+            "single-token names must not match: {actual:?}"
+        );
+    }
+
+    #[test]
+    fn normalized_name_never_crosses_person_and_organization() {
+        let person = entity(EntityKind::Person, "Acme Corp");
+        let org = entity(EntityKind::Organization, "Acme Corp");
+        let data = data_with(vec![person.clone(), org.clone()]);
+        let actual = suggest_resolutions(&data);
+        assert!(
+            actual.iter().all(|item| {
+                !(item.entity_ids.contains(&person.id) && item.entity_ids.contains(&org.id))
+            }),
+            "{actual:?}"
+        );
+    }
+
+    #[test]
+    fn shared_identifier_matches_lei_email_phone_and_ignores_placeholders() {
+        let mut left = entity(EntityKind::Organization, "Left Co");
+        let mut right = entity(EntityKind::Organization, "Right Co");
+        left.fields.push("lei", "5493001KJTIIGC8Y1R12");
+        right.fields.push("LEI", "5493001KJTIIGC8Y1R12");
+        let mut mail_a = entity(EntityKind::Person, "Ada Lovelace");
+        let mut mail_b = entity(EntityKind::Person, "A. Lovelace");
+        mail_a.fields.push("email", "Ada@Example.COM");
+        mail_b.fields.push("email", "ada@example.com");
+        let mut phone_a = entity(EntityKind::Person, "Bob One");
+        let mut phone_b = entity(EntityKind::Person, "Bob Two");
+        phone_a.fields.push("phone", "(555) 010-2000");
+        phone_b.fields.push("phone", "555-010-2000");
+        let mut junk_a = entity(EntityKind::Organization, "Junk A");
+        let mut junk_b = entity(EntityKind::Organization, "Junk B");
+        junk_a.fields.push("lei", "unknown");
+        junk_b.fields.push("lei", "n/a");
+        let data = data_with(vec![
+            left.clone(),
+            right.clone(),
+            mail_a.clone(),
+            mail_b.clone(),
+            phone_a.clone(),
+            phone_b.clone(),
+            junk_a.clone(),
+            junk_b.clone(),
+        ]);
+        let actual = suggest_resolutions(&data);
+        assert!(actual.iter().any(|item| {
+            item.rule == SuggestionRule::SharedIdentifier
+                && item.entity_ids.contains(&left.id)
+                && item.entity_ids.contains(&right.id)
+                && item.evidence.iter().any(|evidence| {
+                    matches!(
+                        evidence,
+                        MatchEvidence::SharedIdentifier { key, .. } if key == "lei"
+                    )
+                })
+        }));
+        assert!(actual.iter().any(|item| {
+            item.rule == SuggestionRule::SharedIdentifier
+                && item.entity_ids.contains(&mail_a.id)
+                && item.entity_ids.contains(&mail_b.id)
+        }));
+        assert!(actual.iter().any(|item| {
+            item.rule == SuggestionRule::SharedIdentifier
+                && item.entity_ids.contains(&phone_a.id)
+                && item.entity_ids.contains(&phone_b.id)
+        }));
+        assert!(
+            actual.iter().all(|item| {
+                !(item.entity_ids.contains(&junk_a.id) && item.entity_ids.contains(&junk_b.id))
+            }),
+            "placeholders must not match: {actual:?}"
+        );
+    }
+
+    #[test]
+    fn shared_identifier_ignores_superseded_assertions_and_cross_kind() {
+        let left = entity(EntityKind::Organization, "Left Org");
+        let right = entity(EntityKind::Organization, "Right Org");
+        let person = entity(EntityKind::Person, "Same Lei Person");
+        let mut superseded = active_assertion(left.id, "lei", "5493001KJTIIGC8Y1R12");
+        superseded.superseded_at = Some(now());
+        superseded.superseded_by = Some(Uuid::new_v4());
+        let mut data = data_with(vec![left.clone(), right.clone(), person.clone()]);
+        data.property_assertions.push(superseded);
+        data.property_assertions
+            .push(active_assertion(right.id, "lei", "5493001KJTIIGC8Y1R12"));
+        data.property_assertions
+            .push(active_assertion(person.id, "lei", "5493001KJTIIGC8Y1R12"));
+        let actual = suggest_resolutions(&data);
+        assert!(
+            actual.iter().all(|item| {
+                !(item.entity_ids.contains(&left.id)
+                    && item.entity_ids.contains(&right.id)
+                    && item.rule == SuggestionRule::SharedIdentifier)
+            }),
+            "superseded assertion must not match: {actual:?}"
+        );
+        assert!(
+            actual.iter().all(|item| {
+                !(item.entity_ids.contains(&right.id) && item.entity_ids.contains(&person.id))
+            }),
+            "cross-kind shared lei must not match: {actual:?}"
+        );
+    }
+
+    #[test]
+    fn shared_neighbors_requires_two_non_hub_and_same_kind() {
+        let left = entity(EntityKind::Person, "Alice Shared");
+        let right = entity(EntityKind::Person, "Alicia Shared");
+        let alone = entity(EntityKind::Person, "Solo Neighbor");
+        let peer = entity(EntityKind::Person, "Peer One");
+        let n1 = entity(EntityKind::Organization, "Neighbor One");
+        let n2 = entity(EntityKind::Organization, "Neighbor Two");
+        let n3 = entity(EntityKind::Organization, "Neighbor Three");
+        let org = entity(EntityKind::Organization, "Cross Kind Org");
+        let mut data = data_with(vec![
+            left.clone(),
+            right.clone(),
+            alone.clone(),
+            peer.clone(),
+            n1.clone(),
+            n2.clone(),
+            n3.clone(),
+            org.clone(),
+        ]);
+        data.relationships = vec![
+            relationship(&left, &n1, 1),
+            relationship(&left, &n2, 2),
+            relationship(&right, &n1, 3),
+            relationship(&right, &n2, 4),
+            relationship(&alone, &n1, 5),
+            relationship(&peer, &n3, 6),
+            relationship(&org, &n1, 7),
+            relationship(&org, &n2, 8),
+        ];
+        let actual = suggest_resolutions(&data);
+        let pair = actual
+            .iter()
+            .find(|item| {
+                item.rule == SuggestionRule::SharedNeighbors
+                    && item.entity_ids.contains(&left.id)
+                    && item.entity_ids.contains(&right.id)
+            })
+            .expect("shared neighbors");
+        assert_eq!(pair.score, 65);
+        assert!(
+            matches!(
+                pair.evidence.as_slice(),
+                [MatchEvidence::SharedNeighbors {
+                    shared_count,
+                    neighbor_ids,
+                    ..
+                }] if *shared_count == 2 && neighbor_ids.len() == 2
+            ),
+            "{:?}",
+            pair.evidence
+        );
+        assert!(
+            actual.iter().all(|item| {
+                !(item.entity_ids.contains(&alone.id)
+                    && item.entity_ids.contains(&left.id)
+                    && item.rule == SuggestionRule::SharedNeighbors)
+            }),
+            "single shared neighbor must not match: {actual:?}"
+        );
+        assert!(
+            actual.iter().all(|item| {
+                !(item.entity_ids.contains(&org.id) && item.entity_ids.contains(&left.id))
+            }),
+            "cross-kind shared neighbors must not match: {actual:?}"
+        );
+    }
+
+    #[test]
+    fn shared_neighbors_excludes_hub_neighbors() {
+        let left = entity(EntityKind::Person, "Hub Left");
+        let right = entity(EntityKind::Person, "Hub Right");
+        let shared_a = entity(EntityKind::Organization, "Keep A");
+        let shared_b = entity(EntityKind::Organization, "Keep B");
+        let hub = entity(EntityKind::Location, "United States");
+        let mut spokes = Vec::new();
+        for index in 0..26 {
+            spokes.push(entity(EntityKind::Person, &format!("Spoke {index}")));
+        }
+        let mut entities = vec![
+            left.clone(),
+            right.clone(),
+            shared_a.clone(),
+            shared_b.clone(),
+            hub.clone(),
+        ];
+        entities.extend(spokes.iter().cloned());
+        let mut data = data_with(entities);
+        let mut relationships = vec![
+            relationship(&left, &shared_a, 1),
+            relationship(&left, &hub, 2),
+            relationship(&right, &shared_b, 3),
+            relationship(&right, &hub, 4),
+        ];
+        for (index, spoke) in spokes.iter().enumerate() {
+            relationships.push(relationship(&hub, spoke, (index + 10) as i64));
+        }
+        data.relationships = relationships;
+        let actual = suggest_resolutions(&data);
+        assert!(
+            actual.iter().all(|item| {
+                !(item.rule == SuggestionRule::SharedNeighbors
+                    && item.entity_ids.contains(&left.id)
+                    && item.entity_ids.contains(&right.id))
+            }),
+            "hub-only overlap must not match: {actual:?}"
+        );
+    }
+
+    #[test]
+    fn multi_signal_dedup_keeps_one_suggestion_with_combined_evidence() {
+        let mut left = entity(EntityKind::Organization, "Acme Corp.");
+        let mut right = entity(EntityKind::Organization, "ACME Corporation, Inc.");
+        left.fields.push("lei", "5493001KJTIIGC8Y1R12");
+        right.fields.push("lei", "5493001KJTIIGC8Y1R12");
+        let data = data_with(vec![left.clone(), right.clone()]);
+        let actual = suggest_resolutions(&data);
+        let matches: Vec<_> = actual
+            .iter()
+            .filter(|item| {
+                item.entity_ids.contains(&left.id) && item.entity_ids.contains(&right.id)
+            })
+            .collect();
+        assert_eq!(matches.len(), 1, "{matches:?}");
+        let pair = matches[0];
+        assert_eq!(pair.rule, SuggestionRule::SharedIdentifier);
+        assert!(pair.score >= 82);
+        assert!(
+            pair.evidence
+                .iter()
+                .any(|evidence| { matches!(evidence, MatchEvidence::SharedIdentifier { .. }) }),
+            "{:?}",
+            pair.evidence
+        );
+        assert!(
+            pair.evidence
+                .iter()
+                .any(|evidence| matches!(evidence, MatchEvidence::NormalizedName { .. })),
+            "{:?}",
+            pair.evidence
+        );
+    }
+
+    #[test]
+    fn resolution_rejections_suppress_new_matching_rules() {
+        let mut left = entity(EntityKind::Organization, "Acme Corp.");
+        let mut right = entity(EntityKind::Organization, "ACME Corporation, Inc.");
+        left.fields.push("lei", "5493001KJTIIGC8Y1R12");
+        right.fields.push("lei", "5493001KJTIIGC8Y1R12");
+        let n1 = entity(EntityKind::Domain, "one.example");
+        let n2 = entity(EntityKind::Domain, "two.example");
+        let mut data = data_with(vec![left.clone(), right.clone(), n1.clone(), n2.clone()]);
+        data.relationships = vec![
+            relationship(&left, &n1, 1),
+            relationship(&left, &n2, 2),
+            relationship(&right, &n1, 3),
+            relationship(&right, &n2, 4),
+        ];
+        let pair = EntityPair::try_new(left.id, right.id).expect("pair");
+        data.resolution_rejections.push(ResolutionRejection {
+            investigation_id: Uuid::nil(),
+            entity_a: pair.entity_a,
+            entity_b: pair.entity_b,
+            reason: Some("analyst said no".into()),
+            created_at: now(),
+        });
+        let actual = suggest_resolutions(&data);
+        assert!(
+            actual.iter().all(|item| {
+                !(item.entity_ids.contains(&left.id) && item.entity_ids.contains(&right.id))
+            }),
+            "rejection must suppress normalized/shared-id/shared-neighbor: {actual:?}"
+        );
     }
 }
