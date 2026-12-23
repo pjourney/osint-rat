@@ -3,8 +3,8 @@
 
 use crate::files::{InvestigationFiles, StoredBlob, sha256_hex};
 use crate::model::{
-    CorroborationStatus, Finding, Provenance, RedactionManifest, Workspace, ach_matrix,
-    analyze_corroboration, now,
+    CentralitySort, CorroborationStatus, Finding, PageRankParams, Provenance, RedactionManifest,
+    Workspace, ach_matrix, analyze_corroboration, centrality_report, detect_communities, now,
 };
 use crate::paths::sanitize_filename;
 use crate::sanitize::sanitize_text;
@@ -94,6 +94,7 @@ pub fn render_markdown_with_redaction(
     }
     out.push_str("\n## Infrastructure\n\n");
     write_infrastructure(&mut out, workspace);
+    write_graph_centrality_and_communities(&mut out, workspace);
     out.push_str("## Changes\n\n");
     write_changes(&mut out, workspace);
     out.push_str("## Timeline\n\n");
@@ -392,6 +393,105 @@ fn write_changes(out: &mut String, workspace: &Workspace) {
     }
     if !any {
         out.push_str("No observation changes recorded.\n");
+    }
+    out.push('\n');
+}
+
+fn write_graph_centrality_and_communities(out: &mut String, workspace: &Workspace) {
+    if workspace.data.relationships.is_empty() {
+        return;
+    }
+    let Ok(centrality) = centrality_report(
+        &workspace.data,
+        PageRankParams::default(),
+        CentralitySort::PageRank,
+        Some(5),
+    ) else {
+        return;
+    };
+    if centrality.edge_count == 0 {
+        return;
+    }
+    out.push_str("## Graph Centrality & Communities\n\n");
+    out.push_str(&format!(
+        "{} entit(ies), {} undirected edge(s), max k-core {}.\n\n",
+        centrality.entity_count, centrality.edge_count, centrality.max_core
+    ));
+    out.push_str("### Top entities by PageRank\n\n");
+    for entity in &centrality.entities {
+        let reference = workspace
+            .ref_of(entity.entity_id)
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| entity.value.clone());
+        out.push_str(&format!(
+            "- {} {} — pr={:.4}, betweenness={:.4}, core={}, degree={}\n",
+            reference,
+            sanitize_text(&entity.value),
+            entity.pagerank,
+            entity.betweenness,
+            entity.core_number,
+            entity.degree
+        ));
+    }
+    out.push('\n');
+    let mut by_betweenness = centrality.entities.clone();
+    by_betweenness.sort_by(|left, right| {
+        right
+            .betweenness
+            .partial_cmp(&left.betweenness)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(left.entity_id.cmp(&right.entity_id))
+    });
+    by_betweenness.truncate(5);
+    if by_betweenness.iter().any(|entity| entity.betweenness > 0.0) {
+        out.push_str("### Top entities by betweenness\n\n");
+        for entity in &by_betweenness {
+            let reference = workspace
+                .ref_of(entity.entity_id)
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| entity.value.clone());
+            out.push_str(&format!(
+                "- {} {} — betweenness={:.4}, core={}\n",
+                reference,
+                sanitize_text(&entity.value),
+                entity.betweenness,
+                entity.core_number
+            ));
+        }
+        out.push('\n');
+    }
+    let communities = detect_communities(&workspace.data, None);
+    if communities.communities.is_empty() {
+        return;
+    }
+    out.push_str(&format!(
+        "### Communities (modularity Q={:.3})\n\n",
+        communities.modularity
+    ));
+    for community in communities.communities.iter().take(8) {
+        if community.members.len() < 2 {
+            continue;
+        }
+        let members: Vec<String> = community
+            .members
+            .iter()
+            .take(12)
+            .map(|id| {
+                workspace
+                    .ref_of(*id)
+                    .map(|reference| reference.to_string())
+                    .unwrap_or_else(|| id.to_string())
+            })
+            .collect();
+        out.push_str(&format!(
+            "- Community {} — size {}, internal {}, external {}, conductance={:.3}: {}\n",
+            community.id,
+            community.members.len(),
+            community.internal_edges,
+            community.external_edges,
+            community.conductance,
+            members.join(", ")
+        ));
     }
     out.push('\n');
 }

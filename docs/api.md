@@ -43,6 +43,8 @@ token = ""
 | `GET` | `/v1/investigations/{id}/graph/common?left=E-1&right=E-2&as_of=…` | Common neighbors (Jaccard, Adamic–Adar) |
 | `GET` | `/v1/investigations/{id}/graph/components?as_of=…` | Weakly connected components |
 | `GET` | `/v1/investigations/{id}/graph/bridges?as_of=…` | Bridges and articulation points |
+| `GET` | `/v1/investigations/{id}/graph/centrality?top=&directed=&as_of=&known_at=&max_marking=` | PageRank, betweenness, k-core (optional marking ceiling) |
+| `GET` | `/v1/investigations/{id}/graph/communities?min_size=&as_of=&known_at=&max_marking=` | Deterministic Label Propagation communities + modularity |
 | `GET` | `/v1/investigations/{id}/graph/diff?from=…&to=…&known_at=…` | Bi-temporal graph/property diff |
 | `GET` | `/v1/investigations/{id}/hypotheses` | Competing hypotheses |
 | `GET` | `/v1/investigations/{id}/hypotheses/matrix` | ACH matrix (ranked hypotheses + diagnostic evidence) |

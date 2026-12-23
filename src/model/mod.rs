@@ -88,11 +88,15 @@ pub use graph::{
     layout_columns, merge_search_results, offset_hops, search_around,
 };
 pub use graph_intel::{
-    ArticulationPoint, BridgeEdge, BridgesReport, CommonNeighbor, CommonNeighborsReport,
-    ComponentSummary, ComponentsReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, GraphIntelError,
-    GraphPath, HubSummary, MAX_COMPONENT_HUBS, MAX_PATHS_LIMIT, PathDirection, PathStep,
-    ShortestPathsReport, common_neighbors, connected_components, find_bridges_and_articulations,
-    shortest_paths,
+    ArticulationPoint, BridgeEdge, BridgesReport, CentralityReport, CentralitySort, CommonNeighbor,
+    CommonNeighborsReport, Community, CommunityReport, ComponentSummary, ComponentsReport,
+    DEFAULT_COMMUNITY_MAX_ITERATIONS, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS,
+    DEFAULT_PAGERANK_DAMPING, DEFAULT_PAGERANK_MAX_ITERATIONS, DEFAULT_PAGERANK_TOLERANCE,
+    EntityCentrality, GraphIntelError, GraphPath, HubSummary, KCoreReport, MAX_COMPONENT_HUBS,
+    MAX_PATHS_LIMIT, PAGERANK_SUM_TOLERANCE, PageRankParams, PageRankReport, PathDirection,
+    PathStep, ShortestPathsReport, betweenness_centrality, centrality_report, common_neighbors,
+    connected_components, detect_communities, find_bridges_and_articulations, k_core_decomposition,
+    pagerank, shortest_paths,
 };
 pub use hypothesis::{
     AchEvidenceCell, AchEvidenceRow, AchHypothesisRow, AchMatrix, EvidenceKind, EvidenceKindError,

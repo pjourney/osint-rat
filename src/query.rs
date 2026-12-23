@@ -8,11 +8,13 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::model::{
-    AgentAction, BridgesReport, CommonNeighborsReport, ComponentsReport, DEFAULT_MAX_HOPS,
-    DEFAULT_MAX_PATHS, EntityKind, MatchEvidence, ObjectView, PathDirection, PropertyConflict,
-    Proposal, RefKind, SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
-    Workspace, common_neighbors, connected_components, detect_property_conflicts,
-    find_bridges_and_articulations, search_around, shortest_paths, suggest_resolutions,
+    AgentAction, BridgesReport, CentralityReport, CentralitySort, CommonNeighborsReport,
+    CommunityReport, ComponentsReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, EntityKind,
+    MatchEvidence, ObjectView, PageRankParams, PathDirection, PropertyConflict, Proposal, RefKind,
+    SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport, Workspace,
+    centrality_report, common_neighbors, connected_components, detect_communities,
+    detect_property_conflicts, find_bridges_and_articulations, search_around, shortest_paths,
+    suggest_resolutions,
 };
 use crate::storage::{SearchOptions, SearchPage, Store};
 
@@ -292,6 +294,171 @@ pub fn components_view(workspace: &Workspace, min_size: Option<usize>) -> Compon
 /// Bridges and articulation points for the investigation graph.
 pub fn bridges_view(workspace: &Workspace) -> BridgesReport {
     find_bridges_and_articulations(&workspace.data)
+}
+
+/// Enriched centrality row (metadata mirrors [`ObjectSummary`] fields).
+#[derive(Clone, Debug, Serialize)]
+pub struct EntityCentralityView {
+    pub entity_id: Uuid,
+    pub reference: String,
+    pub kind: String,
+    pub value: String,
+    pub label: String,
+    pub degree: usize,
+    pub pagerank: f64,
+    pub betweenness: f64,
+    pub core_number: usize,
+}
+
+/// Centrality report with entity metadata for CLI/API consumers.
+#[derive(Clone, Debug, Serialize)]
+pub struct CentralityReportView {
+    pub entities: Vec<EntityCentralityView>,
+    pub entity_count: usize,
+    pub edge_count: usize,
+    pub max_core: usize,
+    pub iterations: usize,
+    pub converged: bool,
+}
+
+/// Community member with entity metadata.
+#[derive(Clone, Debug, Serialize)]
+pub struct CommunityMemberView {
+    pub entity_id: Uuid,
+    pub reference: String,
+    pub kind: String,
+    pub value: String,
+    pub label: String,
+}
+
+/// Community with enriched members.
+#[derive(Clone, Debug, Serialize)]
+pub struct CommunityView {
+    pub id: usize,
+    pub members: Vec<CommunityMemberView>,
+    pub internal_edges: usize,
+    pub external_edges: usize,
+    pub conductance: f64,
+}
+
+/// Community report with entity metadata for CLI/API consumers.
+#[derive(Clone, Debug, Serialize)]
+pub struct CommunityReportView {
+    pub communities: Vec<CommunityView>,
+    pub modularity: f64,
+    pub entity_count: usize,
+    pub edge_count: usize,
+    pub converged: bool,
+}
+
+/// PageRank / betweenness / k-core centrality, enriched with short refs and labels.
+pub fn centrality_view(
+    workspace: &Workspace,
+    directed: bool,
+    top: Option<usize>,
+) -> Result<CentralityReportView> {
+    let report = centrality_report(
+        &workspace.data,
+        PageRankParams {
+            directed,
+            ..PageRankParams::default()
+        },
+        CentralitySort::PageRank,
+        top,
+    )
+    .map_err(|error| eyre!("{error}"))?;
+    Ok(enrich_centrality(workspace, report))
+}
+
+/// Deterministic Label Propagation communities, enriched with short refs and labels.
+pub fn communities_view(workspace: &Workspace, min_size: Option<usize>) -> CommunityReportView {
+    let mut report = detect_communities(&workspace.data, None);
+    if let Some(min_size) = min_size {
+        report
+            .communities
+            .retain(|community| community.members.len() >= min_size);
+        for (index, community) in report.communities.iter_mut().enumerate() {
+            community.id = index;
+        }
+    }
+    enrich_communities(workspace, report)
+}
+
+fn enrich_centrality(workspace: &Workspace, report: CentralityReport) -> CentralityReportView {
+    let entities = report
+        .entities
+        .into_iter()
+        .map(|entity| {
+            let (label, reference) = workspace
+                .entity(entity.entity_id)
+                .map(|record| {
+                    (
+                        record.display_name().to_string(),
+                        workspace
+                            .ref_of(record.id)
+                            .map(|reference| reference.to_string())
+                            .unwrap_or_default(),
+                    )
+                })
+                .unwrap_or_else(|| (entity.value.clone(), String::new()));
+            EntityCentralityView {
+                entity_id: entity.entity_id,
+                reference,
+                kind: entity.kind,
+                value: entity.value,
+                label,
+                degree: entity.degree,
+                pagerank: entity.pagerank,
+                betweenness: entity.betweenness,
+                core_number: entity.core_number,
+            }
+        })
+        .collect();
+    CentralityReportView {
+        entities,
+        entity_count: report.entity_count,
+        edge_count: report.edge_count,
+        max_core: report.max_core,
+        iterations: report.iterations,
+        converged: report.converged,
+    }
+}
+
+fn enrich_communities(workspace: &Workspace, report: CommunityReport) -> CommunityReportView {
+    let communities = report
+        .communities
+        .into_iter()
+        .map(|community| CommunityView {
+            id: community.id,
+            members: community
+                .members
+                .into_iter()
+                .filter_map(|entity_id| {
+                    let entity = workspace.entity(entity_id)?;
+                    Some(CommunityMemberView {
+                        entity_id,
+                        reference: workspace
+                            .ref_of(entity_id)
+                            .map(|reference| reference.to_string())
+                            .unwrap_or_default(),
+                        kind: entity.kind.as_str().to_string(),
+                        value: entity.value.clone(),
+                        label: entity.display_name().to_string(),
+                    })
+                })
+                .collect(),
+            internal_edges: community.internal_edges,
+            external_edges: community.external_edges,
+            conductance: community.conductance,
+        })
+        .collect();
+    CommunityReportView {
+        communities,
+        modularity: report.modularity,
+        entity_count: report.entity_count,
+        edge_count: report.edge_count,
+        converged: report.converged,
+    }
 }
 
 fn search_view(workspace: &Workspace, result: &SearchAroundResult) -> SearchAroundView {

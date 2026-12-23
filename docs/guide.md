@@ -273,6 +273,8 @@ Beyond Search Around, os-int can answer path and structure questions on the same
 - **Common neighbors** — `os-int graph common CASE LEFT RIGHT [--as-of …] [--known-at …]` (palette **Common neighbors…**). Jaccard and Adamic–Adar over undirected neighbors.
 - **Connected components** — `os-int graph components CASE [--min-size N] [--as-of …]` (palette **Graph components**). Weakly connected clusters, density, and top hubs.
 - **Bridges & articulations** — `os-int graph bridges CASE [--as-of …]` (palette **Graph bridges**). Iterative Tarjan; parallel edges between the same pair are never bridges.
+- **Centrality** — `os-int graph centrality CASE [--top N] [--directed] [--as-of …] [--known-at …] [--max-marking MARKING] [--json]`. PageRank (default undirected co-linkage), Brandes betweenness, and k-core; deterministic UUID tie-breaking.
+- **Communities** — `os-int graph communities CASE [--min-size N] [--as-of …] [--known-at …] [--max-marking MARKING] [--json]`. Deterministic Label Propagation with Newman–Girvan modularity and conductance.
 - **Bi-temporal diff** — `os-int graph diff CASE --from RFC3339 --to RFC3339 [--known-at RFC3339] [--json]`. Lists relationships/assertions added or removed between two valid-time snapshots, plus property keys whose active values changed.
 - **Time-bounded links** — `os-int graph link CASE FROM KIND TO [--valid-from RFC3339] [--valid-to RFC3339]` and `os-int graph set-validity CASE R-n [--valid-from …] [--valid-to …]`. Open ends are unbounded; inverted ranges are refused.
 
@@ -661,6 +663,8 @@ os-int [OPTIONS] [COMMAND]
 | `graph common <name> <left> <right>` | Common neighbors with Jaccard / Adamic–Adar (`--json` supported) |
 | `graph components <name> [--min-size N]` | Weakly connected components (`--json` supported) |
 | `graph bridges <name>` | Bridges and articulation points (`--json` supported) |
+| `graph centrality <name> [--top N] [--directed] [--max-marking …]` | PageRank / betweenness / k-core (`--json` supported) |
+| `graph communities <name> [--min-size N] [--max-marking …]` | Label Propagation communities (`--json` supported) |
 | `search <name> <query> [--kind entity\|source\|finding\|note\|event] [--limit N] [--cursor …]` | Case-wide FTS5 search (JSON with `--json`) |
 | `resolve suggest\|propose\|merge\|unresolve\|reject` | Suggestions include structured evidence; `propose` is pending; `merge [--dry-run]` / `reject` are analyst actions |
 | `serve [--bind 127.0.0.1:8743]` | Localhost ontology HTTP API |
