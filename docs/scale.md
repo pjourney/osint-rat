@@ -59,6 +59,7 @@ Synthetic graph: domains `n{i}.scale.test` with `associated_with` every third no
 
 - Opening an investigation (TUI, `os-int get`, HTTP Object View).
 - `Store::search_around` on the CLI/API (loads the case, then the same pure algorithm as the Graph screen).
+- `Store::search_case` (FTS5 `search_index`) stays on SQLite; it does not load the full workspace.
 - Merge / unresolve, playbook apply, ingest of a large file, report generation.
 
 Those are expected to cost about `load_ms` above. The workbench keeps the snapshot in RAM afterward so Search Around on the Graph screen does not hit SQLite again.

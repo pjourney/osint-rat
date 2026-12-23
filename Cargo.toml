@@ -41,6 +41,7 @@ infer = "0.22.0"
 ratatui = "0.30.2"
 regex = "1.13.1"
 reqwest = { version = "0.13.5", features = ["gzip", "socks"] }
+# `bundled` compiles SQLite with FTS5 (`SQLITE_ENABLE_FTS5` in libsqlite3-sys).
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 scraper = "0.27.0"
 serde = { version = "1.0.229", features = ["derive"] }

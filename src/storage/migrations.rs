@@ -38,6 +38,11 @@ pub const MIGRATIONS: &[(i64, &str, &str)] = &[
         "resolution rejections (persisted not-same entity pairs)",
         V7,
     ),
+    (
+        8,
+        "FTS5 search_index across entities, sources, findings, notes, events",
+        V8,
+    ),
 ];
 
 const V1: &str = r#"
@@ -422,6 +427,224 @@ CREATE INDEX resolution_rejections_investigation
     ON resolution_rejections (investigation_id);
 "#;
 
+/// Derived FTS5 index. Forward-only: do not edit. Not part of the archive format.
+///
+/// `unicode61` with OSINT `tokenchars` keeps hostnames, emails, IPs, and handles as single
+/// tokens. Triggers keep the index in sync; investigation delete clears orphans even when
+/// cascading deletes do not fire row DELETE triggers.
+const V8: &str = r#"
+CREATE VIRTUAL TABLE search_index USING fts5(
+    investigation_id UNINDEXED,
+    kind UNINDEXED,
+    item_id UNINDEXED,
+    seq UNINDEXED,
+    title,
+    body,
+    tokenize = "unicode61 tokenchars '-_@.:'"
+);
+
+CREATE TRIGGER search_index_entities_ai AFTER INSERT ON entities BEGIN
+    INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+    VALUES (
+        NEW.investigation_id,
+        'entity',
+        NEW.id,
+        NEW.seq,
+        CASE WHEN NEW.label != '' THEN NEW.label ELSE NEW.value END,
+        trim(NEW.value || ' ' || NEW.label || ' ' || NEW.notes)
+    );
+END;
+CREATE TRIGGER search_index_entities_au AFTER UPDATE ON entities BEGIN
+    DELETE FROM search_index WHERE kind = 'entity' AND item_id = OLD.id;
+    INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+    VALUES (
+        NEW.investigation_id,
+        'entity',
+        NEW.id,
+        NEW.seq,
+        CASE WHEN NEW.label != '' THEN NEW.label ELSE NEW.value END,
+        trim(NEW.value || ' ' || NEW.label || ' ' || NEW.notes)
+    );
+END;
+CREATE TRIGGER search_index_entities_ad AFTER DELETE ON entities BEGIN
+    DELETE FROM search_index WHERE kind = 'entity' AND item_id = OLD.id;
+END;
+
+CREATE TRIGGER search_index_sources_ai AFTER INSERT ON sources BEGIN
+    INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+    VALUES (
+        NEW.investigation_id,
+        'source',
+        NEW.id,
+        NEW.seq,
+        NEW.title,
+        trim(coalesce(NEW.url, '') || ' ' || NEW.content || ' ' || NEW.notes)
+    );
+END;
+CREATE TRIGGER search_index_sources_au AFTER UPDATE ON sources BEGIN
+    DELETE FROM search_index WHERE kind = 'source' AND item_id = OLD.id;
+    INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+    VALUES (
+        NEW.investigation_id,
+        'source',
+        NEW.id,
+        NEW.seq,
+        NEW.title,
+        trim(coalesce(NEW.url, '') || ' ' || NEW.content || ' ' || NEW.notes)
+    );
+END;
+CREATE TRIGGER search_index_sources_ad AFTER DELETE ON sources BEGIN
+    DELETE FROM search_index WHERE kind = 'source' AND item_id = OLD.id;
+END;
+
+CREATE TRIGGER search_index_findings_ai AFTER INSERT ON findings BEGIN
+    INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+    VALUES (
+        NEW.investigation_id,
+        'finding',
+        NEW.id,
+        NEW.seq,
+        NEW.title,
+        NEW.details
+    );
+END;
+CREATE TRIGGER search_index_findings_au AFTER UPDATE ON findings BEGIN
+    DELETE FROM search_index WHERE kind = 'finding' AND item_id = OLD.id;
+    INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+    VALUES (
+        NEW.investigation_id,
+        'finding',
+        NEW.id,
+        NEW.seq,
+        NEW.title,
+        NEW.details
+    );
+END;
+CREATE TRIGGER search_index_findings_ad AFTER DELETE ON findings BEGIN
+    DELETE FROM search_index WHERE kind = 'finding' AND item_id = OLD.id;
+END;
+
+CREATE TRIGGER search_index_notes_ai AFTER INSERT ON notes BEGIN
+    INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+    VALUES (
+        NEW.investigation_id,
+        'note',
+        NEW.id,
+        NEW.seq,
+        CASE
+            WHEN length(trim(NEW.body)) = 0 THEN '(empty note)'
+            WHEN instr(replace(NEW.body, char(13), ''), char(10)) = 0 THEN trim(NEW.body)
+            ELSE trim(substr(
+                replace(NEW.body, char(13), ''),
+                1,
+                instr(replace(NEW.body, char(13), ''), char(10)) - 1
+            ))
+        END,
+        NEW.body
+    );
+END;
+CREATE TRIGGER search_index_notes_au AFTER UPDATE ON notes BEGIN
+    DELETE FROM search_index WHERE kind = 'note' AND item_id = OLD.id;
+    INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+    VALUES (
+        NEW.investigation_id,
+        'note',
+        NEW.id,
+        NEW.seq,
+        CASE
+            WHEN length(trim(NEW.body)) = 0 THEN '(empty note)'
+            WHEN instr(replace(NEW.body, char(13), ''), char(10)) = 0 THEN trim(NEW.body)
+            ELSE trim(substr(
+                replace(NEW.body, char(13), ''),
+                1,
+                instr(replace(NEW.body, char(13), ''), char(10)) - 1
+            ))
+        END,
+        NEW.body
+    );
+END;
+CREATE TRIGGER search_index_notes_ad AFTER DELETE ON notes BEGIN
+    DELETE FROM search_index WHERE kind = 'note' AND item_id = OLD.id;
+END;
+
+CREATE TRIGGER search_index_events_ai AFTER INSERT ON events BEGIN
+    INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+    VALUES (
+        NEW.investigation_id,
+        'event',
+        NEW.id,
+        NEW.seq,
+        NEW.title,
+        NEW.description
+    );
+END;
+CREATE TRIGGER search_index_events_au AFTER UPDATE ON events BEGIN
+    DELETE FROM search_index WHERE kind = 'event' AND item_id = OLD.id;
+    INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+    VALUES (
+        NEW.investigation_id,
+        'event',
+        NEW.id,
+        NEW.seq,
+        NEW.title,
+        NEW.description
+    );
+END;
+CREATE TRIGGER search_index_events_ad AFTER DELETE ON events BEGIN
+    DELETE FROM search_index WHERE kind = 'event' AND item_id = OLD.id;
+END;
+
+CREATE TRIGGER search_index_investigations_ad AFTER DELETE ON investigations BEGIN
+    DELETE FROM search_index WHERE investigation_id = OLD.id;
+END;
+
+INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+SELECT
+    investigation_id,
+    'entity',
+    id,
+    seq,
+    CASE WHEN label != '' THEN label ELSE value END,
+    trim(value || ' ' || label || ' ' || notes)
+FROM entities;
+
+INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+SELECT
+    investigation_id,
+    'source',
+    id,
+    seq,
+    title,
+    trim(coalesce(url, '') || ' ' || content || ' ' || notes)
+FROM sources;
+
+INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+SELECT investigation_id, 'finding', id, seq, title, details
+FROM findings;
+
+INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+SELECT
+    investigation_id,
+    'note',
+    id,
+    seq,
+    CASE
+        WHEN length(trim(body)) = 0 THEN '(empty note)'
+        WHEN instr(replace(body, char(13), ''), char(10)) = 0 THEN trim(body)
+        ELSE trim(substr(
+            replace(body, char(13), ''),
+            1,
+            instr(replace(body, char(13), ''), char(10)) - 1
+        ))
+    END,
+    body
+FROM notes;
+
+INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+SELECT investigation_id, 'event', id, seq, title, description
+FROM events;
+"#;
+
 /// Applies all pending migrations inside individual transactions. Returns the number applied.
 pub fn migrate(connection: &mut Connection) -> rusqlite::Result<usize> {
     connection.execute_batch(
@@ -551,7 +774,7 @@ mod tests {
             .expect("v1 finding");
         assert_eq!(current_version(&connection).expect("v1 version"), 1);
         let applied = migrate(&mut connection).expect("applies later versions");
-        assert_eq!(applied, 6);
+        assert_eq!(applied, 7);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -599,7 +822,7 @@ mod tests {
         assert_eq!(count, 1);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 7",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 8",
                 [],
                 |row| row.get(0),
             )
@@ -659,7 +882,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v2 version"), 2);
         let applied = migrate(&mut connection).expect("applies v3+");
-        assert_eq!(applied, 5);
+        assert_eq!(applied, 6);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -724,7 +947,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v3 version"), 3);
         let applied = migrate(&mut connection).expect("applies v4+");
-        assert_eq!(applied, 4);
+        assert_eq!(applied, 5);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -740,7 +963,7 @@ mod tests {
         assert_eq!(entity_value, "example.com");
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 7",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 8",
                 [],
                 |row| row.get(0),
             )
@@ -786,7 +1009,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v4 version"), 4);
         let applied = migrate(&mut connection).expect("applies v5+");
-        assert_eq!(applied, 3);
+        assert_eq!(applied, 4);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -806,7 +1029,7 @@ mod tests {
         assert_eq!(count, 0);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 7",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 8",
                 [],
                 |row| row.get(0),
             )
@@ -846,7 +1069,7 @@ mod tests {
             .expect("investigation");
         assert_eq!(current_version(&connection).expect("v5 version"), 5);
         let applied = migrate(&mut connection).expect("applies v6+");
-        assert_eq!(applied, 2);
+        assert_eq!(applied, 3);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -913,9 +1136,12 @@ mod tests {
             )
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v6 version"), 6);
-        let applied = migrate(&mut connection).expect("applies v7");
-        assert_eq!(applied, 1);
-        assert_eq!(current_version(&connection).expect("v7 version"), 7);
+        let applied = migrate(&mut connection).expect("applies v7+");
+        assert_eq!(applied, 2);
+        assert_eq!(
+            current_version(&connection).expect("latest"),
+            latest_version()
+        );
         assert_eq!(migrate(&mut connection).expect("idempotent"), 0);
         let name: String = connection
             .query_row(
@@ -950,6 +1176,99 @@ mod tests {
     }
 
     #[test]
+    fn v8_backfills_search_index_from_existing_v7_rows() {
+        let mut connection = Connection::open_in_memory().expect("in-memory db");
+        connection
+            .execute_batch(
+                "CREATE TABLE schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    description TEXT NOT NULL,
+                    applied_at TEXT NOT NULL
+                );",
+            )
+            .expect("migrations table");
+        connection.execute_batch(V1).expect("v1");
+        connection.execute_batch(V2).expect("v2");
+        connection.execute_batch(V3).expect("v3");
+        connection.execute_batch(V4).expect("v4");
+        connection.execute_batch(V5).expect("v5");
+        connection.execute_batch(V6).expect("v6");
+        connection.execute_batch(V7).expect("v7");
+        connection
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at) VALUES (1, 'initial schema', ?1), (2, 'ontology runtime', ?1), (3, 'resolution bags', ?1), (4, 'playbooks', ?1), (5, 'events', ?1), (6, 'markings', ?1), (7, 'rejections', ?1)",
+                params![now().to_rfc3339()],
+            )
+            .expect("record v1-v7");
+        let stamp = now().to_rfc3339();
+        connection
+            .execute(
+                "INSERT INTO investigations (id, name, description, tags, marking, created_at, updated_at)
+                 VALUES ('11111111-1111-4111-8111-111111111111', 'V7 Case', '', '[]', 'unmarked', ?1, ?1)",
+                params![stamp],
+            )
+            .expect("investigation");
+        connection
+            .execute(
+                "INSERT INTO entities (id, investigation_id, seq, kind, value, label, notes, provenance, fields, created_at, updated_at)
+                 VALUES ('55555555-5555-4555-8555-555555555555', '11111111-1111-4111-8111-111111111111', 1, 'domain', 'example.com', 'Example', '', 'analyst', '[]', ?1, ?1)",
+                params![stamp],
+            )
+            .expect("entity");
+        connection
+            .execute(
+                "INSERT INTO sources (id, investigation_id, seq, kind, title, url, retrieved_at, content, fields, notes, provenance)
+                 VALUES ('66666666-6666-4666-8666-666666666666', '11111111-1111-4111-8111-111111111111', 1, 'dns', 'DNS example.com', NULL, ?1, 'A 203.0.113.10', '[]', '', 'collected')",
+                params![stamp],
+            )
+            .expect("source");
+        connection
+            .execute(
+                "INSERT INTO findings (id, investigation_id, seq, page_id, title, details, confidence, provenance, created_at, updated_at)
+                 VALUES ('77777777-7777-4777-8777-777777777777', '11111111-1111-4111-8111-111111111111', 1, NULL, 'Finding example.com', 'details', 'medium', 'analyst', ?1, ?1)",
+                params![stamp],
+            )
+            .expect("finding");
+        connection
+            .execute(
+                "INSERT INTO notes (id, investigation_id, seq, page_id, body, provenance, created_at, updated_at)
+                 VALUES ('88888888-8888-4888-8888-888888888888', '11111111-1111-4111-8111-111111111111', 1, NULL, 'Note about example.com', 'analyst', ?1, ?1)",
+                params![stamp],
+            )
+            .expect("note");
+        connection
+            .execute(
+                "INSERT INTO events (id, investigation_id, seq, kind, title, description, started_at, provenance, fields, created_at)
+                 VALUES ('99999999-9999-4999-8999-999999999999', '11111111-1111-4111-8111-111111111111', 1, 'observed', 'Event example.com', 'desc', ?1, 'analyst', '[]', ?1)",
+                params![stamp],
+            )
+            .expect("event");
+        assert_eq!(current_version(&connection).expect("v7 version"), 7);
+        let applied = migrate(&mut connection).expect("applies v8");
+        assert_eq!(applied, 1);
+        assert_eq!(current_version(&connection).expect("v8"), 8);
+        assert_eq!(migrate(&mut connection).expect("idempotent"), 0);
+        let indexed: i64 = connection
+            .query_row("SELECT COUNT(*) FROM search_index", [], |row| row.get(0))
+            .expect("backfill count");
+        assert_eq!(indexed, 5);
+        let matched: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM search_index WHERE search_index MATCH '\"example.com\"*'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("match");
+        assert!(matched >= 1, "backfilled rows must be searchable");
+        let kinds: i64 = connection
+            .query_row("SELECT COUNT(DISTINCT kind) FROM search_index", [], |row| {
+                row.get(0)
+            })
+            .expect("kinds");
+        assert_eq!(kinds, 5);
+    }
+
+    #[test]
     fn schema_contains_core_tables() {
         let mut connection = Connection::open_in_memory().expect("in-memory db");
         migrate(&mut connection).expect("migrates");
@@ -971,6 +1290,7 @@ mod tests {
             "audit_log",
             "investigation_members",
             "resolution_rejections",
+            "search_index",
         ];
         for table in expected {
             let count: i64 = connection

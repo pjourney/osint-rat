@@ -9,9 +9,9 @@ use uuid::Uuid;
 
 use crate::model::{
     AgentAction, EntityKind, ObjectView, Proposal, RefKind, SearchAroundQuery, SearchAroundResult,
-    Workspace, search_around, suggest_resolutions,
+    SearchItemKind, Workspace, search_around, suggest_resolutions,
 };
-use crate::storage::Store;
+use crate::storage::{SearchOptions, SearchPage, Store};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ObjectSummary {
@@ -108,6 +108,35 @@ pub fn object_view_for_ref(store: &Store, investigation_id: Uuid, raw: &str) -> 
             other.prefix()
         )),
     }
+}
+
+/// Parses `--kind` / `?kind=` for case-wide FTS search.
+pub fn parse_search_item_kind(raw: &str) -> Result<SearchItemKind> {
+    raw.parse().map_err(|error: String| eyre!(error))
+}
+
+/// Case-wide FTS5 search (entities, sources, findings, notes, events).
+pub fn search_case_view(
+    store: &Store,
+    investigation_id: Uuid,
+    query: &str,
+    kind: Option<&str>,
+    limit: Option<u32>,
+    cursor: Option<&str>,
+) -> Result<SearchPage> {
+    let kind = match kind {
+        Some(raw) if !raw.trim().is_empty() => Some(parse_search_item_kind(raw)?),
+        _ => None,
+    };
+    store.search_case(
+        investigation_id,
+        query,
+        SearchOptions {
+            kind,
+            limit,
+            cursor,
+        },
+    )
 }
 
 pub fn search_around_view(

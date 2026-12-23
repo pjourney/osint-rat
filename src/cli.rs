@@ -281,6 +281,22 @@ pub enum Command {
         #[arg(long)]
         link: Option<String>,
     },
+    /// Full-text search across entities, sources, findings, notes, and events.
+    Search {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Free-text query (domains, emails, IPs, words). FTS operators are treated as text.
+        query: String,
+        /// Optional row kind filter (`entity`, `source`, `finding`, `note`, `event`).
+        #[arg(long)]
+        kind: Option<String>,
+        /// Maximum hits to return (default 50, max 200).
+        #[arg(long)]
+        limit: Option<u32>,
+        /// Opaque cursor from a previous page's `next_cursor`.
+        #[arg(long)]
+        cursor: Option<String>,
+    },
     /// Suggest, propose, or apply entity resolution. Merge is an analyst action; propose stays pending.
     Resolve {
         #[command(subcommand)]
@@ -658,6 +674,20 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
             hops,
             kind.as_deref(),
             link.as_deref(),
+        ),
+        Some(Command::Search {
+            ref investigation,
+            ref query,
+            ref kind,
+            limit,
+            ref cursor,
+        }) => search_command(
+            &cli,
+            investigation,
+            query,
+            kind.as_deref(),
+            limit,
+            cursor.as_deref(),
         ),
         Some(Command::Resolve { ref command }) => resolve_command(&cli, command),
         Some(Command::Serve {
@@ -2050,6 +2080,51 @@ fn objects_command(cli: &Cli, query: &str, kind: Option<&str>) -> Result<()> {
     print_json(&objects)
 }
 
+fn search_command(
+    cli: &Cli,
+    investigation: &str,
+    query: &str,
+    kind: Option<&str>,
+    limit: Option<u32>,
+    cursor: Option<&str>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(investigation)?;
+    let page = crate::query::search_case_view(
+        &runtime.store,
+        investigation.id,
+        query,
+        kind,
+        limit,
+        cursor,
+    )
+    .map_err(user_err)?;
+    if cli.json {
+        return print_json(&page);
+    }
+    if page.hits.is_empty() {
+        println!("No matches.");
+        return Ok(());
+    }
+    for hit in &page.hits {
+        println!(
+            "{:<4}  {:<8}  {}{}",
+            hit.short_ref,
+            hit.kind,
+            hit.title,
+            if hit.snippet.is_empty() {
+                String::new()
+            } else {
+                format!("  {}", hit.snippet)
+            }
+        );
+    }
+    if let Some(next) = &page.next_cursor {
+        println!("next_cursor={next}");
+    }
+    Ok(())
+}
+
 fn search_around_command(
     cli: &Cli,
     query: &str,
@@ -2597,6 +2672,25 @@ mod tests {
         assert!(matches!(
             around.command,
             Some(Command::SearchAround { hops: Some(2), .. })
+        ));
+        let search = Cli::try_parse_from([
+            "os-int",
+            "search",
+            "Case",
+            "example.com",
+            "--kind",
+            "entity",
+            "--limit",
+            "10",
+        ])
+        .expect("search");
+        assert!(matches!(
+            search.command,
+            Some(Command::Search {
+                kind: Some(ref kind),
+                limit: Some(10),
+                ..
+            }) if kind == "entity"
         ));
         let serve =
             Cli::try_parse_from(["os-int", "serve", "--bind", "127.0.0.1:0"]).expect("serve");

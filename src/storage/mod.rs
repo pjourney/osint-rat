@@ -19,6 +19,7 @@ mod playbook;
 mod resolution;
 mod rows;
 mod scale;
+mod search;
 
 use std::path::{Path, PathBuf};
 
@@ -31,6 +32,9 @@ pub use evidence::{NewFinding, NewSourceRecord};
 pub use pages::NewPage;
 pub use playbook::{PLAYBOOK_AGENT_NAME, PlaybookApplyMeta};
 use rows::{RowExt, id, json, ts};
+pub use search::{
+    DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT, SearchHit, SearchOptions, SearchPage, fts5_is_available,
+};
 
 use crate::model::{CataloguedLink, Identity, Investigation, InvestigationSummary, Marking, now};
 use graph::{backfill_link_catalog, list_link_types};

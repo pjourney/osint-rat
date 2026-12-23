@@ -1775,11 +1775,32 @@ impl App {
             View::Sources | View::Evidence => {
                 if hit.kind == "finding" {
                     self.finding_id = Some(hit.id);
+                } else if hit.kind == "event" {
+                    if let Some(index) = self.workspace.as_ref().and_then(|workspace| {
+                        workspace
+                            .data
+                            .events
+                            .iter()
+                            .position(|event| event.id == hit.id)
+                    }) {
+                        self.selected = index;
+                    }
                 } else {
                     self.source_id = Some(hit.id);
                 }
             }
             View::Findings => self.finding_id = Some(hit.id),
+            View::Notes => {
+                if let Some(index) = self.workspace.as_ref().and_then(|workspace| {
+                    workspace
+                        .data
+                        .notes
+                        .iter()
+                        .position(|note| note.id == hit.id)
+                }) {
+                    self.selected = index;
+                }
+            }
             View::Entities => self.entity_id = Some(hit.id),
             View::Agent | View::Review => {
                 self.agent_run_id = Some(hit.id);
@@ -3534,21 +3555,47 @@ impl App {
     }
 
     pub fn search_hits(&self, query: &str) -> Vec<SearchHit> {
-        let query = query.trim().to_ascii_lowercase();
+        let trimmed = query.trim();
         let Some(workspace) = &self.workspace else {
             return Vec::new();
         };
-        if query.is_empty() {
+        if trimmed.is_empty() {
             return Vec::new();
         }
         let mut hits = Vec::new();
+        let needle = trimmed.to_ascii_lowercase();
+        if let Ok(page) = self.store.search_case(
+            workspace.investigation().id,
+            trimmed,
+            crate::storage::SearchOptions {
+                kind: None,
+                limit: Some(60),
+                cursor: None,
+            },
+        ) {
+            for hit in page.hits {
+                let view = match hit.kind {
+                    crate::model::SearchItemKind::Entity => View::Entities,
+                    crate::model::SearchItemKind::Finding
+                    | crate::model::SearchItemKind::Source => View::Evidence,
+                    crate::model::SearchItemKind::Note => View::Notes,
+                    crate::model::SearchItemKind::Event => View::Evidence,
+                };
+                hits.push(SearchHit {
+                    label: format!("{} {}", hit.short_ref, hit.title),
+                    kind: hit.kind.as_str().into(),
+                    id: hit.item_id,
+                    view,
+                });
+            }
+        }
         let push = |hits: &mut Vec<SearchHit>,
                     hay: &str,
                     label: String,
                     kind: &str,
                     id: Uuid,
                     view: View| {
-            if hay.to_ascii_lowercase().contains(&query) {
+            if hay.to_ascii_lowercase().contains(&needle) {
                 hits.push(SearchHit {
                     label,
                     kind: kind.into(),
@@ -3570,36 +3617,6 @@ impl App {
                 "page",
                 page.id,
                 View::Overview,
-            );
-        }
-        for entity in &workspace.data.entities {
-            push(
-                &mut hits,
-                &format!("{} {}", entity.value, entity.label),
-                format!("{} {}", entity.short_ref(), entity.display_name()),
-                "entity",
-                entity.id,
-                View::Entities,
-            );
-        }
-        for finding in &workspace.data.findings {
-            push(
-                &mut hits,
-                &format!("{} {}", finding.title, finding.details),
-                format!("{} {}", finding.short_ref(), finding.title),
-                "finding",
-                finding.id,
-                View::Evidence,
-            );
-        }
-        for source in &workspace.data.sources {
-            push(
-                &mut hits,
-                &format!("{} {}", source.title, source.content),
-                format!("{} {}", source.short_ref(), source.title),
-                "source",
-                source.id,
-                View::Evidence,
             );
         }
         for artifact in &workspace.data.artifacts {
