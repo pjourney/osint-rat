@@ -47,6 +47,8 @@ token = ""
 | `POST` | `/v1/investigations/{id}/actions` | Propose Actions; **202** with `status: pending` |
 | `GET` | `/v1/investigations/{id}/proposals` | List proposals |
 | `GET` | `/v1/investigations/{id}/audit/verify` | Verify the SHA-256 audit hash chain (`valid`, `entry_count`, `head_hash`, `first_broken_index`, `error`) |
+| `GET` | `/v1/investigations/{id}/export?max_marking=tlp-green` | Archive JSON (Format 5). Optional `max_marking` strips higher TLP; invalid values → **400** |
+| `GET` | `/v1/investigations/{id}/report?max_marking=tlp-green` | Markdown report. Optional `max_marking` adds a Redaction Notice; invalid values → **400** |
 
 `{id}` is a name, UUID, or unique UUID prefix (same as the CLI).
 

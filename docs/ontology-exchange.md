@@ -37,6 +37,7 @@ Import accepts either the directory or a path to the JSON file. When the path is
 | `exported_at` | RFC 3339 timestamp | Set at export time (`model::now()`, millisecond UTC). |
 | `audit_chain_head` | string (optional) | Hex SHA-256 of the last `data.audit` row. Omitted when the audit log is empty or on older archives. |
 | `audit_entry_count` | `u64` (optional) | Length of `data.audit`. Omitted on older archives (`#[serde(default)]`). |
+| `redaction` | object (optional) | Marking-ceiling release manifest when exported with `--max-marking` / `?max_marking=`. Counts only (`max_marking`, `redacted_at`, `total_redacted`, `counts`). Omitted on ordinary exports and older archives (`#[serde(default, skip_serializing_if = "Option::is_none")]`). Does **not** bump `FORMAT_VERSION`. |
 | `data` | object | `InvestigationData` — every record of one investigation. |
 
 Paths inside `data` stay **relative** to the investigation directory. Export does not rewrite them to absolute paths on the originating machine.
@@ -140,7 +141,11 @@ Each audit row: `id`, `investigation_id`, `seq` (short ref `L-n`), `kind` (`enti
 
 Each member: `investigation_id`, `user_id`, `role` (`owner` / `analyst` / `reader`), `added_by`, `added_at`. `--rename` rewrites `investigation_id` only (`user_id` is not a record UUID).
 
-Object-level markings are optional keys on `entities.fields` (`marking`). They do not have their own collection.
+Object-level markings are optional keys on `entities.fields` (`marking`). They do not have their own collection. Sources and events may carry the same key in their property bags. Findings and notes may carry an optional `marking` field (default `unmarked`) for release filtering; SQLite rows without that column load as unmarked.
+
+### Marking-ceiling release
+
+`os-int export CASE --max-marking tlp-green` (and `os-int report … --max-marking …`, plus `GET /v1/investigations/{id}/export?max_marking=` / `…/report?max_marking=`) run the pure redactor in `model/redaction.rs` before writing. Effective marking is `investigation.marking.restrict(object_marking)` (Unmarked objects inherit the case marking). Records above the ceiling are removed; dangling foreign keys on survivors are cleared; remaining audit rows are resealed so import + `audit verify` succeed. Schema stays at **V10**; archive `FORMAT_VERSION` stays at **5**.
 
 ### `data.property_assertions` (format version 5)
 

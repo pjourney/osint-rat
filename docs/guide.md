@@ -303,7 +303,7 @@ Merge records that are the same real-world thing without destroying history. Unr
 
 ## Markings, audit, and team
 
-Case and the title bar show the investigation marking (`unmarked` or `TLP:CLEAR` / `GREEN` / `AMBER` / `AMBER+STRICT` / `RED`). Palette **Set marking** cycles the investigation label. Object markings are CLI-only (`os-int marking set … --entity E-1`). The **Audit** screen lists append-only governance events (merges, accepted Actions, playbook runs, exports, marking and membership changes). That log is not the investigative Timeline. Each investigation's audit rows are SHA-256 hash-chained (`prev_hash` / `hash`); `os-int audit verify` and `os-int doctor` recompute the chain. Deleting a case is owner-only (it removes that case's audit log with the investigation without invalidating other cases). `[identity] user_id` matching is case-insensitive.
+Case and the title bar show the investigation marking (`unmarked` or `TLP:CLEAR` / `GREEN` / `AMBER` / `AMBER+STRICT` / `RED`). Palette **Set marking** cycles the investigation label. Object markings are CLI-only (`os-int marking set … --entity E-1`). Export and report accept `--max-marking` to release a zero-leakage slice at a TLP ceiling (higher-marked records and dangling references are stripped; the Markdown report adds a **Redaction Notice**). The **Audit** screen lists append-only governance events (merges, accepted Actions, playbook runs, exports, marking and membership changes). That log is not the investigative Timeline. Each investigation's audit rows are SHA-256 hash-chained (`prev_hash` / `hash`); `os-int audit verify` and `os-int doctor` recompute the chain. Deleting a case is owner-only (it removes that case's audit log with the investigation without invalidating other cases). `[identity] user_id` matching is case-insensitive.
 
 ```bash
 os-int marking set "Example Corp" TLP:AMBER
@@ -564,9 +564,10 @@ From the palette, choose **Generate Report**. From the shell:
 os-int report "Example Corp"                      # Markdown, path printed
 os-int report "Example Corp" --format json
 os-int report "Example Corp" -o ./example-corp.md
+os-int report "Example Corp" --max-marking tlp-green -o ./green.md   # Redaction Notice + stripped higher TLP
 ```
 
-A Markdown report includes the description as an executive summary, scope (pages), diagnostics, findings with provenance and source ids, entities, infrastructure relationships, observation changes, the timeline, and an evidence section. The report states that AI-written analysis is unverified inference.
+A Markdown report includes the description as an executive summary, scope (pages), diagnostics, findings with provenance and source ids, entities, infrastructure relationships, observation changes, the timeline, and an evidence section. With `--max-marking`, a **Redaction Notice** lists the release ceiling and redacted counts by record type. The report states that AI-written analysis is unverified inference.
 
 JSON is the same investigation rendered for another program to read.
 
@@ -574,6 +575,7 @@ Export writes a directory you can copy, archive, or hand to someone else:
 
 ```bash
 os-int export "Example Corp" -o ./example-corp
+os-int export "Example Corp" --max-marking tlp-green -o ./example-corp-green   # marking-ceiling release
 os-int import ./example-corp
 os-int import ./example-corp --rename
 ```
@@ -631,8 +633,8 @@ os-int [OPTIONS] [COMMAND]
 | `playbook validate <id-or-file>` | Parse YAML without writing |
 | `playbook run <id-or-file> --investigation <name> --target <seed>` | Run a playbook (`--dry-run` plans only) |
 | `watch --playbook <id-or-file> --investigation <name>` | Re-run collect steps (`--dry-run`, `--once`, `--interval`) |
-| `report <name> [--format markdown\|json] [-o <file>]` | Write a report |
-| `export <name> [-o <dir>] [--format archive\|geojson\|stix]` | Write a portable directory, GeoJSON, or a STIX 2.1 bundle. Archive copy skips symbolic links |
+| `report <name> [--format markdown\|json] [-o <file>] [--max-marking TLP]` | Write a report (optional marking ceiling + Redaction Notice) |
+| `export <name> [-o <dir>] [--format archive\|geojson\|stix] [--max-marking TLP]` | Write a portable directory, GeoJSON, or a STIX 2.1 bundle. Optional marking ceiling strips higher TLP. Archive copy skips symbolic links |
 | `geojson <name> [-o <file>]` | Write a GeoJSON FeatureCollection |
 | `cooccur <name> [--window <hours>]` | Print pairs that share an Event, source, or time window (`--json` supported) |
 | `get <name> <ref>` | Object View JSON for `E-n` / `P-n` |

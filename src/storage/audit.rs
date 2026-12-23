@@ -185,12 +185,25 @@ impl Store {
 
     /// Records an export. Readers may export without writing an audit row.
     pub fn record_export(&mut self, investigation_id: Uuid, destination: &str) -> Result<()> {
+        let mut details = Fields::new();
+        details.push("destination", destination);
+        self.record_export_with_details(investigation_id, details)
+    }
+
+    /// Records an export with caller-supplied detail fields (e.g. marking ceiling).
+    pub fn record_export_with_details(
+        &mut self,
+        investigation_id: Uuid,
+        details: Fields,
+    ) -> Result<()> {
         if !self.role_for(investigation_id)?.can_write() {
             return Ok(());
         }
         let identity = self.identity.clone();
-        let mut details = Fields::new();
-        details.push("destination", destination);
+        let destination = details
+            .get("destination")
+            .unwrap_or("unknown destination")
+            .to_string();
         let transaction = self.connection_mut().transaction()?;
         append_audit_on(
             &transaction,

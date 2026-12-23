@@ -719,6 +719,7 @@ mod tests {
             confidence: Confidence::High,
             provenance: Provenance::Collected,
             source_ids: vec![source_id],
+            marking: Marking::Unmarked,
             created_at: timestamp,
             updated_at: timestamp,
         });

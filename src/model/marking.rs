@@ -52,14 +52,19 @@ impl Marking {
 
     /// The more restrictive of two markings (TLP:RED outranks TLP:GREEN).
     pub fn restrict(self, other: Self) -> Self {
-        if other.rank() > self.rank() {
+        if other.sensitivity_rank() > self.sensitivity_rank() {
             other
         } else {
             self
         }
     }
 
-    fn rank(self) -> u8 {
+    /// Total sensitivity ordering for marking-ceiling release.
+    ///
+    /// `Unmarked` and `TlpClear` are adjacent (0 and 1). Higher ranks are more
+    /// sensitive. Marking is a closed enum — there is no `Other` fallback; unknown
+    /// parse inputs are rejected by [`Marking::parse`] rather than ranked here.
+    pub fn sensitivity_rank(self) -> u8 {
         match self {
             Marking::Unmarked => 0,
             Marking::TlpClear => 1,
@@ -68,6 +73,11 @@ impl Marking {
             Marking::TlpAmberStrict => 4,
             Marking::TlpRed => 5,
         }
+    }
+
+    /// True when `self` is strictly more sensitive than `ceiling`.
+    pub fn exceeds(self, ceiling: Marking) -> bool {
+        self.sensitivity_rank() > ceiling.sensitivity_rank()
     }
 
     /// Analyst-facing label shown in the workbench and export listings.
@@ -172,6 +182,15 @@ mod tests {
             Marking::Unmarked.restrict(Marking::TlpClear),
             Marking::TlpClear
         );
+    }
+
+    #[test]
+    fn sensitivity_rank_orders_tlp_and_exceeds_matches() {
+        assert!(Marking::TlpRed.sensitivity_rank() > Marking::TlpAmber.sensitivity_rank());
+        assert!(Marking::TlpAmber.exceeds(Marking::TlpGreen));
+        assert!(!Marking::TlpGreen.exceeds(Marking::TlpGreen));
+        assert!(!Marking::TlpClear.exceeds(Marking::TlpGreen));
+        assert!(Marking::TlpAmberStrict.exceeds(Marking::TlpAmber));
     }
 
     #[test]

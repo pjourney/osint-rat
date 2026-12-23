@@ -2794,7 +2794,7 @@ impl App {
             .as_ref()
             .ok_or_else(|| eyre!("no investigation"))?;
         let files = self.files().ok_or_else(|| eyre!("no investigation"))?;
-        let blob = write_report(workspace, &files, format).map_err(|error| eyre!(error))?;
+        let blob = write_report(workspace, &files, format, None).map_err(|error| eyre!(error))?;
         self.store.add_artifact(
             workspace.id(),
             self.page_id,

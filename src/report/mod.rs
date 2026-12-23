@@ -2,11 +2,18 @@
 //! implementing `ReportRenderer`.
 
 use crate::files::{InvestigationFiles, StoredBlob, sha256_hex};
-use crate::model::{Finding, Provenance, Workspace, now};
+use crate::model::{Finding, Provenance, RedactionManifest, Workspace, now};
 use crate::paths::sanitize_filename;
 use crate::sanitize::sanitize_text;
 
 pub fn render_markdown(workspace: &Workspace) -> String {
+    render_markdown_with_redaction(workspace, None)
+}
+
+pub fn render_markdown_with_redaction(
+    workspace: &Workspace,
+    redaction: Option<&RedactionManifest>,
+) -> String {
     let investigation = workspace.investigation();
     let mut out = String::new();
     out.push_str(&format!("# {}\n\n", investigation.name));
@@ -30,6 +37,9 @@ pub fn render_markdown(workspace: &Workspace) -> String {
     out.push_str(&format!(
         "**Audit chain:** {audit_count} entries, head `{audit_head}`.\n\n"
     ));
+    if let Some(manifest) = redaction {
+        write_redaction_notice(&mut out, manifest);
+    }
     out.push_str("> AI-written analysis is labelled **AI inference (unverified)**. Claims that can be tied to a source keep their source IDs.\n\n");
     if !investigation.description.trim().is_empty() {
         out.push_str("## Executive Summary\n\n");
@@ -180,6 +190,29 @@ pub fn render_markdown(workspace: &Workspace) -> String {
     out
 }
 
+fn write_redaction_notice(out: &mut String, manifest: &RedactionManifest) {
+    out.push_str("## Redaction Notice\n\n");
+    out.push_str(&format!(
+        "Released at marking ceiling **{}**. {} record(s) were removed.\n\n",
+        manifest.max_marking.label(),
+        manifest.total_redacted
+    ));
+    let counts = &manifest.counts;
+    out.push_str(&format!(
+        "| Record type | Redacted |\n| --- | ---: |\n| Entities | {} |\n| Relationships | {} |\n| Sources | {} |\n| Snapshots | {} |\n| Findings | {} |\n| Notes | {} |\n| Events | {} |\n| Property assertions | {} |\n| Resolution rejections | {} |\n| Audit entries | {} |\n\n",
+        counts.entities,
+        counts.relationships,
+        counts.sources,
+        counts.snapshots,
+        counts.findings,
+        counts.notes,
+        counts.events,
+        counts.property_assertions,
+        counts.resolution_rejections,
+        counts.audit_entries
+    ));
+}
+
 fn write_finding(out: &mut String, workspace: &Workspace, finding: &Finding) {
     let badge = match finding.provenance {
         Provenance::Agent => " — **AI inference (unverified)**",
@@ -293,11 +326,12 @@ pub fn write_report(
     workspace: &Workspace,
     files: &InvestigationFiles,
     format: &str,
+    redaction: Option<&RedactionManifest>,
 ) -> Result<StoredBlob, String> {
     files.ensure().map_err(|error| error.to_string())?;
     let (body, extension) = match format {
         "json" => (render_json(workspace)?, "json"),
-        _ => (render_markdown(workspace), "md"),
+        _ => (render_markdown_with_redaction(workspace, redaction), "md"),
     };
     let name = format!(
         "{}-{}.{}",
@@ -318,7 +352,7 @@ pub fn report_hash(body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Confidence, Investigation, InvestigationData, now};
+    use crate::model::{Confidence, Investigation, InvestigationData, Marking, now};
     use uuid::Uuid;
 
     fn empty_workspace(name: &str) -> Workspace {
@@ -381,6 +415,7 @@ mod tests {
             confidence: Confidence::Medium,
             provenance: Provenance::Agent,
             source_ids: Vec::new(),
+            marking: Marking::Unmarked,
             created_at: now(),
             updated_at: now(),
         });

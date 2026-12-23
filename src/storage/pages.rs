@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::graph::{link_page_entity, upsert_entity};
 use super::rows::{RowExt, id, opt_id, ts};
 use super::{SeqTable, Store, next_seq, touch_investigation};
-use crate::model::{EntityKey, Note, Page, PageKind, Provenance, Target, now};
+use crate::model::{EntityKey, Marking, Note, Page, PageKind, Provenance, Target, now};
 
 /// Input for creating a page.
 #[derive(Clone, Debug)]
@@ -140,6 +140,7 @@ impl Store {
             page_id,
             body: body.trim_end().to_string(),
             provenance,
+            marking: Marking::Unmarked,
             created_at: timestamp,
             updated_at: timestamp,
         };
@@ -261,6 +262,7 @@ pub(crate) fn list_notes(
             page_id: row.opt_uuid(3)?,
             body: row.get(4)?,
             provenance: row.provenance(5)?,
+            marking: Marking::Unmarked,
             created_at: row.timestamp(6)?,
             updated_at: row.timestamp(7)?,
         })

@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::common::{Provenance, Timestamp};
 use super::ids::{RefKind, ShortRef};
+use super::marking::Marking;
 
 /// A discrete annotation. Page notes live on the page itself; `Note` records are standalone
 /// entries with their own ID and provenance (for example an accepted agent suggestion).
@@ -20,6 +21,9 @@ pub struct Note {
     pub page_id: Option<Uuid>,
     pub body: String,
     pub provenance: Provenance,
+    /// Optional object-level TLP. Absent on older archives and SQLite rows (defaults unmarked).
+    #[serde(default)]
+    pub marking: Marking,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

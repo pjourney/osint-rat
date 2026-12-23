@@ -93,6 +93,7 @@ pub fn demo_case_manifest() -> ArchiveManifest {
         exported_at: "2024-06-15T12:00:00.000+00:00".into(),
         audit_chain_head,
         audit_entry_count: Some(audit_entry_count),
+        redaction: None,
         data,
     }
 }
@@ -121,6 +122,7 @@ pub fn demo_case_data() -> InvestigationData {
         page_id: Some(PAGE),
         body: "Import path: open Graph (`g`) on example.com, Search Around (`s`) two hops, then press Enter on the canonical domain to open Object View. Constituent hostname example.com is merged. Playbook domain-infra is on the timeline as T-2.".into(),
         provenance: Provenance::Analyst,
+        marking: Marking::Unmarked,
         created_at: timestamp,
         updated_at: timestamp,
     });
@@ -521,6 +523,7 @@ fn findings(timestamp: Timestamp) -> Vec<Finding> {
             confidence: Confidence::High,
             provenance: Provenance::Collected,
             source_ids: vec![SOURCE_DNS],
+            marking: Marking::Unmarked,
             created_at: timestamp,
             updated_at: timestamp,
         },
@@ -534,6 +537,7 @@ fn findings(timestamp: Timestamp) -> Vec<Finding> {
             confidence: Confidence::High,
             provenance: Provenance::Collected,
             source_ids: vec![SOURCE_HTTP],
+            marking: Marking::Unmarked,
             created_at: timestamp,
             updated_at: timestamp,
         },
@@ -547,6 +551,7 @@ fn findings(timestamp: Timestamp) -> Vec<Finding> {
             confidence: Confidence::High,
             provenance: Provenance::Collected,
             source_ids: vec![SOURCE_TLS],
+            marking: Marking::Unmarked,
             created_at: timestamp,
             updated_at: timestamp,
         },

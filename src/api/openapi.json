@@ -253,6 +253,48 @@
           "404": { "description": "Unknown investigation" }
         }
       }
+    },
+    "/v1/investigations/{id}/export": {
+      "get": {
+        "summary": "Export investigation archive JSON (Format 5), optionally at a marking ceiling",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          {
+            "name": "max_marking",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "TLP ceiling (tlp-green, TLP:AMBER, …). Records above the ceiling are stripped."
+          }
+        ],
+        "responses": {
+          "200": { "description": "ArchiveManifest JSON (optional redaction manifest)" },
+          "400": { "description": "Invalid max_marking" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/report": {
+      "get": {
+        "summary": "Render a Markdown report, optionally at a marking ceiling",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          {
+            "name": "max_marking",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "TLP ceiling (tlp-green, TLP:AMBER, …). Records above the ceiling are stripped."
+          }
+        ],
+        "responses": {
+          "200": { "description": "Markdown report (includes Redaction Notice when max_marking is set)" },
+          "400": { "description": "Invalid max_marking" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
     }
   },
   "components": {

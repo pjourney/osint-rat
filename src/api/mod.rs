@@ -17,7 +17,7 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::config::{ApiConfig, DEFAULT_API_BIND};
-use crate::model::{AgentAction, ObjectView, Proposal, Workspace};
+use crate::model::{AgentAction, Marking, ObjectView, Proposal, Workspace, redact_investigation};
 use crate::query::{
     SearchAroundView, bridges_view, common_neighbors_view, components_view, list_objects,
     object_view_for_ref, propose_actions, resolution_suggestion_views, search_around_view,
@@ -170,6 +170,14 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
             "/v1/investigations/{id}/audit/verify",
             get(audit_verify_handler),
         )
+        .route(
+            "/v1/investigations/{id}/export",
+            get(export_investigation_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/report",
+            get(report_investigation_handler),
+        )
         .layer(DefaultBodyLimit::max(API_MAX_BODY_BYTES))
         .with_state(state)
 }
@@ -234,6 +242,93 @@ async fn audit_verify_handler(
         "first_broken_index": report.first_broken_index,
         "error": report.error,
     })))
+}
+
+#[derive(Debug, Deserialize)]
+struct MaxMarkingQuery {
+    max_marking: Option<String>,
+}
+
+fn parse_max_marking_query(query: &MaxMarkingQuery) -> ApiResult<Option<Marking>> {
+    match query.max_marking.as_deref() {
+        None => Ok(None),
+        Some(raw) => Marking::parse(raw)
+            .map(Some)
+            .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
+}
+
+async fn export_investigation_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<MaxMarkingQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let ceiling = parse_max_marking_query(&query)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let (data, redaction) = match ceiling {
+        Some(marking) => {
+            let (redacted, manifest) = redact_investigation(&data, marking);
+            (redacted, Some(manifest))
+        }
+        None => (data, None),
+    };
+    let audit_entry_count = data.audit.len() as u64;
+    let audit_chain_head = data.audit.last().map(|entry| entry.hash.clone());
+    let manifest = crate::exchange::ArchiveManifest {
+        format: "os-int-investigation".into(),
+        format_version: crate::exchange::FORMAT_VERSION,
+        exported_at: crate::model::now().to_rfc3339(),
+        audit_chain_head: if audit_entry_count == 0 {
+            None
+        } else {
+            audit_chain_head
+        },
+        audit_entry_count: Some(audit_entry_count),
+        redaction,
+        data,
+    };
+    Ok(Json(
+        serde_json::to_value(manifest).map_err(|error| ApiError::internal(error.into()))?,
+    ))
+}
+
+async fn report_investigation_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<MaxMarkingQuery>,
+) -> ApiResult<Response> {
+    authorize(&headers, &state.token)?;
+    let ceiling = parse_max_marking_query(&query)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let (workspace, redaction) = match ceiling {
+        Some(marking) => {
+            let (redacted, manifest) = redact_investigation(&data, marking);
+            (Workspace::new(redacted), Some(manifest))
+        }
+        None => (Workspace::new(data), None),
+    };
+    let body = crate::report::render_markdown_with_redaction(&workspace, redaction.as_ref());
+    Ok((
+        StatusCode::OK,
+        [("content-type", "text/markdown; charset=utf-8")],
+        body,
+    )
+        .into_response())
 }
 
 #[derive(Debug, Deserialize)]
@@ -1401,5 +1496,85 @@ mod tests {
         assert_eq!(body["valid"], true);
         assert!(body["entry_count"].as_u64().expect("count") >= 1);
         assert!(!body["head_hash"].as_str().expect("head").is_empty());
+    }
+
+    #[tokio::test]
+    async fn export_and_report_respect_max_marking_and_auth() {
+        use crate::model::Marking;
+
+        let mut store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let data = store.load_investigation(id).expect("load");
+        let domain_id = data
+            .entities
+            .iter()
+            .find(|entity| entity.value == "example.com")
+            .expect("domain")
+            .id;
+        store
+            .set_entity_marking(domain_id, Marking::TlpRed)
+            .expect("entity marking");
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let unauthorized = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/export?max_marking=tlp-green"
+            ))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let bad = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/export?max_marking=secret"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad");
+        assert_eq!(bad.status(), reqwest::StatusCode::BAD_REQUEST);
+        let export = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/export?max_marking=tlp-green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("export");
+        assert_eq!(export.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&export.bytes().await.expect("bytes")).expect("json");
+        assert!(body["redaction"].is_object());
+        assert_eq!(body["redaction"]["max_marking"], "tlp:green");
+        let entities = body["data"]["entities"].as_array().expect("entities");
+        assert!(
+            !entities
+                .iter()
+                .any(|entity| entity["value"] == "example.com")
+        );
+        assert!(
+            entities
+                .iter()
+                .any(|entity| entity["value"] == "192.0.2.10")
+        );
+        let report = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/report?max_marking=tlp-green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("report");
+        assert_eq!(report.status(), reqwest::StatusCode::OK);
+        let markdown = report.text().await.expect("text");
+        assert!(markdown.contains("## Redaction Notice"));
+        assert!(markdown.contains("TLP:GREEN"));
+        assert!(!markdown.contains("example.com"));
     }
 }

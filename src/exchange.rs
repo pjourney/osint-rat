@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::files::{InvestigationFiles, write_atomically};
-use crate::model::{InvestigationData, now};
+use crate::model::{InvestigationData, Marking, RedactionManifest, now, redact_investigation};
 use crate::paths::{is_safe_relative_path, sanitize_filename};
 use crate::storage::Store;
 
@@ -36,11 +36,14 @@ pub struct ArchiveManifest {
     /// Number of audit rows included in `data.audit`. Absent on older archives.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit_entry_count: Option<u64>,
+    /// Marking-ceiling release metadata. Absent when exporting without `--max-marking`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redaction: Option<RedactionManifest>,
     pub data: InvestigationData,
 }
 
 impl ArchiveManifest {
-    fn wrap(data: InvestigationData) -> Self {
+    fn wrap(data: InvestigationData, redaction: Option<RedactionManifest>) -> Self {
         let audit_entry_count = data.audit.len() as u64;
         let audit_chain_head = data.audit.last().map(|entry| entry.hash.clone());
         Self {
@@ -53,6 +56,7 @@ impl ArchiveManifest {
                 audit_chain_head
             },
             audit_entry_count: Some(audit_entry_count),
+            redaction,
             data,
         }
     }
@@ -65,10 +69,28 @@ pub fn export_investigation(
     files_root: &Path,
     destination: &Path,
 ) -> Result<PathBuf> {
+    export_investigation_with_ceiling(store, investigation_id, files_root, destination, None)
+        .map(|(path, _)| path)
+}
+
+/// Like [`export_investigation`], optionally applying a marking ceiling before writing.
+pub fn export_investigation_with_ceiling(
+    store: &mut Store,
+    investigation_id: Uuid,
+    files_root: &Path,
+    destination: &Path,
+    max_marking: Option<Marking>,
+) -> Result<(PathBuf, Option<RedactionManifest>)> {
     let data = store.load_investigation(investigation_id)?;
-    let path = export_data(&data, files_root, destination)?;
-    store.record_export(investigation_id, &destination.display().to_string())?;
-    Ok(path)
+    let (path, redaction) = export_data_with_ceiling(&data, files_root, destination, max_marking)?;
+    let mut details = crate::model::Fields::new();
+    details.push("destination", destination.display().to_string());
+    if let Some(manifest) = &redaction {
+        details.push("max_marking", manifest.max_marking.as_str());
+        details.push("total_redacted", manifest.total_redacted.to_string());
+    }
+    store.record_export_with_details(investigation_id, details)?;
+    Ok((path, redaction))
 }
 
 pub fn export_data(
@@ -76,18 +98,83 @@ pub fn export_data(
     files_root: &Path,
     destination: &Path,
 ) -> Result<PathBuf> {
+    export_data_with_ceiling(data, files_root, destination, None).map(|(path, _)| path)
+}
+
+/// Serializes `data`, optionally redacting to `max_marking`, and copies only surviving files.
+pub fn export_data_with_ceiling(
+    data: &InvestigationData,
+    files_root: &Path,
+    destination: &Path,
+    max_marking: Option<Marking>,
+) -> Result<(PathBuf, Option<RedactionManifest>)> {
+    let (payload, redaction) = match max_marking {
+        Some(ceiling) => {
+            let (redacted, manifest) = redact_investigation(data, ceiling);
+            (redacted, Some(manifest))
+        }
+        None => (data.clone(), None),
+    };
     fs::create_dir_all(destination)
         .wrap_err_with(|| format!("could not create {}", destination.display()))?;
-    let manifest = ArchiveManifest::wrap(data.clone());
+    let manifest = ArchiveManifest::wrap(payload.clone(), redaction.clone());
     let json =
         serde_json::to_string_pretty(&manifest).wrap_err("could not serialize investigation")?;
     let manifest_path = destination.join(MANIFEST_NAME);
     write_atomically(&manifest_path, json.as_bytes())
         .wrap_err_with(|| format!("could not write {}", manifest_path.display()))?;
     if files_root.exists() {
-        copy_tree(files_root, &destination.join("files"))?;
+        let files_destination = destination.join("files");
+        if redaction.is_some() {
+            copy_referenced_files(&payload, files_root, &files_destination)?;
+        } else {
+            copy_tree(files_root, &files_destination)?;
+        }
     }
-    Ok(manifest_path)
+    Ok((manifest_path, redaction))
+}
+
+fn copy_referenced_files(
+    data: &InvestigationData,
+    files_root: &Path,
+    destination: &Path,
+) -> Result<()> {
+    let mut relative_paths = HashMap::new();
+    for source in &data.sources {
+        if let Some(path) = &source.snapshot_path {
+            relative_paths.insert(path.clone(), ());
+        }
+    }
+    for artifact in &data.artifacts {
+        relative_paths.insert(artifact.path.clone(), ());
+    }
+    if relative_paths.is_empty() {
+        return Ok(());
+    }
+    fs::create_dir_all(destination)
+        .wrap_err_with(|| format!("could not create {}", destination.display()))?;
+    for relative in relative_paths.keys() {
+        if !is_safe_relative_path(relative) {
+            bail!("archive contains an unsafe path: {relative}");
+        }
+        let source_path = files_root.join(relative);
+        if !source_path.exists() {
+            continue;
+        }
+        let target = destination.join(relative);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)
+                .wrap_err_with(|| format!("could not create {}", parent.display()))?;
+        }
+        fs::copy(&source_path, &target).wrap_err_with(|| {
+            format!(
+                "could not copy {} to {}",
+                source_path.display(),
+                target.display()
+            )
+        })?;
+    }
+    Ok(())
 }
 
 /// Suggested directory name for an export.
@@ -1054,6 +1141,7 @@ mod tests {
             exported_at: stamp.to_rfc3339(),
             audit_chain_head: None,
             audit_entry_count: None,
+            redaction: None,
             data,
         };
         fs::write(
@@ -1155,6 +1243,7 @@ mod tests {
             exported_at: later.to_rfc3339(),
             audit_chain_head: None,
             audit_entry_count: None,
+            redaction: None,
             data,
         };
         fs::write(
@@ -1228,6 +1317,7 @@ mod tests {
             exported_at: stamp.to_rfc3339(),
             audit_chain_head: None,
             audit_entry_count: None,
+            redaction: None,
             data,
         })
         .expect("value");
@@ -1261,6 +1351,267 @@ mod tests {
                 || message.contains("unknown")
                 || message.contains("JSON"),
             "{message}"
+        );
+    }
+
+    #[test]
+    fn redacted_archive_round_trips_with_clean_audit_and_doctor() {
+        use crate::model::{
+            Entity, EntityKind, Fields, Marking, OBJECT_MARKING_FIELD, Provenance, Source,
+            SourceKind, now, redact_investigation, verify_audit_chain,
+        };
+
+        const CANARY: &str = "CANARY_RED_99";
+        let timestamp = now();
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Redaction Round Trip", "")
+            .expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpClear)
+            .expect("case marking");
+        let mut data = store.load_investigation(investigation.id).expect("load");
+        let mut red_fields = Fields::new();
+        red_fields.set(OBJECT_MARKING_FIELD, Marking::TlpRed.as_str());
+        data.entities.push(Entity {
+            id: Uuid::new_v4(),
+            investigation_id: investigation.id,
+            seq: 99,
+            kind: EntityKind::Domain,
+            value: CANARY.into(),
+            label: String::new(),
+            notes: String::new(),
+            provenance: Provenance::Analyst,
+            fields: red_fields.clone(),
+            source_ids: Vec::new(),
+            created_at: timestamp,
+            updated_at: timestamp,
+        });
+        data.entities.push(Entity {
+            id: Uuid::new_v4(),
+            investigation_id: investigation.id,
+            seq: 100,
+            kind: EntityKind::Domain,
+            value: "keep.example".into(),
+            label: String::new(),
+            notes: String::new(),
+            provenance: Provenance::Analyst,
+            fields: Fields::new(),
+            source_ids: Vec::new(),
+            created_at: timestamp,
+            updated_at: timestamp,
+        });
+        data.sources.push(Source {
+            id: Uuid::new_v4(),
+            investigation_id: investigation.id,
+            seq: 99,
+            kind: SourceKind::Manual,
+            title: "red source".into(),
+            url: Some(format!("https://evil.example/{CANARY}")),
+            retrieved_at: timestamp,
+            last_seen_at: None,
+            published_at: None,
+            author: None,
+            collector: None,
+            content_hash: None,
+            snapshot_path: None,
+            content: CANARY.into(),
+            fields: red_fields,
+            notes: String::new(),
+            provenance: Provenance::External,
+            page_id: None,
+            job_id: None,
+        });
+        let (redacted, manifest) = redact_investigation(&data, Marking::TlpGreen);
+        assert_eq!(manifest.counts.entities, 1);
+        assert_eq!(manifest.counts.sources, 1);
+        let json = serde_json::to_string(&redacted).expect("json");
+        assert!(!json.contains(CANARY));
+        let directory = tempfile::tempdir().expect("tempdir");
+        let export_dir = directory.path().join("archive");
+        let (path, embedded) = export_data_with_ceiling(
+            &data,
+            directory.path(),
+            &export_dir,
+            Some(Marking::TlpGreen),
+        )
+        .expect("export");
+        assert!(embedded.expect("manifest").total_redacted >= 2);
+        let text = fs::read_to_string(&path).expect("read");
+        assert!(!text.contains(CANARY));
+        let mut target = Store::open_in_memory().expect("target");
+        let paths = crate::paths::AppPaths::new(
+            directory.path().join("cfg"),
+            directory.path().join("data"),
+        );
+        paths.ensure_dirs().expect("dirs");
+        let imported =
+            import_investigation(&mut target, &export_dir, &paths, false).expect("import");
+        assert!(
+            !serde_json::to_string(&imported)
+                .expect("ser")
+                .contains(CANARY)
+        );
+        assert!(
+            imported
+                .entities
+                .iter()
+                .any(|entity| entity.value == "keep.example")
+        );
+        assert!(verify_audit_chain(&imported.audit).valid);
+        let report = target
+            .verify_audit(imported.investigation.id)
+            .expect("verify");
+        assert!(report.valid);
+        assert_eq!(target.integrity_check().expect("integrity"), "ok");
+    }
+
+    #[test]
+    fn redacted_export_does_not_copy_stripped_source_artifact_files() {
+        use crate::model::{
+            Artifact, ArtifactKind, Entity, EntityKind, Fields, Marking, OBJECT_MARKING_FIELD,
+            Provenance, Source, SourceKind, now,
+        };
+
+        const CANARY: &str = "CANARY_RED_99";
+        let timestamp = now();
+        let directory = tempfile::tempdir().expect("tempdir");
+        let files_root = directory.path().join("case-files");
+        fs::create_dir_all(files_root.join("files")).expect("files dir");
+        let red_relative = format!("files/red-{CANARY}.bin");
+        let clear_relative = "files/clear.bin".to_string();
+        fs::write(files_root.join(&red_relative), CANARY.as_bytes()).expect("red file");
+        fs::write(files_root.join(&clear_relative), b"ok").expect("clear file");
+
+        let investigation_id = Uuid::new_v4();
+        let mut data = InvestigationData::empty(crate::model::Investigation {
+            id: investigation_id,
+            name: "Artifact leak fixture".into(),
+            description: String::new(),
+            tags: Vec::new(),
+            marking: Marking::TlpClear,
+            created_at: timestamp,
+            updated_at: timestamp,
+        });
+        let mut red_fields = Fields::new();
+        red_fields.set(OBJECT_MARKING_FIELD, Marking::TlpRed.as_str());
+        let red_entity = Uuid::new_v4();
+        let red_source = Uuid::new_v4();
+        let clear_source = Uuid::new_v4();
+        data.entities.push(Entity {
+            id: red_entity,
+            investigation_id,
+            seq: 1,
+            kind: EntityKind::Domain,
+            value: CANARY.into(),
+            label: String::new(),
+            notes: String::new(),
+            provenance: Provenance::Analyst,
+            fields: red_fields.clone(),
+            source_ids: Vec::new(),
+            created_at: timestamp,
+            updated_at: timestamp,
+        });
+        data.sources.push(Source {
+            id: red_source,
+            investigation_id,
+            seq: 1,
+            kind: SourceKind::Manual,
+            title: "red".into(),
+            url: Some(format!("https://evil.example/{CANARY}")),
+            retrieved_at: timestamp,
+            last_seen_at: None,
+            published_at: None,
+            author: None,
+            collector: None,
+            content_hash: None,
+            snapshot_path: Some(format!("snapshots/{CANARY}.bin")),
+            content: CANARY.into(),
+            fields: red_fields,
+            notes: String::new(),
+            provenance: Provenance::External,
+            page_id: None,
+            job_id: None,
+        });
+        data.sources.push(Source {
+            id: clear_source,
+            investigation_id,
+            seq: 2,
+            kind: SourceKind::Manual,
+            title: "clear".into(),
+            url: Some("https://clear.example/".into()),
+            retrieved_at: timestamp,
+            last_seen_at: None,
+            published_at: None,
+            author: None,
+            collector: None,
+            content_hash: None,
+            snapshot_path: None,
+            content: "ok".into(),
+            fields: Fields::new(),
+            notes: String::new(),
+            provenance: Provenance::External,
+            page_id: None,
+            job_id: None,
+        });
+        fs::create_dir_all(files_root.join("snapshots")).expect("snap dir");
+        fs::write(
+            files_root.join(format!("snapshots/{CANARY}.bin")),
+            CANARY.as_bytes(),
+        )
+        .expect("snap");
+        data.artifacts.push(Artifact {
+            id: Uuid::new_v4(),
+            investigation_id,
+            seq: 1,
+            page_id: None,
+            kind: ArtifactKind::Snapshot,
+            name: format!("red-{CANARY}.bin"),
+            path: red_relative.clone(),
+            mime: None,
+            size_bytes: CANARY.len() as i64,
+            sha256: None,
+            fields: Fields::new(),
+            source_id: Some(red_source),
+            created_at: timestamp,
+        });
+        data.artifacts.push(Artifact {
+            id: Uuid::new_v4(),
+            investigation_id,
+            seq: 2,
+            page_id: None,
+            kind: ArtifactKind::File,
+            name: "clear.bin".into(),
+            path: clear_relative.clone(),
+            mime: None,
+            size_bytes: 2,
+            sha256: None,
+            fields: Fields::new(),
+            source_id: Some(clear_source),
+            created_at: timestamp,
+        });
+
+        let export_dir = directory.path().join("archive");
+        let (manifest_path, redaction) =
+            export_data_with_ceiling(&data, &files_root, &export_dir, Some(Marking::TlpGreen))
+                .expect("export");
+        let text = fs::read_to_string(&manifest_path).expect("manifest");
+        assert!(!text.contains(CANARY), "canary leaked in archive JSON");
+        assert!(redaction.expect("redaction").total_redacted >= 2);
+        assert!(
+            !export_dir.join("files").join(&red_relative).exists(),
+            "stripped red artifact file was copied into the export"
+        );
+        assert!(
+            !export_dir
+                .join("files")
+                .join(format!("snapshots/{CANARY}.bin"))
+                .exists(),
+            "stripped source snapshot was copied into the export"
+        );
+        assert!(
+            export_dir.join("files").join(&clear_relative).exists(),
+            "clear artifact should still be copied"
         );
     }
 }
