@@ -4,7 +4,6 @@
 //! Pure domain logic: walks [`InvestigationData`], never touches SQLite, and never mutates
 //! provenance or ontology records. Output ordering is deterministic.
 
-use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
@@ -203,7 +202,10 @@ pub fn shortest_paths(
         });
     }
     let adjacency = build_directed_adjacency(data, direction);
-    let Some(distance) = bfs_distance(&adjacency, from_id, to_id, max_hops) else {
+    // Reverse BFS from `to` yields distance-to-target. Directed mode walks reversed
+    // edges; undirected mode uses the same bidirectional adjacency.
+    let dist_to = distances_to_target(&adjacency, to_id, max_hops);
+    let Some(&distance) = dist_to.get(&from_id) else {
         return Ok(ShortestPathsReport {
             from_id,
             to_id,
@@ -212,9 +214,7 @@ pub fn shortest_paths(
             paths: Vec::new(),
         });
     };
-    let mut paths = enumerate_shortest_paths(&adjacency, from_id, to_id, distance);
-    paths.sort_by(cmp_graph_path);
-    paths.truncate(max_paths);
+    let paths = enumerate_shortest_paths(&adjacency, from_id, to_id, distance, &dist_to, max_paths);
     Ok(ShortestPathsReport {
         from_id,
         to_id,
@@ -664,43 +664,52 @@ fn ordered_pair(left: Uuid, right: Uuid) -> (Uuid, Uuid) {
     }
 }
 
-fn bfs_distance(
+/// Distances from every reachable node to `to`, capped at `max_hops`.
+///
+/// Built by BFS from `to` over the reverse of `adjacency` (so directed graphs walk
+/// against edge direction; undirected graphs see the same bidirectional neighborhood).
+fn distances_to_target(
     adjacency: &HashMap<Uuid, Vec<AdjEdge>>,
-    from: Uuid,
     to: Uuid,
     max_hops: usize,
-) -> Option<usize> {
-    let mut distance: HashMap<Uuid, usize> = HashMap::new();
-    distance.insert(from, 0);
-    let mut queue = VecDeque::new();
-    queue.push_back(from);
-    while let Some(node) = queue.pop_front() {
-        let hops = *distance.get(&node).unwrap_or(&0);
-        if node == to {
-            return Some(hops);
+) -> HashMap<Uuid, usize> {
+    let mut reverse: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+    for (node, edges) in adjacency {
+        for edge in edges {
+            reverse.entry(edge.neighbor).or_default().push(*node);
         }
+    }
+    for predecessors in reverse.values_mut() {
+        predecessors.sort();
+        predecessors.dedup();
+    }
+    let mut dist_to: HashMap<Uuid, usize> = HashMap::new();
+    dist_to.insert(to, 0);
+    let mut queue = VecDeque::new();
+    queue.push_back(to);
+    while let Some(node) = queue.pop_front() {
+        let hops = *dist_to.get(&node).unwrap_or(&0);
         if hops >= max_hops {
             continue;
         }
-        let Some(edges) = adjacency.get(&node) else {
+        let Some(predecessors) = reverse.get(&node) else {
             continue;
         };
-        for edge in edges {
-            if distance.contains_key(&edge.neighbor) {
+        for &predecessor in predecessors {
+            if dist_to.contains_key(&predecessor) {
                 continue;
             }
-            distance.insert(edge.neighbor, hops + 1);
-            queue.push_back(edge.neighbor);
+            dist_to.insert(predecessor, hops + 1);
+            queue.push_back(predecessor);
         }
     }
-    None
+    dist_to
 }
 
 struct PathSearchFrame {
     node: Uuid,
     steps: Vec<PathStep>,
     entity_ids: Vec<Uuid>,
-    visited: HashSet<Uuid>,
 }
 
 fn enumerate_shortest_paths(
@@ -708,17 +717,19 @@ fn enumerate_shortest_paths(
     from: Uuid,
     to: Uuid,
     target_hops: usize,
+    dist_to: &HashMap<Uuid, usize>,
+    max_paths: usize,
 ) -> Vec<GraphPath> {
     let mut paths = Vec::new();
-    let mut visited = HashSet::new();
-    visited.insert(from);
     let mut stack = vec![PathSearchFrame {
         node: from,
         steps: Vec::new(),
         entity_ids: vec![from],
-        visited,
     }];
     while let Some(frame) = stack.pop() {
+        if paths.len() >= max_paths {
+            break;
+        }
         if frame.steps.len() == target_hops {
             if frame.node == to {
                 paths.push(GraphPath {
@@ -732,13 +743,13 @@ fn enumerate_shortest_paths(
         let Some(edges) = adjacency.get(&frame.node) else {
             continue;
         };
-        // Push in reverse so lower UUID neighbors expand first (stable DFS order).
+        let remaining_after = target_hops - frame.steps.len() - 1;
+        // Push in reverse so lower (neighbor, relationship_id) expands first: DFS then
+        // yields paths in lexicographical order and we can stop at max_paths.
         for edge in edges.iter().rev() {
-            if frame.visited.contains(&edge.neighbor) {
+            if dist_to.get(&edge.neighbor) != Some(&remaining_after) {
                 continue;
             }
-            let mut next_visited = frame.visited.clone();
-            next_visited.insert(edge.neighbor);
             let mut next_steps = frame.steps.clone();
             next_steps.push(PathStep {
                 from_id: frame.node,
@@ -755,23 +766,10 @@ fn enumerate_shortest_paths(
                 node: edge.neighbor,
                 steps: next_steps,
                 entity_ids: next_entities,
-                visited: next_visited,
             });
         }
     }
     paths
-}
-
-fn cmp_graph_path(left: &GraphPath, right: &GraphPath) -> Ordering {
-    left.entity_ids.cmp(&right.entity_ids).then_with(|| {
-        let left_ids: Vec<Uuid> = left.steps.iter().map(|step| step.relationship_id).collect();
-        let right_ids: Vec<Uuid> = right
-            .steps
-            .iter()
-            .map(|step| step.relationship_id)
-            .collect();
-        left_ids.cmp(&right_ids)
-    })
 }
 
 /// Explicit DFS frame for iterative Tarjan (bridges + articulation points).
@@ -1339,5 +1337,125 @@ mod tests {
         let report =
             shortest_paths(&data, a, b, PathDirection::Undirected, None, 99).expect("clamp high");
         assert_eq!(report.paths.len(), 1);
+    }
+
+    /// 8-hop layered diamond: 2^7 = 128 equal-length shortest paths (binary choices on
+    /// layers 1..7), plus long side branches that an unpruned DFS would explode on.
+    /// With `max_paths = 3` the search must return the three lexicographically smallest
+    /// paths immediately.
+    #[test]
+    fn shortest_path_prunes_diamond_lattice_and_stops_at_max_paths() {
+        let inv = uid(8);
+        let hops = 8usize;
+        let from = uid(1);
+        let to = uid(9_000);
+        let mut entities = vec![
+            entity_with_id(from, EntityKind::Domain, "from", 1, inv),
+            entity_with_id(to, EntityKind::Domain, "to", 2, inv),
+        ];
+        let mut relationships = Vec::new();
+        let mut seq = 3i64;
+        let mut edge_seq = 1i64;
+        // layers[0] = [from], layers[hops] = [to], layers[1..hops] each have 2 nodes.
+        let mut layers: Vec<Vec<Uuid>> = Vec::with_capacity(hops + 1);
+        layers.push(vec![from]);
+        for layer in 1..hops {
+            let low = uid(100 + layer as u128 * 10);
+            let high = uid(100 + layer as u128 * 10 + 1);
+            entities.push(entity_with_id(
+                low,
+                EntityKind::Ip,
+                &format!("L{layer}a"),
+                seq,
+                inv,
+            ));
+            seq += 1;
+            entities.push(entity_with_id(
+                high,
+                EntityKind::Ip,
+                &format!("L{layer}b"),
+                seq,
+                inv,
+            ));
+            seq += 1;
+            layers.push(vec![low, high]);
+        }
+        layers.push(vec![to]);
+        for layer in 0..hops {
+            for &left in &layers[layer] {
+                for &right in &layers[layer + 1] {
+                    relationships.push(edge_with_id(
+                        uid(10_000 + edge_seq as u128),
+                        left,
+                        right,
+                        "links_to",
+                        edge_seq,
+                        inv,
+                    ));
+                    edge_seq += 1;
+                }
+            }
+        }
+        // Side branches: from each intermediate node, a 6-hop dead-end chain (degree ~1
+        // along the chain). Unpruned DFS at depth 8 would thrash here; DAG pruning skips it.
+        for (layer, nodes) in layers.iter().enumerate().take(hops).skip(1) {
+            for (branch, &node) in nodes.iter().enumerate() {
+                let mut prev = node;
+                for step in 0..6 {
+                    let side =
+                        uid(50_000 + layer as u128 * 100 + branch as u128 * 10 + step as u128);
+                    entities.push(entity_with_id(
+                        side,
+                        EntityKind::Hostname,
+                        &format!("side-{layer}-{branch}-{step}"),
+                        seq,
+                        inv,
+                    ));
+                    seq += 1;
+                    relationships.push(edge_with_id(
+                        uid(60_000 + edge_seq as u128),
+                        prev,
+                        side,
+                        "mentions",
+                        edge_seq,
+                        inv,
+                    ));
+                    edge_seq += 1;
+                    prev = side;
+                }
+            }
+        }
+        let data = empty_data(entities, relationships);
+        let started = std::time::Instant::now();
+        let report =
+            shortest_paths(&data, from, to, PathDirection::Directed, Some(hops), 3).expect("paths");
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(500),
+            "diamond search took {:?}",
+            started.elapsed()
+        );
+        assert_eq!(report.paths.len(), 3);
+        assert!(report.paths.iter().all(|path| path.hops == hops));
+        // Lexicographically smallest paths prefer the lower UUID at every binary layer.
+        let lows: Vec<Uuid> = layers[1..hops].iter().map(|layer| layer[0]).collect();
+        let expected_first: Vec<Uuid> = std::iter::once(from)
+            .chain(lows.iter().copied())
+            .chain(std::iter::once(to))
+            .collect();
+        let expected_second: Vec<Uuid> = std::iter::once(from)
+            .chain(lows[..hops - 2].iter().copied())
+            .chain([layers[hops - 1][1], to])
+            .collect();
+        let expected_third: Vec<Uuid> = std::iter::once(from)
+            .chain(lows[..hops - 3].iter().copied())
+            .chain([layers[hops - 2][1], layers[hops - 1][0], to])
+            .collect();
+        assert_eq!(report.paths[0].entity_ids, expected_first);
+        assert_eq!(report.paths[1].entity_ids, expected_second);
+        assert_eq!(report.paths[2].entity_ids, expected_third);
+        // Full enumeration without early stop would return 2^(hops-1) = 128 paths.
+        let uncapped = shortest_paths(&data, from, to, PathDirection::Directed, Some(hops), 10)
+            .expect("cap10");
+        assert_eq!(uncapped.paths.len(), 10);
     }
 }
