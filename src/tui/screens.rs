@@ -2602,7 +2602,7 @@ fn detail_lines(app: &App, workspace: &Workspace, theme: &Theme) -> Vec<Line<'st
                     Line::from(format!("Program  {}", program.as_deref().unwrap_or("-"))),
                     Line::from(format!("Args     {}", args.join(" "))),
                 ];
-                if status.is_active() && !live.is_some_and(|job| job.kind == "agent") {
+                if status.is_active() && live.is_none_or(|job| job.kind != "agent") {
                     lines.extend(observing_radar_lines(app, theme));
                 }
                 lines.push(Line::from(""));

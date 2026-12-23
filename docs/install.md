@@ -56,7 +56,7 @@ There is no `install.sh` for Windows. `cargo install --git https://github.com/pj
 
 ## From source
 
-Rust **1.88** or newer (edition 2024). SQLite is bundled.
+Rust **1.89** or newer (edition 2024). SQLite is bundled.
 
 ```bash
 git clone https://github.com/pjourney/osint-rat.git

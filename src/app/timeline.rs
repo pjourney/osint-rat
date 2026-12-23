@@ -272,7 +272,7 @@ impl App {
     }
 
     pub(crate) fn cancel_timeline_mode(&mut self) -> bool {
-        if !self.is_time_lens() && !(self.view == View::Entities && self.timeline.nearby) {
+        if !(self.is_time_lens() || self.view == View::Entities && self.timeline.nearby) {
             return false;
         }
         if self.overlay != Overlay::None {
