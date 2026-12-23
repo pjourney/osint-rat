@@ -18,7 +18,7 @@ use super::evidence::{
 };
 use super::graph::{catalogue_link_type, list_entities, list_page_entities, list_relationships};
 use super::pages::{insert_note, insert_page, list_notes, list_pages};
-use super::resolution::{insert_resolution_record, list_resolutions};
+use super::resolution::{insert_resolution_record, list_resolution_rejections, list_resolutions};
 use super::rows::{id, json, ts};
 use crate::model::InvestigationData;
 
@@ -52,6 +52,7 @@ pub(crate) fn load_investigation_on(
         events: list_events(connection, investigation_id)?,
         audit: list_audit(connection, investigation_id)?,
         members: list_members(connection, investigation_id)?,
+        resolution_rejections: list_resolution_rejections(connection, investigation_id)?,
     })
 }
 
@@ -179,6 +180,19 @@ impl Store {
         }
         for member in &data.members {
             insert_member_record(&transaction, member)?;
+        }
+        for rejection in &data.resolution_rejections {
+            transaction.execute(
+                "INSERT INTO resolution_rejections (investigation_id, entity_a, entity_b, reason, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    id(&rejection.investigation_id),
+                    id(&rejection.entity_a),
+                    id(&rejection.entity_b),
+                    rejection.reason,
+                    ts(&rejection.created_at),
+                ],
+            )?;
         }
         ensure_importer_owner(&transaction, investigation.id, &identity)?;
         transaction.commit()?;

@@ -24,4 +24,4 @@ steps:
         Confirm nameservers, addresses, certificates, and subdomains are cited
         on the graph. Accept this finding only after checking Object View.
   - propose_resolve:
-      reason: Same registrable domain or shared certificate SAN cluster
+      reason: Same registrable domain or hostname

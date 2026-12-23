@@ -65,9 +65,10 @@ os-int search-around CASE E-1 --hops 2
 os-int resolve suggest CASE
 os-int resolve propose CASE E-1 E-4 --reason "same host"
 os-int resolve merge CASE E-1 E-4     # analyst action; not the API
+os-int resolve reject CASE E-1 E-4 --reason "not the same host"
 os-int export CASE --format stix -o bundle.json
 ```
 
-`resolve propose` stores a pending `PROPOSE_RESOLVE`. `resolve merge` is the same confirmation the workbench uses.
+`resolve propose` stores a pending `PROPOSE_RESOLVE`. `resolve merge` is the same confirmation the workbench uses. `resolve reject` persists a not-same pair locally (suppresses later suggestions) and is not an HTTP write.
 
 OpenAPI lives at [`src/api/openapi.json`](../src/api/openapi.json) and is served at `/openapi.json`.

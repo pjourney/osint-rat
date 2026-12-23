@@ -63,7 +63,7 @@ Paths inside `data` stay **relative** to the investigation directory. Export doe
 | `audit` | Append-only governance log (Phase 7). Empty / omitted on version-1–3 archives (`#[serde(default)]`). |
 | `members` | Case members and roles. Empty means single-user owner. Empty / omitted on version-1–3 archives. |
 
-**Not exported:** `ui_state` (last view, last page, agent thread), `playbook_runs`, and `automations`. Those are local workbench chrome, not case evidence. Playbook YAML lives under [`playbooks/`](../playbooks/) or a path you pass to `os-int playbook run`; it is not packed into the archive.
+**Not exported:** `ui_state` (last view, last page, agent thread), `playbook_runs`, `automations`, and `resolution_rejections`. Those are local workbench chrome, not case evidence. Playbook YAML lives under [`playbooks/`](../playbooks/) or a path you pass to `os-int playbook run`; it is not packed into the archive.
 
 Every investigation-scoped row has `id` (UUID, stable across export/import), `investigation_id`, and `seq` (per-table short reference: `P-1`, `S-12`, `E-4`, …), with two exceptions: `page_entities` is only `{ page_id, entity_id }` (no `id`, `investigation_id`, or `seq`), and `JobRecord.investigation_id` is `Option<Uuid>`. Short refs are not unique across tables.
 

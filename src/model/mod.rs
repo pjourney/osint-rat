@@ -84,9 +84,9 @@ pub use playbook::{
 };
 pub use relationship::{Relationship, kinds as relation, normalize_relationship_kind};
 pub use resolution::{
-    LABEL_WRITE_KEY, NOTES_WRITE_KEY, PropertyWrite, Resolution, ResolutionStatus,
-    ResolutionSuggestion, SuggestionRule, new_resolution, plan_property_writes, plan_source_writes,
-    suggest_resolutions,
+    EntityPair, EntityPairError, LABEL_WRITE_KEY, NOTES_WRITE_KEY, PropertyWrite, Resolution,
+    ResolutionRejection, ResolutionStatus, ResolutionSuggestion, SuggestionRule, new_resolution,
+    plan_property_writes, plan_source_writes, suggest_resolutions,
 };
 pub use source::{Source, SourceKind};
 pub use target::{Target, TargetError, TargetKind, is_subdomain_of};

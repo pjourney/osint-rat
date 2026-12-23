@@ -27,6 +27,7 @@ The palette command **Set marking** cycles the same labels.
 | Kind | When |
 | --- | --- |
 | `entities_merged` / `entities_unresolved` | Manual or accepted merge / split |
+| `resolution_rejected` | Analyst not-same decision (`os-int resolve reject`) |
 | `action_accepted` | An analyst accepts an Action proposal |
 | `playbook_run` | A playbook apply (not dry-run) |
 | `export` | Recorded after a successful archive write (writers only; readers may still export the existing slice) |

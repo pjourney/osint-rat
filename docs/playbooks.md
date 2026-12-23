@@ -24,7 +24,7 @@ steps:
       title: Review domain infrastructure
       details: Accept only after checking the graph.
   - propose_resolve:
-      reason: Same registrable domain or shared certificate SAN cluster
+      reason: Same registrable domain or hostname
 ```
 
 `format` must be `os-int-playbook`. `format_version` newer than **1** is refused. This version is **not** the investigation archive `FORMAT_VERSION` (currently **4**).

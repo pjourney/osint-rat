@@ -11,9 +11,34 @@ use super::graph::link_entity_source;
 use super::rows::{RowExt, id, json, opt_ts, ts};
 use super::{SeqTable, Store, next_seq, touch_investigation};
 use crate::model::{
-    Entity, EntityKind, LABEL_WRITE_KEY, NOTES_WRITE_KEY, PropertyWrite, Provenance, Resolution,
-    ResolutionStatus, TimelineKind, new_resolution, now, plan_property_writes, plan_source_writes,
+    Entity, EntityKind, EntityPair, LABEL_WRITE_KEY, NOTES_WRITE_KEY, PropertyWrite, Provenance,
+    Resolution, ResolutionRejection, ResolutionStatus, TimelineKind, new_resolution, now,
+    plan_property_writes, plan_source_writes,
 };
+
+pub(crate) fn list_resolution_rejections(
+    connection: &Connection,
+    investigation_id: Uuid,
+) -> rusqlite::Result<Vec<ResolutionRejection>> {
+    let mut statement = connection.prepare(
+        "SELECT investigation_id, entity_a, entity_b, reason, created_at
+         FROM resolution_rejections
+         WHERE investigation_id = ?1
+         ORDER BY entity_a, entity_b",
+    )?;
+    let rows = statement.query_map(params![id(&investigation_id)], rejection_from_row)?;
+    rows.collect()
+}
+
+fn rejection_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ResolutionRejection> {
+    Ok(ResolutionRejection {
+        investigation_id: row.uuid(0)?,
+        entity_a: row.uuid(1)?,
+        entity_b: row.uuid(2)?,
+        reason: row.get(3)?,
+        created_at: row.timestamp(4)?,
+    })
+}
 
 pub(crate) fn list_resolutions(
     connection: &Connection,
@@ -520,6 +545,109 @@ impl Store {
 
     pub fn list_resolutions(&self, investigation_id: Uuid) -> Result<Vec<Resolution>> {
         Ok(list_resolutions(self.connection(), investigation_id)?)
+    }
+
+    /// Records that two entities are not the same identity. Idempotent for either argument order.
+    pub fn reject_resolution_pair(
+        &mut self,
+        investigation_id: Uuid,
+        entity_left: Uuid,
+        entity_right: Uuid,
+        reason: Option<&str>,
+    ) -> Result<ResolutionRejection> {
+        let pair =
+            EntityPair::try_new(entity_left, entity_right).map_err(|error| eyre!("{error}"))?;
+        self.assert_can_mutate(investigation_id)?;
+        let identity = self.identity().clone();
+        let transaction = self.connection_mut().transaction()?;
+        let left = load_entity(&transaction, pair.entity_a)?
+            .ok_or_else(|| eyre!("unknown entity {}", pair.entity_a))?;
+        let right = load_entity(&transaction, pair.entity_b)?
+            .ok_or_else(|| eyre!("unknown entity {}", pair.entity_b))?;
+        if left.investigation_id != investigation_id || right.investigation_id != investigation_id {
+            bail!("both entities must belong to this investigation");
+        }
+        let reason_text = reason.map(str::trim).filter(|value| !value.is_empty());
+        let existing = transaction
+            .query_row(
+                "SELECT investigation_id, entity_a, entity_b, reason, created_at
+                 FROM resolution_rejections
+                 WHERE investigation_id = ?1 AND entity_a = ?2 AND entity_b = ?3",
+                params![
+                    id(&investigation_id),
+                    id(&pair.entity_a),
+                    id(&pair.entity_b)
+                ],
+                rejection_from_row,
+            )
+            .optional()?;
+        if let Some(mut existing) = existing {
+            if reason_text.is_some() && existing.reason.as_deref() != reason_text {
+                transaction.execute(
+                    "UPDATE resolution_rejections SET reason = ?4
+                     WHERE investigation_id = ?1 AND entity_a = ?2 AND entity_b = ?3",
+                    params![
+                        id(&investigation_id),
+                        id(&pair.entity_a),
+                        id(&pair.entity_b),
+                        reason_text,
+                    ],
+                )?;
+                existing.reason = reason_text.map(str::to_string);
+            }
+            transaction.commit()?;
+            return Ok(existing);
+        }
+        let timestamp = now();
+        let rejection = ResolutionRejection {
+            investigation_id,
+            entity_a: pair.entity_a,
+            entity_b: pair.entity_b,
+            reason: reason_text.map(str::to_string),
+            created_at: timestamp,
+        };
+        transaction.execute(
+            "INSERT INTO resolution_rejections (investigation_id, entity_a, entity_b, reason, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                id(&rejection.investigation_id),
+                id(&rejection.entity_a),
+                id(&rejection.entity_b),
+                rejection.reason,
+                ts(&rejection.created_at),
+            ],
+        )?;
+        let title = format!(
+            "Rejected merge of {} and {}",
+            left.short_ref(),
+            right.short_ref()
+        );
+        let mut details = crate::model::Fields::new();
+        if let Some(reason) = &rejection.reason {
+            details.push("reason", reason);
+        }
+        super::audit::append_audit_on(
+            &transaction,
+            investigation_id,
+            &identity,
+            crate::model::AuditKind::ResolutionRejected,
+            &title,
+            details,
+            vec![pair.entity_a, pair.entity_b],
+        )?;
+        touch_investigation(&transaction, investigation_id)?;
+        transaction.commit()?;
+        Ok(rejection)
+    }
+
+    pub fn list_resolution_rejections(
+        &self,
+        investigation_id: Uuid,
+    ) -> Result<Vec<ResolutionRejection>> {
+        Ok(list_resolution_rejections(
+            self.connection(),
+            investigation_id,
+        )?)
     }
 
     /// SQLite foreign-key violations. Empty means no orphaned FKs.

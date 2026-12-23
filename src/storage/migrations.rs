@@ -33,6 +33,11 @@ pub const MIGRATIONS: &[(i64, &str, &str)] = &[
         "investigation markings, append-only audit log, and case members",
         V6,
     ),
+    (
+        7,
+        "resolution rejections (persisted not-same entity pairs)",
+        V7,
+    ),
 ];
 
 const V1: &str = r#"
@@ -402,6 +407,21 @@ CREATE TABLE investigation_members (
 );
 "#;
 
+/// Persisted not-same decisions. Forward-only: do not edit. Local workbench table (not archived).
+const V7: &str = r#"
+CREATE TABLE resolution_rejections (
+    investigation_id TEXT NOT NULL REFERENCES investigations (id) ON DELETE CASCADE,
+    entity_a TEXT NOT NULL REFERENCES entities (id) ON DELETE CASCADE,
+    entity_b TEXT NOT NULL REFERENCES entities (id) ON DELETE CASCADE,
+    reason TEXT,
+    created_at TEXT NOT NULL,
+    CHECK (entity_a < entity_b),
+    PRIMARY KEY (investigation_id, entity_a, entity_b)
+);
+CREATE INDEX resolution_rejections_investigation
+    ON resolution_rejections (investigation_id);
+"#;
+
 /// Applies all pending migrations inside individual transactions. Returns the number applied.
 pub fn migrate(connection: &mut Connection) -> rusqlite::Result<usize> {
     connection.execute_batch(
@@ -531,7 +551,7 @@ mod tests {
             .expect("v1 finding");
         assert_eq!(current_version(&connection).expect("v1 version"), 1);
         let applied = migrate(&mut connection).expect("applies later versions");
-        assert_eq!(applied, 5);
+        assert_eq!(applied, 6);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -579,7 +599,7 @@ mod tests {
         assert_eq!(count, 1);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 6",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 7",
                 [],
                 |row| row.get(0),
             )
@@ -639,7 +659,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v2 version"), 2);
         let applied = migrate(&mut connection).expect("applies v3+");
-        assert_eq!(applied, 4);
+        assert_eq!(applied, 5);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -704,7 +724,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v3 version"), 3);
         let applied = migrate(&mut connection).expect("applies v4+");
-        assert_eq!(applied, 3);
+        assert_eq!(applied, 4);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -720,7 +740,7 @@ mod tests {
         assert_eq!(entity_value, "example.com");
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 6",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 7",
                 [],
                 |row| row.get(0),
             )
@@ -766,7 +786,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v4 version"), 4);
         let applied = migrate(&mut connection).expect("applies v5+");
-        assert_eq!(applied, 2);
+        assert_eq!(applied, 3);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -786,7 +806,7 @@ mod tests {
         assert_eq!(count, 0);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 6",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 7",
                 [],
                 |row| row.get(0),
             )
@@ -825,9 +845,12 @@ mod tests {
             )
             .expect("investigation");
         assert_eq!(current_version(&connection).expect("v5 version"), 5);
-        let applied = migrate(&mut connection).expect("applies v6");
-        assert_eq!(applied, 1);
-        assert_eq!(current_version(&connection).expect("v6 version"), 6);
+        let applied = migrate(&mut connection).expect("applies v6+");
+        assert_eq!(applied, 2);
+        assert_eq!(
+            current_version(&connection).expect("latest"),
+            latest_version()
+        );
         assert_eq!(migrate(&mut connection).expect("idempotent"), 0);
         let marking: String = connection
             .query_row(
@@ -852,6 +875,81 @@ mod tests {
     }
 
     #[test]
+    fn v7_is_forward_only_and_preserves_v6_rows() {
+        let mut connection = Connection::open_in_memory().expect("in-memory db");
+        connection
+            .execute_batch(
+                "CREATE TABLE schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    description TEXT NOT NULL,
+                    applied_at TEXT NOT NULL
+                );",
+            )
+            .expect("migrations table");
+        connection.execute_batch(V1).expect("v1");
+        connection.execute_batch(V2).expect("v2");
+        connection.execute_batch(V3).expect("v3");
+        connection.execute_batch(V4).expect("v4");
+        connection.execute_batch(V5).expect("v5");
+        connection.execute_batch(V6).expect("v6");
+        connection
+            .execute(
+                "INSERT INTO schema_migrations (version, description, applied_at) VALUES (1, 'initial schema', ?1), (2, 'ontology runtime', ?1), (3, 'resolution bags', ?1), (4, 'playbooks', ?1), (5, 'events', ?1), (6, 'markings', ?1)",
+                params![now().to_rfc3339()],
+            )
+            .expect("record v1-v6");
+        connection
+            .execute(
+                "INSERT INTO investigations (id, name, description, tags, marking, created_at, updated_at)
+                 VALUES ('11111111-1111-4111-8111-111111111111', 'V6 Case', '', '[]', 'unmarked', ?1, ?1)",
+                params![now().to_rfc3339()],
+            )
+            .expect("investigation");
+        connection
+            .execute(
+                "INSERT INTO entities (id, investigation_id, seq, kind, value, label, notes, provenance, fields, created_at, updated_at)
+                 VALUES ('55555555-5555-4555-8555-555555555555', '11111111-1111-4111-8111-111111111111', 1, 'domain', 'example.com', '', '', 'analyst', '[]', ?1, ?1)",
+                params![now().to_rfc3339()],
+            )
+            .expect("entity");
+        assert_eq!(current_version(&connection).expect("v6 version"), 6);
+        let applied = migrate(&mut connection).expect("applies v7");
+        assert_eq!(applied, 1);
+        assert_eq!(current_version(&connection).expect("v7 version"), 7);
+        assert_eq!(migrate(&mut connection).expect("idempotent"), 0);
+        let name: String = connection
+            .query_row(
+                "SELECT name FROM investigations WHERE id = '11111111-1111-4111-8111-111111111111'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("survives");
+        assert_eq!(name, "V6 Case");
+        let entity_value: String = connection
+            .query_row(
+                "SELECT value FROM entities WHERE id = '55555555-5555-4555-8555-555555555555'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("entity survives");
+        assert_eq!(entity_value, "example.com");
+        let count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM resolution_rejections", [], |row| {
+                row.get(0)
+            })
+            .expect("empty rejections");
+        assert_eq!(count, 0);
+        let table: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'resolution_rejections'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("table");
+        assert_eq!(table, 1);
+    }
+
+    #[test]
     fn schema_contains_core_tables() {
         let mut connection = Connection::open_in_memory().expect("in-memory db");
         migrate(&mut connection).expect("migrates");
@@ -872,6 +970,7 @@ mod tests {
             "event_entities",
             "audit_log",
             "investigation_members",
+            "resolution_rejections",
         ];
         for table in expected {
             let count: i64 = connection
