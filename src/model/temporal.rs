@@ -146,8 +146,8 @@ pub fn diff_graph_as_of(
         .difference(&to_assertions)
         .copied()
         .collect();
-    let from_props = active_property_values(&from_snap.property_assertions);
-    let to_props = active_property_values(&to_snap.property_assertions);
+    let from_props = active_property_values(&from_snap.property_assertions, from.known_at);
+    let to_props = active_property_values(&to_snap.property_assertions, to.known_at);
     let mut keys: BTreeSet<(Uuid, String)> = BTreeSet::new();
     keys.extend(from_props.keys().cloned());
     keys.extend(to_props.keys().cloned());
@@ -210,10 +210,18 @@ fn assertion_matches(assertion: &PropertyAssertion, query: TemporalQuery) -> boo
 
 fn active_property_values(
     assertions: &[PropertyAssertion],
+    known_at: Option<Timestamp>,
 ) -> BTreeMap<(Uuid, String), BTreeSet<String>> {
     let mut map: BTreeMap<(Uuid, String), BTreeSet<String>> = BTreeMap::new();
     for assertion in assertions {
-        if !assertion.is_active() {
+        let is_active = match known_at {
+            Some(known_at) => !matches!(
+                assertion.superseded_at,
+                Some(superseded_at) if superseded_at <= known_at
+            ),
+            None => assertion.is_active(),
+        };
+        if !is_active {
             continue;
         }
         map.entry((assertion.entity_id, assertion.key.clone()))
@@ -444,6 +452,61 @@ mod tests {
         assert_eq!(diff.removed_assertions, vec![Uuid::from_u128(40)]);
         assert_eq!(
             diff.changed_properties,
+            vec![ChangedProperty {
+                entity_id: entity,
+                key: "registrar".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn diff_graph_as_of_detects_changed_properties_across_known_at_supersession() {
+        let entity = Uuid::from_u128(1);
+        let t1 = stamp(2024, 1, 1);
+        let t2 = stamp(2024, 2, 1);
+        let t3 = stamp(2024, 3, 1);
+        let valid_at = stamp(2024, 1, 15);
+        let mut data = empty_data();
+        let mut old = assertion(Uuid::from_u128(50), entity, "asn", "64500", t1, None, None);
+        old.superseded_at = Some(t2);
+        old.superseded_by = Some(Uuid::from_u128(51));
+        let new = assertion(Uuid::from_u128(51), entity, "asn", "64501", t2, None, None);
+        data.property_assertions = vec![old, new];
+        let from = TemporalQuery::new(valid_at, Some(t1));
+        let to = TemporalQuery::new(valid_at, Some(t3));
+        let diff = diff_graph_as_of(&data, from, to);
+        assert_eq!(diff.added_assertions, vec![Uuid::from_u128(51)]);
+        assert_eq!(diff.removed_assertions, vec![Uuid::from_u128(50)]);
+        assert_eq!(
+            diff.changed_properties,
+            vec![ChangedProperty {
+                entity_id: entity,
+                key: "asn".into(),
+            }]
+        );
+        // Supersession with no successor: without known_at-aware active filtering,
+        // from_snap still contains the superseded row but active_property_values
+        // would drop it via is_active(), yielding empty==empty and missing the change.
+        let mut superseded_only = empty_data();
+        let mut lone = assertion(
+            Uuid::from_u128(60),
+            entity,
+            "registrar",
+            "acme",
+            t1,
+            None,
+            None,
+        );
+        lone.superseded_at = Some(t2);
+        superseded_only.property_assertions = vec![lone];
+        let lone_diff = diff_graph_as_of(
+            &superseded_only,
+            TemporalQuery::new(valid_at, Some(t1)),
+            TemporalQuery::new(valid_at, Some(t3)),
+        );
+        assert_eq!(lone_diff.removed_assertions, vec![Uuid::from_u128(60)]);
+        assert_eq!(
+            lone_diff.changed_properties,
             vec![ChangedProperty {
                 entity_id: entity,
                 key: "registrar".into(),
