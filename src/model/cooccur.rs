@@ -414,6 +414,7 @@ mod tests {
             provenance: Provenance::Analyst,
             page_id: None,
             job_id: None,
+            admiralty: None,
         };
         let mut alpha_e = alpha.clone();
         alpha_e.source_ids = vec![source.id];

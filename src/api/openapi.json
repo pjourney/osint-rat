@@ -236,6 +236,22 @@
         }
       }
     },
+    "/v1/investigations/{id}/corroboration": {
+      "get": {
+        "summary": "Corroboration and circular-reporting analysis",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } }
+        ],
+        "responses": {
+          "200": { "description": "CorroborationReport JSON" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
     "/v1/investigations/{id}/entities/{entity_id}/conflicts": {
       "get": {
         "summary": "Unresolved property conflicts on an entity (post-merge inspection)",

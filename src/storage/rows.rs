@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
-use crate::model::{Provenance, Timestamp};
+use crate::model::{AdmiraltyRating, Provenance, Timestamp};
 
 pub fn ts(value: &Timestamp) -> String {
     value.to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -23,6 +23,27 @@ pub fn id(value: &Uuid) -> String {
 
 pub fn opt_id(value: &Option<Uuid>) -> Option<String> {
     value.as_ref().map(Uuid::to_string)
+}
+
+pub fn opt_admiralty_text(value: &Option<AdmiraltyRating>) -> Option<&'static str> {
+    value.map(AdmiraltyRating::as_str)
+}
+
+/// Strict optional Admiralty column: NULL/empty → None; invalid text → error (never coerced).
+pub fn parse_opt_admiralty(
+    text: Option<&str>,
+    index: usize,
+) -> rusqlite::Result<Option<AdmiraltyRating>> {
+    let Some(raw) = text else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    AdmiraltyRating::parse(trimmed)
+        .map(Some)
+        .map_err(|error| conversion_error(index, error))
 }
 
 pub fn json<T: Serialize>(value: &T) -> String {
@@ -43,6 +64,7 @@ pub trait RowExt {
     fn timestamp(&self, index: usize) -> rusqlite::Result<Timestamp>;
     fn opt_timestamp(&self, index: usize) -> rusqlite::Result<Option<Timestamp>>;
     fn provenance(&self, index: usize) -> rusqlite::Result<Provenance>;
+    fn opt_admiralty(&self, index: usize) -> rusqlite::Result<Option<AdmiraltyRating>>;
     fn json<T: DeserializeOwned>(&self, index: usize) -> rusqlite::Result<T>;
 }
 
@@ -72,6 +94,11 @@ impl RowExt for Row<'_> {
     fn provenance(&self, index: usize) -> rusqlite::Result<Provenance> {
         let text: String = self.get(index)?;
         Provenance::require(&text).map_err(|error| conversion_error(index, error))
+    }
+
+    fn opt_admiralty(&self, index: usize) -> rusqlite::Result<Option<AdmiraltyRating>> {
+        let text: Option<String> = self.get(index)?;
+        parse_opt_admiralty(text.as_deref(), index)
     }
 
     fn json<T: DeserializeOwned>(&self, index: usize) -> rusqlite::Result<T> {

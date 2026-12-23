@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::admiralty::AdmiraltyRating;
 use super::common::{Confidence, Provenance, Timestamp};
 use super::ids::{RefKind, ShortRef};
 use super::marking::Marking;
@@ -31,6 +32,9 @@ pub struct Finding {
     /// source/entity markings during marking-ceiling redaction.
     #[serde(default)]
     pub marking: Marking,
+    /// Optional NATO Admiralty grade (`A1`‥`F6`). Absent on older archives and ungraded rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admiralty: Option<AdmiraltyRating>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

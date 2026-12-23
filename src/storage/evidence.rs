@@ -4,12 +4,14 @@ use color_eyre::eyre::{Result, bail};
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
+use super::audit::append_audit_on;
 use super::graph::load_links;
-use super::rows::{RowExt, id, json, opt_id, opt_ts, ts};
+use super::rows::{RowExt, id, json, opt_admiralty_text, opt_id, opt_ts, ts};
 use super::{SeqTable, Store, next_seq, touch_investigation};
 use crate::model::{
-    Artifact, ArtifactKind, Confidence, Finding, Marking, NewArtifact, NewCollectedFinding,
-    NewSource, Provenance, Source, SourceKind, TimelineEvent, TimelineKind, Timestamp, now,
+    AdmiraltyRating, Artifact, ArtifactKind, AuditKind, Confidence, Fields, Finding, Marking,
+    NewArtifact, NewCollectedFinding, NewSource, Provenance, Source, SourceKind, TimelineEvent,
+    TimelineKind, Timestamp, now,
 };
 use crate::paths::is_safe_relative_path;
 
@@ -35,16 +37,20 @@ pub struct NewFinding {
 }
 
 pub(crate) const SOURCE_COLUMNS: &str = "id, investigation_id, seq, kind, title, url, retrieved_at, last_seen_at, published_at, \
-     author, collector, content_hash, snapshot_path, content, fields, notes, provenance, page_id, job_id";
+     author, collector, content_hash, snapshot_path, content, fields, notes, provenance, page_id, job_id, admiralty";
 
 pub(crate) fn insert_source_record(
     connection: &Connection,
     source: &Source,
 ) -> rusqlite::Result<()> {
+    if let Some(rating) = source.admiralty {
+        AdmiraltyRating::parse(rating.as_str())
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+    }
     connection.execute(
         &format!(
             "INSERT INTO sources ({SOURCE_COLUMNS})
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)"
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)"
         ),
         params![
             id(&source.id),
@@ -66,6 +72,7 @@ pub(crate) fn insert_source_record(
             source.provenance.as_str(),
             opt_id(&source.page_id),
             opt_id(&source.job_id),
+            opt_admiralty_text(&source.admiralty),
         ],
     )?;
     Ok(())
@@ -100,6 +107,7 @@ pub(crate) fn insert_source(
         provenance: input.provenance,
         page_id: record.page_id,
         job_id: record.job_id,
+        admiralty: None,
     };
     insert_source_record(connection, &source)?;
     Ok(source)
@@ -197,6 +205,7 @@ pub(crate) fn list_sources(
             provenance: row.provenance(16)?,
             page_id: row.opt_uuid(17)?,
             job_id: row.opt_uuid(18)?,
+            admiralty: row.opt_admiralty(19)?,
         })
     })?;
     rows.collect()
@@ -261,6 +270,7 @@ pub(crate) fn sync_collected_finding(
         provenance: Provenance::Collected,
         source_ids: source_ids.to_vec(),
         marking: Marking::Unmarked,
+        admiralty: None,
         created_at: timestamp,
         updated_at: timestamp,
     };
@@ -298,6 +308,7 @@ pub(crate) fn insert_ingested_finding(
         provenance: finding.provenance,
         source_ids: source_ids.to_vec(),
         marking: Marking::Unmarked,
+        admiralty: None,
         created_at: timestamp,
         updated_at: timestamp,
     };
@@ -360,9 +371,13 @@ pub(crate) fn insert_finding_record(
     connection: &Connection,
     finding: &Finding,
 ) -> rusqlite::Result<()> {
+    if let Some(rating) = finding.admiralty {
+        AdmiraltyRating::parse(rating.as_str())
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+    }
     connection.execute(
-        "INSERT INTO findings (id, investigation_id, seq, page_id, title, details, confidence, provenance, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO findings (id, investigation_id, seq, page_id, title, details, confidence, provenance, created_at, updated_at, admiralty)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             id(&finding.id),
             id(&finding.investigation_id),
@@ -374,6 +389,7 @@ pub(crate) fn insert_finding_record(
             finding.provenance.as_str(),
             ts(&finding.created_at),
             ts(&finding.updated_at),
+            opt_admiralty_text(&finding.admiralty),
         ],
     )?;
     replace_finding_sources(connection, finding.id, &finding.source_ids)
@@ -410,7 +426,7 @@ pub(crate) fn list_findings(
         investigation_id,
     )?;
     let mut statement = connection.prepare(
-        "SELECT id, investigation_id, seq, page_id, title, details, confidence, provenance, created_at, updated_at
+        "SELECT id, investigation_id, seq, page_id, title, details, confidence, provenance, created_at, updated_at, admiralty
          FROM findings WHERE investigation_id = ?1 ORDER BY seq",
     )?;
     let rows = statement.query_map(params![id(&investigation_id)], |row| {
@@ -427,6 +443,7 @@ pub(crate) fn list_findings(
             marking: Marking::Unmarked,
             created_at: row.timestamp(8)?,
             updated_at: row.timestamp(9)?,
+            admiralty: row.opt_admiralty(10)?,
         })
     })?;
     let mut findings = rows.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -725,6 +742,7 @@ impl Store {
             provenance: input.provenance,
             source_ids: input.source_ids,
             marking: Marking::Unmarked,
+            admiralty: None,
             created_at: timestamp,
             updated_at: timestamp,
         };
@@ -765,6 +783,116 @@ impl Store {
             params![id(&finding_id)],
         )?;
         Ok(())
+    }
+
+    /// Sets or clears the NATO Admiralty grade on a source. Provenance is never changed.
+    pub fn set_source_admiralty(
+        &mut self,
+        source_id: Uuid,
+        admiralty: Option<AdmiraltyRating>,
+    ) -> Result<Source> {
+        if let Some(rating) = admiralty {
+            AdmiraltyRating::parse(rating.as_str())
+                .map_err(|error| color_eyre::eyre::eyre!("{error}"))?;
+        }
+        self.assert_can_mutate_record("sources", source_id)?;
+        let identity = self.identity().clone();
+        let transaction = self.connection_mut().transaction()?;
+        let previous: Option<String> = transaction.query_row(
+            "SELECT admiralty FROM sources WHERE id = ?1",
+            params![id(&source_id)],
+            |row| row.get(0),
+        )?;
+        let investigation_id: Uuid = transaction.query_row(
+            "SELECT investigation_id FROM sources WHERE id = ?1",
+            params![id(&source_id)],
+            |row| row.uuid(0),
+        )?;
+        transaction.execute(
+            "UPDATE sources SET admiralty = ?2 WHERE id = ?1",
+            params![id(&source_id), opt_admiralty_text(&admiralty)],
+        )?;
+        let mut details = Fields::new();
+        if let Some(value) = &previous {
+            details.push("from", value);
+        }
+        if let Some(value) = admiralty {
+            details.push("to", value.as_str());
+        } else {
+            details.push("to", "cleared");
+        }
+        append_audit_on(
+            &transaction,
+            investigation_id,
+            &identity,
+            AuditKind::SourceAdmiraltyChanged,
+            "Source Admiralty grade updated",
+            details,
+            vec![source_id],
+        )?;
+        touch_investigation(&transaction, investigation_id)?;
+        let source = list_sources(&transaction, investigation_id)?
+            .into_iter()
+            .find(|item| item.id == source_id)
+            .ok_or_else(|| color_eyre::eyre::eyre!("source disappeared during admiralty update"))?;
+        transaction.commit()?;
+        Ok(source)
+    }
+
+    /// Sets or clears the NATO Admiralty grade on a finding. Provenance is never changed.
+    pub fn set_finding_admiralty(
+        &mut self,
+        finding_id: Uuid,
+        admiralty: Option<AdmiraltyRating>,
+    ) -> Result<Finding> {
+        if let Some(rating) = admiralty {
+            AdmiraltyRating::parse(rating.as_str())
+                .map_err(|error| color_eyre::eyre::eyre!("{error}"))?;
+        }
+        self.assert_can_mutate_record("findings", finding_id)?;
+        let identity = self.identity().clone();
+        let transaction = self.connection_mut().transaction()?;
+        let previous: Option<String> = transaction.query_row(
+            "SELECT admiralty FROM findings WHERE id = ?1",
+            params![id(&finding_id)],
+            |row| row.get(0),
+        )?;
+        let investigation_id: Uuid = transaction.query_row(
+            "SELECT investigation_id FROM findings WHERE id = ?1",
+            params![id(&finding_id)],
+            |row| row.uuid(0),
+        )?;
+        transaction.execute(
+            "UPDATE findings SET admiralty = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id(&finding_id), opt_admiralty_text(&admiralty), ts(&now())],
+        )?;
+        let mut details = Fields::new();
+        if let Some(value) = &previous {
+            details.push("from", value);
+        }
+        if let Some(value) = admiralty {
+            details.push("to", value.as_str());
+        } else {
+            details.push("to", "cleared");
+        }
+        append_audit_on(
+            &transaction,
+            investigation_id,
+            &identity,
+            AuditKind::FindingAdmiraltyChanged,
+            "Finding Admiralty grade updated",
+            details,
+            vec![finding_id],
+        )?;
+        touch_investigation(&transaction, investigation_id)?;
+        let finding = list_findings(&transaction, investigation_id)?
+            .into_iter()
+            .find(|item| item.id == finding_id)
+            .ok_or_else(|| {
+                color_eyre::eyre::eyre!("finding disappeared during admiralty update")
+            })?;
+        transaction.commit()?;
+        Ok(finding)
     }
 
     /// Registers a file stored in the investigation directory. Returns the artifact ID.

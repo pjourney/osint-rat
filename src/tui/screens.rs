@@ -2828,6 +2828,7 @@ mod tests {
             provenance: Provenance::Collected,
             page_id: None,
             job_id: None,
+            admiralty: None,
         }
     }
 

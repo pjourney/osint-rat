@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::admiralty::AdmiraltyRating;
 use super::common::{Fields, Provenance, Timestamp, open_enum};
 use super::ids::{RefKind, ShortRef};
 
@@ -58,6 +59,9 @@ pub struct Source {
     pub provenance: Provenance,
     pub page_id: Option<Uuid>,
     pub job_id: Option<Uuid>,
+    /// Optional NATO Admiralty grade (`A1`‥`F6`). Absent on older archives and ungraded rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admiralty: Option<AdmiraltyRating>,
 }
 
 impl Source {

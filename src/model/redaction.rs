@@ -581,6 +581,7 @@ mod tests {
             provenance: Provenance::External,
             page_id: None,
             job_id: None,
+            admiralty: None,
         }
     }
 
@@ -682,6 +683,7 @@ mod tests {
                 provenance: Provenance::Analyst,
                 source_ids: vec![source_clear.id],
                 marking: Marking::TlpClear,
+                admiralty: None,
                 created_at: timestamp,
                 updated_at: timestamp,
             },
@@ -696,6 +698,7 @@ mod tests {
                 provenance: Provenance::Analyst,
                 source_ids: vec![source_green.id],
                 marking: Marking::TlpGreen,
+                admiralty: None,
                 created_at: timestamp,
                 updated_at: timestamp,
             },
@@ -710,6 +713,7 @@ mod tests {
                 provenance: Provenance::Analyst,
                 source_ids: vec![source_amber.id],
                 marking: Marking::TlpAmber,
+                admiralty: None,
                 created_at: timestamp,
                 updated_at: timestamp,
             },
@@ -724,6 +728,7 @@ mod tests {
                 provenance: Provenance::Analyst,
                 source_ids: vec![source_red.id],
                 marking: Marking::TlpRed,
+                admiralty: None,
                 created_at: timestamp,
                 updated_at: timestamp,
             },
@@ -864,6 +869,7 @@ mod tests {
                 superseded_by: None,
                 valid_from: None,
                 valid_to: None,
+                admiralty: None,
             },
             PropertyAssertion {
                 id: Uuid::from_u128(71),
@@ -880,6 +886,7 @@ mod tests {
                 superseded_by: None,
                 valid_from: None,
                 valid_to: None,
+                admiralty: None,
             },
             PropertyAssertion {
                 id: Uuid::from_u128(72),
@@ -896,6 +903,7 @@ mod tests {
                 superseded_by: None,
                 valid_from: None,
                 valid_to: None,
+                admiralty: None,
             },
         ];
         data.resolution_rejections = vec![
@@ -1282,5 +1290,51 @@ mod tests {
         assert!(!markdown.contains(CANARY_RED));
         assert!(markdown.contains("clear.example"));
         assert!(markdown.contains("green.example"));
+    }
+
+    #[test]
+    fn corroboration_on_redacted_data_never_leaks_stripped_ids() {
+        let input = canary_fixture();
+        let amber_source = input
+            .sources
+            .iter()
+            .find(|source| source.content.contains(CANARY_AMBER) || source.title.contains("amber"))
+            .map(|source| source.id)
+            .or_else(|| {
+                input
+                    .sources
+                    .iter()
+                    .find(|source| {
+                        crate::model::marking_from_fields(&source.fields) == Marking::TlpAmber
+                    })
+                    .map(|source| source.id)
+            });
+        let red_source = input
+            .sources
+            .iter()
+            .find(|source| crate::model::marking_from_fields(&source.fields) == Marking::TlpRed)
+            .map(|source| source.id);
+        let (redacted, _) = redact_investigation(&input, Marking::TlpGreen);
+        let report = crate::model::analyze_corroboration(&redacted);
+        let serialized = serde_json::to_string(&report).expect("json");
+        assert!(!serialized.contains(CANARY_AMBER));
+        assert!(!serialized.contains(CANARY_RED));
+        for id in [amber_source, red_source].into_iter().flatten() {
+            assert!(
+                !serialized.contains(&id.to_string()),
+                "stripped source {id} leaked into corroboration"
+            );
+        }
+        for claim in &report.claims {
+            for source_id in &claim.source_ids {
+                assert!(
+                    redacted
+                        .sources
+                        .iter()
+                        .any(|source| source.id == *source_id),
+                    "corroboration cited stripped source {source_id}"
+                );
+            }
+        }
     }
 }

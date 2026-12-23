@@ -7,6 +7,7 @@
 //! Provenance ([`Provenance`]) is stored on the records analysts read: `collected`, `external`,
 //! `analyst`, and `agent`. Agent inference stays `agent` after a proposal is accepted.
 
+pub mod admiralty;
 pub mod agent;
 pub mod artifact;
 pub mod assertion;
@@ -42,6 +43,12 @@ pub mod time;
 pub mod timeline;
 pub mod workspace;
 
+pub use admiralty::{
+    AdmiraltyError, AdmiraltyRating, ClaimKind, CorroborationClaim, CorroborationReport,
+    CorroborationStatus, InfoCredibility, ORIGIN_GROUP_FIELD, SourceReliability,
+    UPSTREAM_SOURCE_ID_FIELD, analyze_corroboration, credibility_rank, origin_signature,
+    reliability_rank,
+};
 pub use agent::{AgentAction, AgentRun, Proposal, ProposalStatus};
 pub use artifact::{Artifact, ArtifactKind};
 pub use assertion::{
