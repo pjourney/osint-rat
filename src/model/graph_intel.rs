@@ -1,10 +1,10 @@
 //! Graph intelligence over an investigation snapshot: shortest paths, common neighbors,
-//! connected components, bridges, and articulation points.
+//! connected components, bridges, articulation points, centrality, and communities.
 //!
 //! Pure domain logic: walks [`InvestigationData`], never touches SQLite, and never mutates
 //! provenance or ontology records. Output ordering is deterministic.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -20,6 +20,16 @@ pub const DEFAULT_MAX_PATHS: usize = 3;
 pub const MAX_PATHS_LIMIT: usize = 10;
 /// Maximum hubs listed per connected component.
 pub const MAX_COMPONENT_HUBS: usize = 5;
+/// Default PageRank damping factor.
+pub const DEFAULT_PAGERANK_DAMPING: f64 = 0.85;
+/// Default PageRank power-iteration ceiling.
+pub const DEFAULT_PAGERANK_MAX_ITERATIONS: usize = 100;
+/// Default PageRank convergence tolerance.
+pub const DEFAULT_PAGERANK_TOLERANCE: f64 = 1e-9;
+/// Default Label Propagation iteration ceiling.
+pub const DEFAULT_COMMUNITY_MAX_ITERATIONS: usize = 100;
+/// Absolute tolerance for PageRank mass conservation checks.
+pub const PAGERANK_SUM_TOLERANCE: f64 = 1e-6;
 
 /// Whether path search follows relationship direction.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,16 +52,24 @@ impl PathDirection {
 }
 
 /// Why a graph-intelligence query could not run.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum GraphIntelError {
     /// `from_id`, `to_id`, `left_id`, or `right_id` is not present (after canonical remap).
     UnknownEntity(Uuid),
+    /// PageRank damping was outside the open interval `(0.0, 1.0)`.
+    InvalidDamping(f64),
 }
 
 impl std::fmt::Display for GraphIntelError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnknownEntity(id) => write!(formatter, "unknown entity {id}"),
+            Self::InvalidDamping(value) => {
+                write!(
+                    formatter,
+                    "PageRank damping must be in (0.0, 1.0); got {value}"
+                )
+            }
         }
     }
 }
@@ -168,6 +186,96 @@ pub struct ArticulationPoint {
 pub struct BridgesReport {
     pub bridges: Vec<BridgeEdge>,
     pub articulation_points: Vec<ArticulationPoint>,
+}
+
+/// Tunables for [`pagerank`] / [`centrality_report`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageRankParams {
+    pub damping: f64,
+    pub max_iterations: usize,
+    pub tolerance: f64,
+    pub directed: bool,
+}
+
+impl Default for PageRankParams {
+    fn default() -> Self {
+        Self {
+            damping: DEFAULT_PAGERANK_DAMPING,
+            max_iterations: DEFAULT_PAGERANK_MAX_ITERATIONS,
+            tolerance: DEFAULT_PAGERANK_TOLERANCE,
+            directed: false,
+        }
+    }
+}
+
+/// Result of [`pagerank`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PageRankReport {
+    /// Per-entity ranks; iteration order is sorted by `entity_id`.
+    pub ranks: BTreeMap<Uuid, f64>,
+    pub iterations: usize,
+    pub converged: bool,
+}
+
+/// Per-entity centrality bundle used by [`centrality_report`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EntityCentrality {
+    pub entity_id: Uuid,
+    pub kind: String,
+    pub value: String,
+    pub degree: usize,
+    pub pagerank: f64,
+    pub betweenness: f64,
+    pub core_number: usize,
+}
+
+/// Combined centrality metrics for an investigation snapshot.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CentralityReport {
+    pub entities: Vec<EntityCentrality>,
+    pub entity_count: usize,
+    pub edge_count: usize,
+    pub max_core: usize,
+    pub iterations: usize,
+    pub converged: bool,
+}
+
+/// Sort key for [`centrality_report`] (descending metric, then `entity_id` ascending).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CentralitySort {
+    #[default]
+    PageRank,
+    Betweenness,
+    Degree,
+    CoreNumber,
+}
+
+/// Result of [`k_core_decomposition`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KCoreReport {
+    pub core_numbers: BTreeMap<Uuid, usize>,
+    pub max_core: usize,
+}
+
+/// One community from [`detect_communities`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Community {
+    pub id: usize,
+    pub members: Vec<Uuid>,
+    pub internal_edges: usize,
+    pub external_edges: usize,
+    pub conductance: f64,
+}
+
+/// Result of [`detect_communities`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CommunityReport {
+    pub communities: Vec<Community>,
+    pub modularity: f64,
+    pub entity_count: usize,
+    pub edge_count: usize,
+    pub converged: bool,
 }
 
 /// Shortest simple paths between `from_id` and `to_id`.
@@ -471,6 +579,373 @@ pub fn find_bridges_and_articulations(data: &InvestigationData) -> BridgesReport
     }
 }
 
+/// PageRank via power iteration on the (optionally directed) simple graph.
+///
+/// Dangling-node mass is redistributed uniformly each iteration so ranks sum to `1.0`
+/// (within [`PAGERANK_SUM_TOLERANCE`]) whenever `N > 0`. `damping` must be in `(0.0, 1.0)`.
+pub fn pagerank(
+    data: &InvestigationData,
+    params: PageRankParams,
+) -> Result<PageRankReport, GraphIntelError> {
+    if !(params.damping > 0.0 && params.damping < 1.0) {
+        return Err(GraphIntelError::InvalidDamping(params.damping));
+    }
+    let adjacency = if params.directed {
+        build_directed_simple(data)
+    } else {
+        build_undirected_simple(data)
+    };
+    let nodes: Vec<Uuid> = adjacency.keys().copied().collect();
+    let node_count = nodes.len();
+    if node_count == 0 {
+        return Ok(PageRankReport {
+            ranks: BTreeMap::new(),
+            iterations: 0,
+            converged: true,
+        });
+    }
+    let n = node_count as f64;
+    let teleport = (1.0 - params.damping) / n;
+    let mut ranks: BTreeMap<Uuid, f64> = nodes.iter().map(|id| (*id, 1.0 / n)).collect();
+    let mut converged = false;
+    let mut iterations = 0usize;
+    for iteration in 1..=params.max_iterations {
+        iterations = iteration;
+        let dangling_mass: f64 = nodes
+            .iter()
+            .filter(|id| adjacency.get(*id).map(|set| set.is_empty()).unwrap_or(true))
+            .map(|id| ranks[id])
+            .sum();
+        let mut next: BTreeMap<Uuid, f64> = BTreeMap::new();
+        for &node in &nodes {
+            next.insert(node, teleport + params.damping * dangling_mass / n);
+        }
+        for (&source, neighbors) in &adjacency {
+            let out_degree = neighbors.len();
+            if out_degree == 0 {
+                continue;
+            }
+            let share = params.damping * ranks[&source] / out_degree as f64;
+            for &target in neighbors {
+                *next.entry(target).or_insert(teleport) += share;
+            }
+        }
+        let mut delta = 0.0;
+        for &node in &nodes {
+            delta += (next[&node] - ranks[&node]).abs();
+        }
+        ranks = next;
+        if delta < params.tolerance {
+            converged = true;
+            break;
+        }
+    }
+    debug_assert!(
+        node_count == 0 || (ranks.values().sum::<f64>() - 1.0).abs() < PAGERANK_SUM_TOLERANCE
+    );
+    Ok(PageRankReport {
+        ranks,
+        iterations,
+        converged,
+    })
+}
+
+/// Exact unweighted Brandes betweenness on the undirected simple graph.
+///
+/// Raw accumulation is halved (each pair is counted from both directions). When
+/// `normalized` is set and `N > 2`, scores are divided by `(N-1)(N-2)/2`.
+pub fn betweenness_centrality(data: &InvestigationData, normalized: bool) -> BTreeMap<Uuid, f64> {
+    let adjacency = build_undirected_simple(data);
+    let nodes: Vec<Uuid> = adjacency.keys().copied().collect();
+    let node_count = nodes.len();
+    let mut scores: BTreeMap<Uuid, f64> = nodes.iter().map(|id| (*id, 0.0)).collect();
+    if node_count <= 1 {
+        return scores;
+    }
+    for &source in &nodes {
+        let mut stack: Vec<Uuid> = Vec::new();
+        let mut predecessors: BTreeMap<Uuid, Vec<Uuid>> =
+            nodes.iter().map(|id| (*id, Vec::new())).collect();
+        let mut sigma: BTreeMap<Uuid, f64> = nodes.iter().map(|id| (*id, 0.0)).collect();
+        let mut distance: BTreeMap<Uuid, i64> = nodes.iter().map(|id| (*id, -1)).collect();
+        sigma.insert(source, 1.0);
+        distance.insert(source, 0);
+        let mut queue = VecDeque::new();
+        queue.push_back(source);
+        while let Some(node) = queue.pop_front() {
+            stack.push(node);
+            let node_distance = distance[&node];
+            let Some(neighbors) = adjacency.get(&node) else {
+                continue;
+            };
+            for &neighbor in neighbors {
+                if distance[&neighbor] < 0 {
+                    queue.push_back(neighbor);
+                    distance.insert(neighbor, node_distance + 1);
+                }
+                if distance[&neighbor] == node_distance + 1 {
+                    *sigma.get_mut(&neighbor).expect("sigma") += sigma[&node];
+                    predecessors
+                        .get_mut(&neighbor)
+                        .expect("predecessors")
+                        .push(node);
+                }
+            }
+        }
+        let mut dependency: BTreeMap<Uuid, f64> = nodes.iter().map(|id| (*id, 0.0)).collect();
+        while let Some(node) = stack.pop() {
+            for &predecessor in &predecessors[&node] {
+                let contribution = (sigma[&predecessor] / sigma[&node]) * (1.0 + dependency[&node]);
+                *dependency.get_mut(&predecessor).expect("dependency") += contribution;
+            }
+            if node != source {
+                *scores.get_mut(&node).expect("score") += dependency[&node];
+            }
+        }
+    }
+    for score in scores.values_mut() {
+        *score /= 2.0;
+    }
+    if normalized {
+        let scale = if node_count > 2 {
+            ((node_count - 1) * (node_count - 2)) as f64 / 2.0
+        } else {
+            0.0
+        };
+        if scale > 0.0 {
+            for score in scores.values_mut() {
+                *score /= scale;
+            }
+        }
+    }
+    scores
+}
+
+/// Exact Batagelj–Zaversnik k-core decomposition on the undirected simple graph.
+pub fn k_core_decomposition(data: &InvestigationData) -> KCoreReport {
+    let adjacency = build_undirected_simple(data);
+    let nodes: Vec<Uuid> = adjacency.keys().copied().collect();
+    let node_count = nodes.len();
+    if node_count == 0 {
+        return KCoreReport {
+            core_numbers: BTreeMap::new(),
+            max_core: 0,
+        };
+    }
+    let mut degree: BTreeMap<Uuid, usize> = BTreeMap::new();
+    let mut max_degree = 0usize;
+    for &node in &nodes {
+        let value = adjacency.get(&node).map(|set| set.len()).unwrap_or(0);
+        max_degree = max_degree.max(value);
+        degree.insert(node, value);
+    }
+    let mut bins: Vec<Vec<Uuid>> = (0..=max_degree).map(|_| Vec::new()).collect();
+    for &node in &nodes {
+        bins[degree[&node]].push(node);
+    }
+    for bin in &mut bins {
+        bin.sort();
+    }
+    let mut core_numbers: BTreeMap<Uuid, usize> = BTreeMap::new();
+    let mut remaining: BTreeSet<Uuid> = nodes.iter().copied().collect();
+    let mut current_bin = 0usize;
+    while !remaining.is_empty() {
+        while current_bin <= max_degree && bins[current_bin].is_empty() {
+            current_bin += 1;
+        }
+        if current_bin > max_degree {
+            break;
+        }
+        let node = bins[current_bin].remove(0);
+        if !remaining.remove(&node) {
+            continue;
+        }
+        core_numbers.insert(node, degree[&node]);
+        let neighbors: Vec<Uuid> = adjacency
+            .get(&node)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|neighbor| remaining.contains(neighbor))
+            .collect();
+        for neighbor in neighbors {
+            let old_degree = degree[&neighbor];
+            if old_degree > degree[&node] {
+                bins[old_degree].retain(|candidate| *candidate != neighbor);
+                let new_degree = old_degree - 1;
+                degree.insert(neighbor, new_degree);
+                let insert_at = bins[new_degree]
+                    .binary_search(&neighbor)
+                    .unwrap_or_else(|index| index);
+                bins[new_degree].insert(insert_at, neighbor);
+            }
+        }
+    }
+    let max_core = core_numbers.values().copied().max().unwrap_or(0);
+    KCoreReport {
+        core_numbers,
+        max_core,
+    }
+}
+
+/// Combined degree / PageRank / betweenness / k-core report.
+///
+/// Entities are sorted by `sort` descending with `entity_id` ascending as the tie-break.
+/// `top` truncates after sorting when set.
+pub fn centrality_report(
+    data: &InvestigationData,
+    params: PageRankParams,
+    sort: CentralitySort,
+    top: Option<usize>,
+) -> Result<CentralityReport, GraphIntelError> {
+    let pagerank_report = pagerank(data, params)?;
+    let betweenness = betweenness_centrality(data, true);
+    let k_core = k_core_decomposition(data);
+    let adjacency = build_undirected_simple(data);
+    let edge_count = count_simple_undirected_edges(&adjacency);
+    let mut entities: Vec<EntityCentrality> = adjacency
+        .keys()
+        .filter_map(|entity_id| {
+            let entity = data
+                .entities
+                .iter()
+                .find(|entity| entity.id == *entity_id)?;
+            Some(EntityCentrality {
+                entity_id: *entity_id,
+                kind: entity.kind.as_str().to_string(),
+                value: entity.value.clone(),
+                degree: adjacency.get(entity_id).map(|set| set.len()).unwrap_or(0),
+                pagerank: pagerank_report.ranks.get(entity_id).copied().unwrap_or(0.0),
+                betweenness: betweenness.get(entity_id).copied().unwrap_or(0.0),
+                core_number: k_core.core_numbers.get(entity_id).copied().unwrap_or(0),
+            })
+        })
+        .collect();
+    entities.sort_by(|left, right| {
+        let metric = match sort {
+            CentralitySort::PageRank => cmp_f64_desc(left.pagerank, right.pagerank),
+            CentralitySort::Betweenness => cmp_f64_desc(left.betweenness, right.betweenness),
+            CentralitySort::Degree => right.degree.cmp(&left.degree),
+            CentralitySort::CoreNumber => right.core_number.cmp(&left.core_number),
+        };
+        metric.then(left.entity_id.cmp(&right.entity_id))
+    });
+    if let Some(top) = top {
+        entities.truncate(top);
+    }
+    Ok(CentralityReport {
+        entity_count: adjacency.len(),
+        edge_count,
+        max_core: k_core.max_core,
+        iterations: pagerank_report.iterations,
+        converged: pagerank_report.converged,
+        entities,
+    })
+}
+
+/// Deterministic Label Propagation communities on the undirected simple graph.
+///
+/// Nodes are visited in sorted `Uuid` order. Neighbor-label ties prefer the smallest label
+/// id. Communities are renumbered `0..k` after sorting by `(size desc, smallest member asc)`.
+pub fn detect_communities(
+    data: &InvestigationData,
+    max_iterations: Option<usize>,
+) -> CommunityReport {
+    let adjacency = build_undirected_simple(data);
+    let nodes: Vec<Uuid> = adjacency.keys().copied().collect();
+    let entity_count = nodes.len();
+    let edge_count = count_simple_undirected_edges(&adjacency);
+    if entity_count == 0 {
+        return CommunityReport {
+            communities: Vec::new(),
+            modularity: 0.0,
+            entity_count: 0,
+            edge_count: 0,
+            converged: true,
+        };
+    }
+    let max_iterations = max_iterations.unwrap_or(DEFAULT_COMMUNITY_MAX_ITERATIONS);
+    let mut labels: BTreeMap<Uuid, Uuid> = nodes.iter().map(|id| (*id, *id)).collect();
+    let mut converged = false;
+    for _ in 0..max_iterations {
+        let mut next_labels = labels.clone();
+        let mut changed = false;
+        // Synchronous sweep in sorted Uuid order: every node reads the previous
+        // iteration's labels, so bridge endpoints cannot race a whole clique across.
+        for &node in &nodes {
+            let Some(neighbors) = adjacency.get(&node) else {
+                continue;
+            };
+            if neighbors.is_empty() {
+                continue;
+            }
+            let mut frequencies: BTreeMap<Uuid, usize> = BTreeMap::new();
+            for &neighbor in neighbors {
+                let label = labels[&neighbor];
+                *frequencies.entry(label).or_insert(0) += 1;
+            }
+            // Highest frequency wins; ties prefer the smallest label id.
+            let Some((&best_label, _)) = frequencies
+                .iter()
+                .max_by_key(|(label, count)| (**count, std::cmp::Reverse(**label)))
+            else {
+                continue;
+            };
+            if labels[&node] != best_label {
+                next_labels.insert(node, best_label);
+                changed = true;
+            }
+        }
+        labels = next_labels;
+        if !changed {
+            converged = true;
+            break;
+        }
+    }
+    let mut groups: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+    for (&node, &label) in &labels {
+        groups.entry(label).or_default().push(node);
+    }
+    let mut communities: Vec<Community> = groups
+        .into_values()
+        .map(|mut members| {
+            members.sort();
+            let member_set: BTreeSet<Uuid> = members.iter().copied().collect();
+            let (internal_edges, external_edges) = community_edge_counts(&adjacency, &member_set);
+            let conductance = if internal_edges == 0 && external_edges == 0 {
+                0.0
+            } else {
+                external_edges as f64 / (2.0 * internal_edges as f64 + external_edges as f64)
+            };
+            Community {
+                id: 0,
+                members,
+                internal_edges,
+                external_edges,
+                conductance,
+            }
+        })
+        .collect();
+    communities.sort_by(|left, right| {
+        right.members.len().cmp(&left.members.len()).then_with(|| {
+            let left_first = left.members.first().copied().unwrap_or(Uuid::nil());
+            let right_first = right.members.first().copied().unwrap_or(Uuid::nil());
+            left_first.cmp(&right_first)
+        })
+    });
+    for (index, community) in communities.iter_mut().enumerate() {
+        community.id = index;
+    }
+    let modularity = newman_girvan_modularity(&adjacency, &labels, edge_count);
+    CommunityReport {
+        communities,
+        modularity,
+        entity_count,
+        edge_count,
+        converged,
+    }
+}
+
 #[derive(Clone, Debug)]
 struct AdjEdge {
     relationship_id: Uuid,
@@ -583,6 +1058,122 @@ fn build_undirected_multi(data: &InvestigationData) -> HashMap<Uuid, Vec<AdjEdge
         });
     }
     adjacency
+}
+
+/// Undirected simple adjacency: visible entities, no self-loops, parallel edges collapsed.
+fn build_undirected_simple(data: &InvestigationData) -> BTreeMap<Uuid, BTreeSet<Uuid>> {
+    let mut adjacency: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
+    for id in visible_entity_ids(data) {
+        adjacency.insert(id, BTreeSet::new());
+    }
+    for relationship in &data.relationships {
+        let from_id = data.canonical_id(relationship.from_id);
+        let to_id = data.canonical_id(relationship.to_id);
+        if from_id == to_id {
+            continue;
+        }
+        if data.is_absorbed(from_id) || data.is_absorbed(to_id) {
+            continue;
+        }
+        if !adjacency.contains_key(&from_id) || !adjacency.contains_key(&to_id) {
+            continue;
+        }
+        adjacency.get_mut(&from_id).expect("from").insert(to_id);
+        adjacency.get_mut(&to_id).expect("to").insert(from_id);
+    }
+    adjacency
+}
+
+/// Directed simple out-adjacency: visible entities, no self-loops, parallel edges collapsed.
+fn build_directed_simple(data: &InvestigationData) -> BTreeMap<Uuid, BTreeSet<Uuid>> {
+    let mut adjacency: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
+    for id in visible_entity_ids(data) {
+        adjacency.insert(id, BTreeSet::new());
+    }
+    for relationship in &data.relationships {
+        let from_id = data.canonical_id(relationship.from_id);
+        let to_id = data.canonical_id(relationship.to_id);
+        if from_id == to_id {
+            continue;
+        }
+        if data.is_absorbed(from_id) || data.is_absorbed(to_id) {
+            continue;
+        }
+        if !adjacency.contains_key(&from_id) || !adjacency.contains_key(&to_id) {
+            continue;
+        }
+        adjacency.get_mut(&from_id).expect("from").insert(to_id);
+    }
+    adjacency
+}
+
+fn count_simple_undirected_edges(adjacency: &BTreeMap<Uuid, BTreeSet<Uuid>>) -> usize {
+    let mut count = 0usize;
+    for (node, neighbors) in adjacency {
+        for neighbor in neighbors {
+            if node < neighbor {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+fn community_edge_counts(
+    adjacency: &BTreeMap<Uuid, BTreeSet<Uuid>>,
+    members: &BTreeSet<Uuid>,
+) -> (usize, usize) {
+    let mut internal = 0usize;
+    let mut external = 0usize;
+    for node in members {
+        let Some(neighbors) = adjacency.get(node) else {
+            continue;
+        };
+        for neighbor in neighbors {
+            if members.contains(neighbor) {
+                if node < neighbor {
+                    internal += 1;
+                }
+            } else {
+                external += 1;
+            }
+        }
+    }
+    (internal, external)
+}
+
+fn newman_girvan_modularity(
+    adjacency: &BTreeMap<Uuid, BTreeSet<Uuid>>,
+    labels: &BTreeMap<Uuid, Uuid>,
+    edge_count: usize,
+) -> f64 {
+    if edge_count == 0 {
+        return 0.0;
+    }
+    let m = edge_count as f64;
+    let mut communities: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+    for (&node, &label) in labels {
+        communities.entry(label).or_default().push(node);
+    }
+    let mut modularity = 0.0;
+    for members in communities.values() {
+        let member_set: BTreeSet<Uuid> = members.iter().copied().collect();
+        let (internal_edges, _) = community_edge_counts(adjacency, &member_set);
+        let degree_sum: usize = members
+            .iter()
+            .map(|id| adjacency.get(id).map(|set| set.len()).unwrap_or(0))
+            .sum();
+        let fraction_edges = internal_edges as f64 / m;
+        let fraction_degree = degree_sum as f64 / (2.0 * m);
+        modularity += fraction_edges - fraction_degree * fraction_degree;
+    }
+    modularity
+}
+
+fn cmp_f64_desc(left: f64, right: f64) -> std::cmp::Ordering {
+    right
+        .partial_cmp(&left)
+        .unwrap_or(std::cmp::Ordering::Equal)
 }
 
 fn entity_known(data: &InvestigationData, id: Uuid) -> bool {
@@ -1461,5 +2052,376 @@ mod tests {
         let uncapped = shortest_paths(&data, from, to, PathDirection::Directed, Some(hops), 10)
             .expect("cap10");
         assert_eq!(uncapped.paths.len(), 10);
+    }
+
+    fn star_fixture() -> (InvestigationData, Uuid, Vec<Uuid>) {
+        let inv = uid(50);
+        let center = uid(100);
+        let leaves = vec![uid(101), uid(102), uid(103), uid(104)];
+        let mut entities = vec![entity_with_id(
+            center,
+            EntityKind::Domain,
+            "hub.example",
+            1,
+            inv,
+        )];
+        let mut relationships = Vec::new();
+        for (index, leaf) in leaves.iter().enumerate() {
+            entities.push(entity_with_id(
+                *leaf,
+                EntityKind::Ip,
+                &format!("192.0.2.{}", index + 1),
+                (index + 2) as i64,
+                inv,
+            ));
+            relationships.push(edge_with_id(
+                uid(200 + index as u128),
+                center,
+                *leaf,
+                "resolves_to",
+                (index + 1) as i64,
+                inv,
+            ));
+        }
+        (empty_data(entities, relationships), center, leaves)
+    }
+
+    fn path_fixture() -> (InvestigationData, [Uuid; 5]) {
+        let inv = uid(60);
+        let nodes = [uid(1), uid(2), uid(3), uid(4), uid(5)];
+        let labels = ["A", "B", "C", "D", "E"];
+        let entities: Vec<Entity> = nodes
+            .iter()
+            .enumerate()
+            .map(|(index, id)| {
+                entity_with_id(
+                    *id,
+                    EntityKind::Domain,
+                    &format!("{}.example", labels[index]),
+                    (index + 1) as i64,
+                    inv,
+                )
+            })
+            .collect();
+        let relationships: Vec<Relationship> = (0..4)
+            .map(|index| {
+                edge_with_id(
+                    uid(300 + index as u128),
+                    nodes[index],
+                    nodes[index + 1],
+                    "linked_to",
+                    (index + 1) as i64,
+                    inv,
+                )
+            })
+            .collect();
+        (empty_data(entities, relationships), nodes)
+    }
+
+    fn barbell_fixture() -> (InvestigationData, Uuid, Uuid) {
+        let inv = uid(70);
+        // Clique A: 10,11,12,13 — Clique B: 20,21,22,23 — bridge 10—20
+        let left = [uid(10), uid(11), uid(12), uid(13)];
+        let right = [uid(20), uid(21), uid(22), uid(23)];
+        let mut entities = Vec::new();
+        let mut relationships = Vec::new();
+        for (index, id) in left.iter().chain(right.iter()).enumerate() {
+            entities.push(entity_with_id(
+                *id,
+                EntityKind::Domain,
+                &format!("n{index}.example"),
+                (index + 1) as i64,
+                inv,
+            ));
+        }
+        let mut edge_id = 400u128;
+        let mut edge_seq = 1i64;
+        for clique in [&left[..], &right[..]] {
+            for i in 0..clique.len() {
+                for j in (i + 1)..clique.len() {
+                    relationships.push(edge_with_id(
+                        uid(edge_id),
+                        clique[i],
+                        clique[j],
+                        "associated_with",
+                        edge_seq,
+                        inv,
+                    ));
+                    edge_id += 1;
+                    edge_seq += 1;
+                }
+            }
+        }
+        relationships.push(edge_with_id(
+            uid(edge_id),
+            left[0],
+            right[0],
+            "bridges",
+            edge_seq,
+            inv,
+        ));
+        (empty_data(entities, relationships), left[0], right[0])
+    }
+
+    #[test]
+    fn star_centrality_and_k_core() {
+        let (data, center, leaves) = star_fixture();
+        let betweenness = betweenness_centrality(&data, true);
+        assert!((betweenness[&center] - 1.0).abs() < 1e-9);
+        for leaf in &leaves {
+            assert!((betweenness[leaf] - 0.0).abs() < 1e-12);
+        }
+        let ranks = pagerank(&data, PageRankParams::default()).expect("pagerank");
+        let sum: f64 = ranks.ranks.values().sum();
+        assert!((sum - 1.0).abs() < PAGERANK_SUM_TOLERANCE, "sum={sum}");
+        assert!(
+            ranks
+                .ranks
+                .values()
+                .all(|value| value.is_finite() && *value > 0.0)
+        );
+        let tight = pagerank(
+            &data,
+            PageRankParams {
+                max_iterations: 200,
+                ..PageRankParams::default()
+            },
+        )
+        .expect("tight");
+        assert!(tight.converged);
+        let k_core = k_core_decomposition(&data);
+        assert_eq!(k_core.max_core, 1);
+        assert_eq!(k_core.core_numbers[&center], 1);
+        for leaf in &leaves {
+            assert_eq!(k_core.core_numbers[leaf], 1);
+        }
+    }
+
+    #[test]
+    fn path_normalized_betweenness() {
+        let (data, nodes) = path_fixture();
+        let betweenness = betweenness_centrality(&data, true);
+        let expected = [0.0, 0.5, 2.0 / 3.0, 0.5, 0.0];
+        for (index, id) in nodes.iter().enumerate() {
+            assert!(
+                (betweenness[id] - expected[index]).abs() < 1e-9,
+                "node {index}: got {} want {}",
+                betweenness[id],
+                expected[index]
+            );
+        }
+    }
+
+    #[test]
+    fn barbell_k_core_betweenness_and_communities() {
+        let (data, left_bridge, right_bridge) = barbell_fixture();
+        let k_core = k_core_decomposition(&data);
+        assert_eq!(k_core.max_core, 3);
+        for core in k_core.core_numbers.values() {
+            assert_eq!(*core, 3);
+        }
+        let betweenness = betweenness_centrality(&data, true);
+        let bridge_score = betweenness[&left_bridge].max(betweenness[&right_bridge]);
+        for (id, score) in &betweenness {
+            if *id == left_bridge || *id == right_bridge {
+                continue;
+            }
+            assert!(
+                *score < bridge_score,
+                "non-bridge {id} score {score} >= bridge {bridge_score}"
+            );
+        }
+        let communities = detect_communities(&data, None);
+        assert_eq!(communities.communities.len(), 2);
+        assert!(communities.modularity > 0.3, "Q={}", communities.modularity);
+        let sizes: Vec<usize> = communities
+            .communities
+            .iter()
+            .map(|community| community.members.len())
+            .collect();
+        assert_eq!(sizes, vec![4, 4]);
+    }
+
+    #[test]
+    fn empty_isolated_disconnected_pagerank_safe() {
+        let empty = empty_data(Vec::new(), Vec::new());
+        let empty_ranks = pagerank(&empty, PageRankParams::default()).expect("empty");
+        assert!(empty_ranks.ranks.is_empty());
+        assert!(empty_ranks.converged);
+        assert_eq!(betweenness_centrality(&empty, true).len(), 0);
+        assert_eq!(k_core_decomposition(&empty).max_core, 0);
+        let communities = detect_communities(&empty, None);
+        assert!(communities.communities.is_empty());
+        assert_eq!(communities.modularity, 0.0);
+
+        let inv = uid(80);
+        let alone = uid(1);
+        let isolated = empty_data(
+            vec![entity_with_id(alone, EntityKind::Person, "solo", 1, inv)],
+            Vec::new(),
+        );
+        let isolated_ranks = pagerank(&isolated, PageRankParams::default()).expect("iso");
+        assert!((isolated_ranks.ranks[&alone] - 1.0).abs() < 1e-12);
+        assert_eq!(betweenness_centrality(&isolated, true)[&alone], 0.0);
+        assert_eq!(k_core_decomposition(&isolated).core_numbers[&alone], 0);
+
+        let a = uid(1);
+        let b = uid(2);
+        let c = uid(3);
+        let disconnected = empty_data(
+            vec![
+                entity_with_id(a, EntityKind::Domain, "a.example", 1, inv),
+                entity_with_id(b, EntityKind::Domain, "b.example", 2, inv),
+                entity_with_id(c, EntityKind::Domain, "c.example", 3, inv),
+            ],
+            vec![edge_with_id(uid(10), a, b, "linked_to", 1, inv)],
+        );
+        let ranks = pagerank(&disconnected, PageRankParams::default()).expect("disc");
+        let sum: f64 = ranks.ranks.values().sum();
+        assert!((sum - 1.0).abs() < PAGERANK_SUM_TOLERANCE);
+        assert!(ranks.ranks.values().all(|value| value.is_finite()));
+        assert!(
+            !betweenness_centrality(&disconnected, true)
+                .values()
+                .any(|value| value.is_nan())
+        );
+    }
+
+    #[test]
+    fn centrality_and_communities_are_deterministic() {
+        let (data, _, _) = barbell_fixture();
+        let first = centrality_report(
+            &data,
+            PageRankParams::default(),
+            CentralitySort::PageRank,
+            None,
+        )
+        .expect("first");
+        let second = centrality_report(
+            &data,
+            PageRankParams::default(),
+            CentralitySort::PageRank,
+            None,
+        )
+        .expect("second");
+        assert_eq!(first, second);
+        let communities_a = detect_communities(&data, None);
+        let communities_b = detect_communities(&data, None);
+        assert_eq!(communities_a, communities_b);
+    }
+
+    #[test]
+    fn pagerank_rejects_invalid_damping() {
+        let (data, _, _) = star_fixture();
+        let err = pagerank(
+            &data,
+            PageRankParams {
+                damping: 1.0,
+                ..PageRankParams::default()
+            },
+        )
+        .expect_err("damping");
+        assert!(matches!(err, GraphIntelError::InvalidDamping(1.0)));
+    }
+
+    #[test]
+    fn centrality_as_of_and_redaction_zero_leakage() {
+        use crate::model::{
+            Marking, OBJECT_MARKING_FIELD, TemporalQuery, redact_investigation, snapshot_as_of,
+        };
+        use chrono::{TimeZone, Utc};
+
+        let inv = uid(90);
+        let public = uid(1);
+        let secret = uid(2);
+        let other = uid(3);
+        let mut data = empty_data(
+            vec![
+                entity_with_id(public, EntityKind::Domain, "public.example", 1, inv),
+                entity_with_id(secret, EntityKind::Domain, "secret.example", 2, inv),
+                entity_with_id(other, EntityKind::Ip, "192.0.2.9", 3, inv),
+            ],
+            vec![
+                edge_with_id(uid(10), public, other, "resolves_to", 1, inv),
+                edge_with_id(uid(11), secret, other, "resolves_to", 2, inv),
+            ],
+        );
+        data.entities[1]
+            .fields
+            .set(OBJECT_MARKING_FIELD, Marking::TlpRed.as_str());
+        data.relationships[0].valid_from = Some(
+            Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0)
+                .single()
+                .expect("from"),
+        );
+        data.relationships[0].valid_to = Some(
+            Utc.with_ymd_and_hms(2024, 6, 1, 0, 0, 0)
+                .single()
+                .expect("to"),
+        );
+        data.relationships[1].valid_from = Some(
+            Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0)
+                .single()
+                .expect("from"),
+        );
+
+        let before = snapshot_as_of(
+            &data,
+            TemporalQuery::new(
+                Utc.with_ymd_and_hms(2023, 6, 1, 0, 0, 0)
+                    .single()
+                    .expect("as_of"),
+                None,
+            ),
+        );
+        let before_report = centrality_report(
+            &before,
+            PageRankParams::default(),
+            CentralitySort::PageRank,
+            None,
+        )
+        .expect("before");
+        assert_eq!(before_report.edge_count, 0);
+
+        let mid = snapshot_as_of(
+            &data,
+            TemporalQuery::new(
+                Utc.with_ymd_and_hms(2024, 3, 1, 0, 0, 0)
+                    .single()
+                    .expect("as_of"),
+                None,
+            ),
+        );
+        let mid_report = centrality_report(
+            &mid,
+            PageRankParams::default(),
+            CentralitySort::PageRank,
+            None,
+        )
+        .expect("mid");
+        assert_eq!(mid_report.edge_count, 2);
+
+        let (redacted, _) = redact_investigation(&data, Marking::TlpGreen);
+        assert!(!redacted.entities.iter().any(|entity| entity.id == secret));
+        let redacted_report = centrality_report(
+            &redacted,
+            PageRankParams::default(),
+            CentralitySort::PageRank,
+            None,
+        )
+        .expect("redacted");
+        assert!(
+            !redacted_report
+                .entities
+                .iter()
+                .any(|entity| entity.entity_id == secret || entity.value.contains("secret"))
+        );
+        let redacted_communities = detect_communities(&redacted, None);
+        assert!(
+            !redacted_communities
+                .communities
+                .iter()
+                .any(|community| { community.members.contains(&secret) })
+        );
     }
 }

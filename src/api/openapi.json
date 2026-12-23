@@ -193,6 +193,43 @@
         }
       }
     },
+    "/v1/investigations/{id}/graph/centrality": {
+      "get": {
+        "summary": "PageRank, betweenness, and k-core centrality",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "top", "in": "query", "schema": { "type": "integer" } },
+          { "name": "directed", "in": "query", "schema": { "type": "boolean" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" }, "description": "TLP ceiling; redacts before analysis" }
+        ],
+        "responses": {
+          "200": { "description": "Centrality report" },
+          "400": { "description": "Invalid as_of / known_at / max_marking / damping" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/graph/communities": {
+      "get": {
+        "summary": "Deterministic Label Propagation communities",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "min_size", "in": "query", "schema": { "type": "integer" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" }, "description": "TLP ceiling; redacts before analysis" }
+        ],
+        "responses": {
+          "200": { "description": "Community report" },
+          "400": { "description": "Invalid as_of / known_at / max_marking" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
     "/v1/investigations/{id}/graph/diff": {
       "get": {
         "summary": "Diff relationships and property assertions between two valid-time snapshots",

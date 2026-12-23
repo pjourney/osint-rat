@@ -25,9 +25,9 @@ use crate::model::{
     redact_investigation, snapshot_as_of,
 };
 use crate::query::{
-    SearchAroundView, bridges_view, common_neighbors_view, components_view, list_objects,
-    object_view_for_ref, propose_actions, resolution_suggestion_views, search_around_view,
-    search_case_view, shortest_paths_view,
+    SearchAroundView, bridges_view, centrality_view, common_neighbors_view, communities_view,
+    components_view, list_objects, object_view_for_ref, propose_actions,
+    resolution_suggestion_views, search_around_view, search_case_view, shortest_paths_view,
 };
 use crate::storage::{SearchPage, Store};
 
@@ -161,6 +161,14 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
         .route(
             "/v1/investigations/{id}/graph/bridges",
             get(graph_bridges_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/graph/centrality",
+            get(graph_centrality_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/graph/communities",
+            get(graph_communities_handler),
         )
         .route(
             "/v1/investigations/{id}/graph/diff",
@@ -542,6 +550,23 @@ struct GraphBridgesQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct GraphCentralityQuery {
+    top: Option<usize>,
+    directed: Option<bool>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+    max_marking: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GraphCommunitiesQuery {
+    min_size: Option<usize>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+    max_marking: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct GraphDiffQuery {
     from: String,
     to: String,
@@ -563,22 +588,43 @@ fn workspace_as_of(
     as_of: Option<&str>,
     known_at: Option<&str>,
 ) -> ApiResult<Workspace> {
-    let Some(as_of) = as_of else {
-        if known_at.is_some() {
-            return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
-                "known_at requires as_of"
-            )));
+    workspace_as_of_redacted(data, as_of, known_at, None)
+}
+
+fn workspace_as_of_redacted(
+    data: InvestigationData,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+    max_marking: Option<&str>,
+) -> ApiResult<Workspace> {
+    let data = match as_of {
+        None => {
+            if known_at.is_some() {
+                return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+                    "known_at requires as_of"
+                )));
+            }
+            data
         }
-        return Ok(Workspace::new(data));
+        Some(as_of) => {
+            let valid_at = parse_rfc3339_query(as_of, "as_of")?;
+            let known_at = known_at
+                .map(|value| parse_rfc3339_query(value, "known_at"))
+                .transpose()?;
+            snapshot_as_of(&data, TemporalQuery::new(valid_at, known_at))
+        }
     };
-    let valid_at = parse_rfc3339_query(as_of, "as_of")?;
-    let known_at = known_at
-        .map(|value| parse_rfc3339_query(value, "known_at"))
-        .transpose()?;
-    Ok(Workspace::new(snapshot_as_of(
-        &data,
-        TemporalQuery::new(valid_at, known_at),
-    )))
+    let ceiling = match max_marking {
+        None => None,
+        Some(raw) => Some(Marking::parse(raw).map_err(|error| {
+            ApiError::bad_request(color_eyre::eyre::eyre!("invalid max_marking: {error}"))
+        })?),
+    };
+    let data = match ceiling {
+        Some(marking) => redact_investigation(&data, marking).0,
+        None => data,
+    };
+    Ok(Workspace::new(data))
 }
 
 async fn graph_path_handler(
@@ -662,6 +708,54 @@ async fn graph_bridges_handler(
         .map_err(ApiError::internal)?;
     let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
     Ok(Json(bridges_view(&workspace)))
+}
+
+async fn graph_centrality_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<GraphCentralityQuery>,
+) -> ApiResult<Json<crate::query::CentralityReportView>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = workspace_as_of_redacted(
+        data,
+        query.as_of.as_deref(),
+        query.known_at.as_deref(),
+        query.max_marking.as_deref(),
+    )?;
+    let report = centrality_view(&workspace, query.directed.unwrap_or(false), query.top)
+        .map_err(ApiError::bad_request)?;
+    Ok(Json(report))
+}
+
+async fn graph_communities_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<GraphCommunitiesQuery>,
+) -> ApiResult<Json<crate::query::CommunityReportView>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = workspace_as_of_redacted(
+        data,
+        query.as_of.as_deref(),
+        query.known_at.as_deref(),
+        query.max_marking.as_deref(),
+    )?;
+    Ok(Json(communities_view(&workspace, query.min_size)))
 }
 
 async fn graph_diff_handler(
@@ -1510,6 +1604,68 @@ mod tests {
             .await
             .expect("missing");
         assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
+        let centrality = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/centrality?top=5"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("centrality");
+        assert_eq!(centrality.status(), reqwest::StatusCode::OK);
+        let centrality_body: serde_json::Value =
+            serde_json::from_slice(&centrality.bytes().await.expect("bytes")).expect("json");
+        assert!(
+            centrality_body["entity_count"]
+                .as_u64()
+                .is_some_and(|count| count >= 1),
+            "{centrality_body}"
+        );
+        let communities = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/communities?min_size=1"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("communities");
+        assert_eq!(communities.status(), reqwest::StatusCode::OK);
+        let centrality_unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/graph/centrality"))
+            .send()
+            .await
+            .expect("centrality unauthorized");
+        assert_eq!(
+            centrality_unauthorized.status(),
+            reqwest::StatusCode::UNAUTHORIZED
+        );
+        let communities_unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/graph/communities"))
+            .send()
+            .await
+            .expect("communities unauthorized");
+        assert_eq!(
+            communities_unauthorized.status(),
+            reqwest::StatusCode::UNAUTHORIZED
+        );
+        let bad_marking = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/centrality?max_marking=secret"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad marking");
+        assert_eq!(bad_marking.status(), reqwest::StatusCode::BAD_REQUEST);
+        let bad_as_of = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/communities?as_of=yesterday"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad as_of");
+        assert_eq!(bad_as_of.status(), reqwest::StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

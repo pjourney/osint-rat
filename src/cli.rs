@@ -513,6 +513,43 @@ pub enum GraphCommand {
         #[arg(long)]
         known_at: Option<String>,
     },
+    /// PageRank, betweenness, and k-core centrality.
+    Centrality {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Limit to the top N entities (after PageRank sort).
+        #[arg(long)]
+        top: Option<usize>,
+        /// Treat relationships as directed (default: undirected co-linkage).
+        #[arg(long)]
+        directed: bool,
+        /// Valid-time as-of (RFC3339).
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339).
+        #[arg(long)]
+        known_at: Option<String>,
+        /// Marking ceiling (`tlp-clear` … `tlp-red`); redacts before analysis.
+        #[arg(long)]
+        max_marking: Option<String>,
+    },
+    /// Deterministic Label Propagation communities with modularity.
+    Communities {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Omit communities smaller than this size from the listing.
+        #[arg(long)]
+        min_size: Option<usize>,
+        /// Valid-time as-of (RFC3339).
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339).
+        #[arg(long)]
+        known_at: Option<String>,
+        /// Marking ceiling (`tlp-clear` … `tlp-red`); redacts before analysis.
+        #[arg(long)]
+        max_marking: Option<String>,
+    },
     /// Diff two valid-time snapshots of the graph/property bag.
     Diff {
         /// Investigation name, UUID, or unique UUID prefix.
@@ -3400,6 +3437,36 @@ fn graph_command(cli: &Cli, command: &GraphCommand) -> Result<()> {
             as_of,
             known_at,
         } => graph_bridges_command(cli, investigation, as_of.as_deref(), known_at.as_deref()),
+        GraphCommand::Centrality {
+            investigation,
+            top,
+            directed,
+            as_of,
+            known_at,
+            max_marking,
+        } => graph_centrality_command(
+            cli,
+            investigation,
+            *top,
+            *directed,
+            as_of.as_deref(),
+            known_at.as_deref(),
+            max_marking.as_deref(),
+        ),
+        GraphCommand::Communities {
+            investigation,
+            min_size,
+            as_of,
+            known_at,
+            max_marking,
+        } => graph_communities_command(
+            cli,
+            investigation,
+            *min_size,
+            as_of.as_deref(),
+            known_at.as_deref(),
+            max_marking.as_deref(),
+        ),
         GraphCommand::Diff {
             investigation,
             from,
@@ -3453,21 +3520,38 @@ fn load_workspace_as_of(
     as_of: Option<&str>,
     known_at: Option<&str>,
 ) -> Result<Workspace> {
+    load_workspace_as_of_redacted(store, investigation_id, as_of, known_at, None)
+}
+
+fn load_workspace_as_of_redacted(
+    store: &Store,
+    investigation_id: Uuid,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+    max_marking: Option<&str>,
+) -> Result<Workspace> {
     let data = store.load_investigation(investigation_id)?;
-    let Some(as_of) = as_of else {
-        if known_at.is_some() {
-            return Err(user_err(
-                "--known-at requires --as-of (transaction time is only meaningful with a valid-time)",
-            ));
+    let data = match as_of {
+        None => {
+            if known_at.is_some() {
+                return Err(user_err(
+                    "--known-at requires --as-of (transaction time is only meaningful with a valid-time)",
+                ));
+            }
+            data
         }
-        return Ok(Workspace::new(data));
+        Some(as_of) => {
+            let valid_at = parse_rfc3339_arg(as_of, "--as-of")?;
+            let known_at = parse_optional_rfc3339(known_at, "--known-at")?;
+            snapshot_as_of(&data, TemporalQuery::new(valid_at, known_at))
+        }
     };
-    let valid_at = parse_rfc3339_arg(as_of, "--as-of")?;
-    let known_at = parse_optional_rfc3339(known_at, "--known-at")?;
-    Ok(Workspace::new(snapshot_as_of(
-        &data,
-        TemporalQuery::new(valid_at, known_at),
-    )))
+    let ceiling = parse_max_marking(max_marking)?;
+    let data = match ceiling {
+        Some(marking) => crate::model::redact_investigation(&data, marking).0,
+        None => data,
+    };
+    Ok(Workspace::new(data))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3657,6 +3741,105 @@ fn graph_bridges_command(
         println!(
             "  artic {} {}  degree={}  components_created={}",
             reference, point.value, point.degree, point.components_created
+        );
+    }
+    Ok(())
+}
+
+fn graph_centrality_command(
+    cli: &Cli,
+    query: &str,
+    top: Option<usize>,
+    directed: bool,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+    max_marking: Option<&str>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let workspace = load_workspace_as_of_redacted(
+        &runtime.store,
+        investigation.id,
+        as_of,
+        known_at,
+        max_marking,
+    )?;
+    let report = crate::query::centrality_view(&workspace, directed, top).map_err(user_err)?;
+    if cli.json {
+        return print_json(&report);
+    }
+    println!(
+        "CENTRALITY  entities={}  edges={}  max_core={}  iterations={}  converged={}",
+        report.entity_count,
+        report.edge_count,
+        report.max_core,
+        report.iterations,
+        report.converged
+    );
+    for entity in &report.entities {
+        println!(
+            "  {:<6} {:<10} {:<24} deg={}  pr={:.6}  betw={:.4}  core={}",
+            entity.reference,
+            entity.kind,
+            entity.value,
+            entity.degree,
+            entity.pagerank,
+            entity.betweenness,
+            entity.core_number
+        );
+    }
+    Ok(())
+}
+
+fn graph_communities_command(
+    cli: &Cli,
+    query: &str,
+    min_size: Option<usize>,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+    max_marking: Option<&str>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let workspace = load_workspace_as_of_redacted(
+        &runtime.store,
+        investigation.id,
+        as_of,
+        known_at,
+        max_marking,
+    )?;
+    let report = crate::query::communities_view(&workspace, min_size);
+    if cli.json {
+        return print_json(&report);
+    }
+    println!(
+        "COMMUNITIES  listed={}  modularity={:.4}  entities={}  edges={}  converged={}",
+        report.communities.len(),
+        report.modularity,
+        report.entity_count,
+        report.edge_count,
+        report.converged
+    );
+    for community in &report.communities {
+        let members: Vec<String> = community
+            .members
+            .iter()
+            .map(|member| {
+                if member.reference.is_empty() {
+                    member.value.clone()
+                } else {
+                    member.reference.clone()
+                }
+            })
+            .collect();
+        println!(
+            "  #{} size={} internal={} external={} conductance={:.3}  {}",
+            community.id,
+            community.members.len(),
+            community.internal_edges,
+            community.external_edges,
+            community.conductance,
+            members.join(",")
         );
     }
     Ok(())
@@ -4480,6 +4663,41 @@ mod tests {
             graph_bridges.command,
             Some(Command::Graph {
                 command: GraphCommand::Bridges { .. }
+            })
+        ));
+        let graph_centrality = Cli::try_parse_from([
+            "os-int",
+            "graph",
+            "centrality",
+            "Case",
+            "--top",
+            "5",
+            "--directed",
+            "--max-marking",
+            "tlp-green",
+        ])
+        .expect("graph centrality");
+        assert!(matches!(
+            graph_centrality.command,
+            Some(Command::Graph {
+                command: GraphCommand::Centrality {
+                    top: Some(5),
+                    directed: true,
+                    max_marking: Some(ref marking),
+                    ..
+                }
+            }) if marking == "tlp-green"
+        ));
+        let graph_communities =
+            Cli::try_parse_from(["os-int", "graph", "communities", "Case", "--min-size", "2"])
+                .expect("graph communities");
+        assert!(matches!(
+            graph_communities.command,
+            Some(Command::Graph {
+                command: GraphCommand::Communities {
+                    min_size: Some(2),
+                    ..
+                }
             })
         ));
         let search = Cli::try_parse_from([
