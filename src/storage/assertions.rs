@@ -135,16 +135,22 @@ fn find_idempotent_active(
          ORDER BY asserted_at DESC, id ASC",
     )?;
     let rows = statement.query_map(params![id(&input.entity_id), key], map_assertion)?;
+    let mut actives = Vec::new();
     for row in rows {
-        let assertion = row?;
-        if assertion.value == input.value
-            && assertion.provenance == input.provenance
-            && assertion.source_id == input.source_id
-        {
-            return Ok(Some(assertion));
-        }
+        actives.push(row?);
     }
-    Ok(None)
+    // Competing actives (for example after merge) must be resolved, not treated as a no-op.
+    let [existing] = actives.as_slice() else {
+        return Ok(None);
+    };
+    if existing.value == input.value
+        && existing.provenance == input.provenance
+        && existing.source_id == input.source_id
+    {
+        Ok(Some(existing.clone()))
+    } else {
+        Ok(None)
+    }
 }
 
 fn list_active_ids_for_key(
@@ -247,6 +253,21 @@ pub(crate) fn insert_assertion_record(
             opt_ts(&assertion.superseded_at),
             opt_id(&assertion.superseded_by),
         ],
+    )?;
+    Ok(())
+}
+
+/// Fills `superseded_by` after every assertion row exists (import two-pass write).
+pub(crate) fn apply_assertion_superseded_by(
+    connection: &Connection,
+    assertion: &PropertyAssertion,
+) -> rusqlite::Result<()> {
+    let Some(superseded_by) = assertion.superseded_by else {
+        return Ok(());
+    };
+    connection.execute(
+        "UPDATE property_assertions SET superseded_by = ?2 WHERE id = ?1",
+        params![id(&assertion.id), id(&superseded_by)],
     )?;
     Ok(())
 }
@@ -579,6 +600,83 @@ mod tests {
             .find(|entity| entity.id == left)
             .expect("canonical");
         assert_eq!(canonical.fields.get("owner"), Some("Alice"));
+    }
+
+    #[test]
+    fn post_merge_conflict_resolves_via_assert_property() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Resolve merge conflict", "")
+            .expect("investigation");
+        let left = store
+            .add_entity(
+                investigation.id,
+                EntityKind::Domain,
+                "example.com",
+                Provenance::Collected,
+                None,
+            )
+            .expect("left");
+        let right = store
+            .add_entity(
+                investigation.id,
+                EntityKind::Hostname,
+                "example.com",
+                Provenance::External,
+                None,
+            )
+            .expect("right");
+        store
+            .assert_property(
+                investigation.id,
+                NewPropertyAssertion::new(left, "owner", "Alice", Provenance::Collected),
+            )
+            .expect("left assert");
+        store
+            .assert_property(
+                investigation.id,
+                NewPropertyAssertion::new(right, "owner", "Bob", Provenance::External),
+            )
+            .expect("right assert");
+        store
+            .resolve_entities(
+                investigation.id,
+                &[left, right],
+                left,
+                "same host",
+                "tester",
+            )
+            .expect("merge");
+        let competing = store
+            .list_property_assertions(left, false)
+            .expect("competing");
+        assert_eq!(competing.len(), 2);
+        store
+            .assert_property(
+                investigation.id,
+                NewPropertyAssertion::new(left, "owner", "Bob", Provenance::External),
+            )
+            .expect("resolve conflict");
+        let active = store
+            .list_property_assertions(left, false)
+            .expect("active after resolve");
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].value, "Bob");
+        assert_eq!(active[0].provenance, Provenance::External);
+        let history = store.list_property_assertions(left, true).expect("history");
+        assert!(history.len() >= 3);
+        assert!(
+            history
+                .iter()
+                .any(|assertion| assertion.value == "Alice" && !assertion.is_active())
+        );
+        let data = store.load_investigation(investigation.id).expect("load");
+        let canonical = data
+            .entities
+            .iter()
+            .find(|entity| entity.id == left)
+            .expect("canonical");
+        assert_eq!(canonical.fields.get("owner"), Some("Bob"));
     }
 
     #[test]

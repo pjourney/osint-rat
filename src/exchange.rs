@@ -1068,6 +1068,110 @@ mod tests {
     }
 
     #[test]
+    fn format5_import_allows_superseded_assertion_before_successor() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let fixture_dir = directory.path().join("order");
+        fs::create_dir_all(&fixture_dir).expect("dirs");
+        let stamp = crate::model::now();
+        let later = stamp + chrono::Duration::seconds(1);
+        let investigation_id = uuid::Uuid::new_v4();
+        let entity_id = uuid::Uuid::new_v4();
+        let old_id = uuid::Uuid::from_u128(1);
+        let new_id = uuid::Uuid::from_u128(2);
+        let mut fields = crate::model::Fields::new();
+        fields.push("registrar", "New Co");
+        let mut data = crate::model::InvestigationData::empty(crate::model::Investigation {
+            id: investigation_id,
+            name: "order fk".into(),
+            description: String::new(),
+            tags: Vec::new(),
+            marking: crate::model::Marking::Unmarked,
+            created_at: stamp,
+            updated_at: later,
+        });
+        data.entities.push(crate::model::Entity {
+            id: entity_id,
+            investigation_id,
+            seq: 1,
+            kind: crate::model::EntityKind::Domain,
+            value: "example.com".into(),
+            label: String::new(),
+            notes: String::new(),
+            provenance: crate::model::Provenance::Collected,
+            fields,
+            source_ids: Vec::new(),
+            created_at: stamp,
+            updated_at: later,
+        });
+        data.property_assertions = vec![
+            crate::model::PropertyAssertion {
+                id: old_id,
+                investigation_id,
+                entity_id,
+                key: "registrar".into(),
+                value: "Old Co".into(),
+                provenance: crate::model::Provenance::Collected,
+                confidence: crate::model::Confidence::Unknown,
+                source_id: None,
+                asserted_by: String::new(),
+                asserted_at: stamp,
+                superseded_at: Some(later),
+                superseded_by: Some(new_id),
+            },
+            crate::model::PropertyAssertion {
+                id: new_id,
+                investigation_id,
+                entity_id,
+                key: "registrar".into(),
+                value: "New Co".into(),
+                provenance: crate::model::Provenance::Analyst,
+                confidence: crate::model::Confidence::Unknown,
+                source_id: None,
+                asserted_by: String::new(),
+                asserted_at: later,
+                superseded_at: None,
+                superseded_by: None,
+            },
+        ];
+        let manifest = ArchiveManifest {
+            format: "os-int-investigation".into(),
+            format_version: 5,
+            exported_at: later.to_rfc3339(),
+            data,
+        };
+        fs::write(
+            fixture_dir.join(MANIFEST_NAME),
+            serde_json::to_string_pretty(&manifest).expect("json"),
+        )
+        .expect("write");
+        let mut store = Store::open_in_memory().expect("store");
+        let paths = crate::paths::AppPaths::new(
+            directory.path().join("cfg"),
+            directory.path().join("data"),
+        );
+        paths.ensure_dirs().expect("dirs");
+        let imported =
+            import_investigation(&mut store, &fixture_dir, &paths, false).expect("import ordered");
+        let loaded = store
+            .load_investigation(imported.investigation.id)
+            .expect("load");
+        assert_eq!(loaded.property_assertions.len(), 2);
+        let old = loaded
+            .property_assertions
+            .iter()
+            .find(|assertion| assertion.value == "Old Co")
+            .expect("old");
+        let new = loaded
+            .property_assertions
+            .iter()
+            .find(|assertion| assertion.value == "New Co")
+            .expect("new");
+        assert_eq!(old.superseded_by, Some(new.id));
+        assert!(old.superseded_at.is_some());
+        assert!(new.is_active());
+    }
+
+    #[test]
     fn format5_import_rejects_invalid_assertion_provenance() {
         let directory = tempfile::tempdir().expect("tempdir");
         let fixture_dir = directory.path().join("bad");

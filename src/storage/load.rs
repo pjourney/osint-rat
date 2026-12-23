@@ -10,7 +10,8 @@ use super::activity::{
     list_proposals,
 };
 use super::assertions::{
-    insert_assertion_record, list_investigation_assertions, synthesize_assertions_from_entity,
+    apply_assertion_superseded_by, insert_assertion_record, list_investigation_assertions,
+    synthesize_assertions_from_entity,
 };
 use super::audit::{insert_audit_record, list_audit};
 use super::collaboration::{ensure_importer_owner, insert_member_record, list_members};
@@ -129,8 +130,15 @@ impl Store {
             }
             data.property_assertions.clone()
         };
+        // Insert every row first with superseded_by unset so array order cannot
+        // trip the self-referential FK when a superseded assertion precedes its successor.
         for assertion in &assertions {
-            insert_assertion_record(&transaction, assertion)?;
+            let mut pending = assertion.clone();
+            pending.superseded_by = None;
+            insert_assertion_record(&transaction, &pending)?;
+        }
+        for assertion in &assertions {
+            apply_assertion_superseded_by(&transaction, assertion)?;
         }
         for link in &data.page_entities {
             transaction.execute(

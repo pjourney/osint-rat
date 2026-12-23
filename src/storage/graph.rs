@@ -66,37 +66,6 @@ pub(crate) fn upsert_entity(
     Ok((entity_id, true))
 }
 
-/// Merges `fields` into an entity's metadata; new values replace existing values for the same key.
-/// Prefer [`super::assertions::assert_fields_on`] when provenance must be recorded.
-#[allow(dead_code)]
-pub(crate) fn merge_entity_fields(
-    connection: &Connection,
-    entity_id: Uuid,
-    fields: &Fields,
-) -> rusqlite::Result<()> {
-    if fields.is_empty() {
-        return Ok(());
-    }
-    let current: String = connection.query_row(
-        "SELECT fields FROM entities WHERE id = ?1",
-        params![id(&entity_id)],
-        |row| row.get(0),
-    )?;
-    let mut merged: Fields = serde_json::from_str(&current).unwrap_or_default();
-    for (key, value) in fields.iter() {
-        if let Some(slot) = merged.0.iter_mut().find(|(existing, _)| existing == key) {
-            slot.1 = value.to_string();
-        } else {
-            merged.push(key, value);
-        }
-    }
-    connection.execute(
-        "UPDATE entities SET fields = ?2 WHERE id = ?1",
-        params![id(&entity_id), json(&merged)],
-    )?;
-    Ok(())
-}
-
 pub(crate) fn link_entity_source(
     connection: &Connection,
     entity_id: Uuid,
