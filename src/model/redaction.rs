@@ -249,17 +249,30 @@ pub fn redact_investigation(
     counts.hypothesis_evidence =
         (before_hypothesis_evidence - out.hypothesis_evidence.len()) as u64;
 
+    let stripped_audit_targets: HashSet<Uuid> = stripped_entities
+        .iter()
+        .chain(stripped_sources.iter())
+        .chain(stripped_findings.iter())
+        .chain(stripped_notes.iter())
+        .chain(stripped_events.iter())
+        .chain(stripped_hypotheses.iter())
+        .copied()
+        .collect();
     let before_audit = out.audit.len();
     out.audit.retain(|entry| {
-        !entry.target_ids.iter().any(|id| {
-            stripped_entities.contains(id)
-                || stripped_sources.contains(id)
-                || stripped_hypotheses.contains(id)
-        })
+        !entry
+            .target_ids
+            .iter()
+            .any(|id| stripped_audit_targets.contains(id))
     });
     counts.audit_entries = (before_audit - out.audit.len()) as u64;
 
-    scrub_foreign_keys(&mut out, &stripped_entities, &stripped_sources);
+    scrub_foreign_keys(
+        &mut out,
+        &stripped_entities,
+        &stripped_sources,
+        &stripped_audit_targets,
+    );
     scrub_resolutions(&mut out, &stripped_entities);
     scrub_page_entities(&mut out, &stripped_entities);
     scrub_artifacts(&mut out, &stripped_sources);
@@ -313,6 +326,7 @@ fn scrub_foreign_keys(
     data: &mut InvestigationData,
     stripped_entities: &HashSet<Uuid>,
     stripped_sources: &HashSet<Uuid>,
+    stripped_audit_targets: &HashSet<Uuid>,
 ) {
     for entity in &mut data.entities {
         entity
@@ -362,7 +376,7 @@ fn scrub_foreign_keys(
     for entry in &mut data.audit {
         entry
             .target_ids
-            .retain(|id| !stripped_entities.contains(id) && !stripped_sources.contains(id));
+            .retain(|id| !stripped_audit_targets.contains(id));
     }
 }
 
@@ -1138,6 +1152,7 @@ mod tests {
         };
         let red_source = Uuid::from_u128(23);
         let clear_source = Uuid::from_u128(20);
+        let red_finding = Uuid::from_u128(43);
         data.hypotheses = vec![red_hypothesis.clone(), clear_hypothesis.clone()];
         data.hypothesis_evidence = vec![
             HypothesisEvidence {
@@ -1176,19 +1191,71 @@ mod tests {
                 provenance: Provenance::Analyst,
                 created_at: stamp,
             },
+            HypothesisEvidence {
+                id: Uuid::from_u128(213),
+                investigation_id: data.investigation.id,
+                hypothesis_id: clear_hypothesis.id,
+                evidence_kind: EvidenceKind::Finding,
+                evidence_id: red_finding,
+                stance: EvidenceStance::Supports,
+                weight: EvidenceWeight::Medium,
+                rationale: "should drop with red finding".into(),
+                provenance: Provenance::Analyst,
+                created_at: stamp,
+            },
         ];
+        let identity = Identity {
+            user_id: "analyst".into(),
+            machine_name: "lab".into(),
+        };
+        let next_seq = data.audit.iter().map(|entry| entry.seq).max().unwrap_or(0) + 1;
+        let mut linked_red_finding = AuditEntry::new(
+            data.investigation.id,
+            next_seq,
+            &identity,
+            AuditKind::HypothesisEvidenceLinked,
+            format!(
+                "linked finding {red_finding} to hypothesis {}",
+                clear_hypothesis.id
+            ),
+            Fields::new(),
+            vec![clear_hypothesis.id, red_finding],
+        );
+        linked_red_finding.id = Uuid::from_u128(214);
+        linked_red_finding.occurred_at = stamp;
+        data.audit.push(linked_red_finding);
+        reseal_audit_entries(&mut data.audit);
+        let audit_before = data.audit.len();
         let (redacted, manifest) = redact_investigation(&data, Marking::TlpGreen);
         let json = serde_json::to_string(&redacted).expect("serialize");
         assert!(
             !json.contains(CANARY_RED),
             "red canary leaked via hypothesis"
         );
+        assert!(!json.contains(&red_finding.to_string()));
         assert_eq!(redacted.hypotheses.len(), 1);
         assert_eq!(redacted.hypotheses[0].title, "clear hypothesis");
         assert_eq!(redacted.hypothesis_evidence.len(), 1);
         assert_eq!(redacted.hypothesis_evidence[0].evidence_id, clear_source);
         assert_eq!(manifest.counts.hypotheses, 1);
-        assert_eq!(manifest.counts.hypothesis_evidence, 2);
+        assert_eq!(manifest.counts.hypothesis_evidence, 3);
+        assert!(
+            redacted
+                .audit
+                .iter()
+                .all(|entry| !entry.target_ids.contains(&red_finding)),
+            "audit retained a target pointing at the stripped red finding"
+        );
+        assert!(
+            !redacted
+                .audit
+                .iter()
+                .any(|entry| entry.kind == AuditKind::HypothesisEvidenceLinked),
+            "HypothesisEvidenceLinked audit for red finding survived redaction"
+        );
+        assert!(manifest.counts.audit_entries >= 1);
+        assert!(redacted.audit.len() < audit_before);
+        assert!(verify_audit_chain(&redacted.audit).valid);
     }
 
     #[test]
