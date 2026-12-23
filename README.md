@@ -88,7 +88,7 @@ cargo binstall --git https://github.com/pjourney/osint-rat
 
 Windows: download the `os-int-x86_64-pc-windows-msvc.zip` asset from [Releases](https://github.com/pjourney/osint-rat/releases) and verify the `.sha256` file. Details, Homebrew tap notes, and source builds: [docs/install.md](docs/install.md).
 
-From source (Rust **1.88+**, edition 2024; SQLite is bundled):
+From source (Rust **1.89+**, edition 2024; SQLite is bundled):
 
 ```bash
 cargo install --git https://github.com/pjourney/osint-rat

@@ -15,7 +15,7 @@ Thanks for considering a contribution. os-int is a terminal workbench for public
 
 ## Development setup
 
-Rust **1.88** or newer (edition 2024).
+Rust **1.89** or newer (edition 2024).
 
 ```bash
 git clone https://github.com/pjourney/osint-rat.git
