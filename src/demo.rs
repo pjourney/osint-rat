@@ -233,6 +233,7 @@ fn source(
         provenance: Provenance::Collected,
         page_id: Some(PAGE),
         job_id: None,
+        admiralty: None,
     }
 }
 
@@ -526,6 +527,7 @@ fn findings(timestamp: Timestamp) -> Vec<Finding> {
             provenance: Provenance::Collected,
             source_ids: vec![SOURCE_DNS],
             marking: Marking::Unmarked,
+            admiralty: None,
             created_at: timestamp,
             updated_at: timestamp,
         },
@@ -540,6 +542,7 @@ fn findings(timestamp: Timestamp) -> Vec<Finding> {
             provenance: Provenance::Collected,
             source_ids: vec![SOURCE_HTTP],
             marking: Marking::Unmarked,
+            admiralty: None,
             created_at: timestamp,
             updated_at: timestamp,
         },
@@ -554,6 +557,7 @@ fn findings(timestamp: Timestamp) -> Vec<Finding> {
             provenance: Provenance::Collected,
             source_ids: vec![SOURCE_TLS],
             marking: Marking::Unmarked,
+            admiralty: None,
             created_at: timestamp,
             updated_at: timestamp,
         },

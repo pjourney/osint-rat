@@ -2,7 +2,10 @@
 //! implementing `ReportRenderer`.
 
 use crate::files::{InvestigationFiles, StoredBlob, sha256_hex};
-use crate::model::{Finding, Provenance, RedactionManifest, Workspace, ach_matrix, now};
+use crate::model::{
+    CorroborationStatus, Finding, Provenance, RedactionManifest, Workspace, ach_matrix,
+    analyze_corroboration, now,
+};
 use crate::paths::sanitize_filename;
 use crate::sanitize::sanitize_text;
 
@@ -75,6 +78,7 @@ pub fn render_markdown_with_redaction(
         }
     }
     write_ach_matrix(&mut out, workspace);
+    write_corroboration(&mut out, workspace);
     out.push_str("## Entities\n\n");
     for entity in &workspace.data.entities {
         out.push_str(&format!(
@@ -120,6 +124,9 @@ pub fn render_markdown_with_redaction(
             source.provenance.label(),
             source.retrieved_at.to_rfc3339()
         ));
+        if let Some(grade) = source.admiralty {
+            out.push_str(&format!("- Admiralty: [{}]\n", grade.as_str()));
+        }
         if let Some(url) = &source.url {
             out.push_str(&format!("- URL: {url}\n"));
         }
@@ -181,8 +188,12 @@ pub fn render_markdown_with_redaction(
     }
     out.push_str("## Sources\n\n");
     for source in &workspace.data.sources {
+        let grade = source
+            .admiralty
+            .map(|rating| format!(" [{}]", rating.as_str()))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "- [{}] {} ({})\n",
+            "- [{}] {} ({}){grade}\n",
             source.short_ref(),
             sanitize_text(&source.title),
             source.provenance.as_str()
@@ -278,9 +289,13 @@ fn write_finding(out: &mut String, workspace: &Workspace, finding: &Finding) {
         Provenance::Collected => " — collected",
         Provenance::External => " — original material",
     };
+    let grade = finding
+        .admiralty
+        .map(|rating| format!(" [{}]", rating.as_str()))
+        .unwrap_or_default();
     let refs = workspace.format_source_refs(&finding.source_ids);
     out.push_str(&format!(
-        "### {} {}\n\n{}  \nConfidence: {}{badge}  \nSources: {}\n\n",
+        "### {} {}{grade}\n\n{}  \nConfidence: {}{badge}  \nSources: {}\n\n",
         finding.short_ref(),
         sanitize_text(&finding.title),
         sanitize_text(&finding.details),
@@ -291,6 +306,44 @@ fn write_finding(out: &mut String, workspace: &Workspace, finding: &Finding) {
             refs
         }
     ));
+}
+
+fn write_corroboration(out: &mut String, workspace: &Workspace) {
+    let report = analyze_corroboration(&workspace.data);
+    let has_signal = report.corroborated > 0
+        || report.single_origin_echo > 0
+        || report.circular_warning_count > 0;
+    if !has_signal {
+        return;
+    }
+    out.push_str("## Corroboration & Circular Reporting\n\n");
+    out.push_str(&format!(
+        "{} corroborated claim(s), {} single-origin echo(s), {} warning(s).\n\n",
+        report.corroborated, report.single_origin_echo, report.circular_warning_count
+    ));
+    for claim in &report.claims {
+        if claim.status == CorroborationStatus::Uncorroborated && claim.circular_warnings.is_empty()
+        {
+            continue;
+        }
+        let grade = claim
+            .strongest_admiralty
+            .map(|rating| format!(" [{}]", rating.as_str()))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "- {} {}{} — {} ({} origin(s), {} source(s))\n",
+            claim.kind.as_str(),
+            claim.claim_key,
+            grade,
+            claim.status.label(),
+            claim.distinct_origins,
+            claim.distinct_sources
+        ));
+        for warning in &claim.circular_warnings {
+            out.push_str(&format!("  - warning: {}\n", sanitize_text(warning)));
+        }
+    }
+    out.push('\n');
 }
 
 fn write_diagnostics(out: &mut String, workspace: &Workspace) {
@@ -474,6 +527,7 @@ mod tests {
             provenance: Provenance::Agent,
             source_ids: Vec::new(),
             marking: Marking::Unmarked,
+            admiralty: None,
             created_at: now(),
             updated_at: now(),
         });
@@ -526,6 +580,7 @@ mod tests {
             provenance: Provenance::Collected,
             page_id: None,
             job_id: None,
+            admiralty: None,
         });
         let actual = render_markdown(&workspace);
         assert!(actual.contains("spf missing"));

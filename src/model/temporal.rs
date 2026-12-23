@@ -309,6 +309,7 @@ mod tests {
             superseded_by: None,
             valid_from,
             valid_to,
+            admiralty: None,
         }
     }
 

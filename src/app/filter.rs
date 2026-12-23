@@ -615,6 +615,7 @@ mod tests {
             provenance: Provenance::Agent,
             page_id: None,
             job_id: None,
+            admiralty: None,
         };
         let mut data = InvestigationData::empty(Investigation {
             id: uuid::Uuid::nil(),

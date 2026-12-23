@@ -4,11 +4,11 @@ use color_eyre::eyre::{Result, eyre};
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
-use super::rows::{RowExt, id, opt_id, opt_ts, ts};
+use super::rows::{RowExt, id, opt_admiralty_text, opt_id, opt_ts, ts};
 use super::{Store, touch_investigation};
 use crate::model::{
-    AuditKind, Confidence, Fields, NewPropertyAssertion, PropertyAssertion, PropertyConflict,
-    Provenance, Timestamp, ValidityWindow, detect_property_conflicts,
+    AdmiraltyRating, AuditKind, Confidence, Fields, NewPropertyAssertion, PropertyAssertion,
+    PropertyConflict, Provenance, Timestamp, ValidityWindow, detect_property_conflicts,
 };
 
 /// Appends assertions for every field, keeping `entities.fields` in sync.
@@ -96,12 +96,16 @@ fn assert_one(
     let asserted_at = input.asserted_at_or_now();
     let stamp = ts(&asserted_at);
     let prior_ids = list_active_ids_for_key(connection, input.entity_id, key)?;
+    if let Some(rating) = input.admiralty {
+        AdmiraltyRating::parse(rating.as_str())
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+    }
     connection.execute(
         "INSERT INTO property_assertions (
             id, investigation_id, entity_id, key, value, provenance, confidence,
             source_id, asserted_by, asserted_at, superseded_at, superseded_by,
-            valid_from, valid_to
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, NULL, ?11, ?12)",
+            valid_from, valid_to, admiralty
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, NULL, ?11, ?12, ?13)",
         params![
             id(&assertion_id),
             id(&investigation_id),
@@ -115,6 +119,7 @@ fn assert_one(
             stamp,
             opt_ts(&input.valid_from),
             opt_ts(&input.valid_to),
+            opt_admiralty_text(&input.admiralty),
         ],
     )?;
     for prior_id in &prior_ids {
@@ -137,7 +142,7 @@ fn find_idempotent_active(
     let mut statement = connection.prepare(
         "SELECT id, investigation_id, entity_id, key, value, provenance, confidence,
                 source_id, asserted_by, asserted_at, superseded_at, superseded_by,
-                valid_from, valid_to
+                valid_from, valid_to, admiralty
          FROM property_assertions
          WHERE entity_id = ?1 AND key = ?2 AND superseded_at IS NULL
          ORDER BY asserted_at DESC, id ASC",
@@ -204,14 +209,14 @@ pub(crate) fn list_property_assertions_on(
     let sql = if include_history {
         "SELECT id, investigation_id, entity_id, key, value, provenance, confidence,
                 source_id, asserted_by, asserted_at, superseded_at, superseded_by,
-                valid_from, valid_to
+                valid_from, valid_to, admiralty
          FROM property_assertions
          WHERE entity_id = ?1
          ORDER BY key ASC, asserted_at DESC, id ASC"
     } else {
         "SELECT id, investigation_id, entity_id, key, value, provenance, confidence,
                 source_id, asserted_by, asserted_at, superseded_at, superseded_by,
-                valid_from, valid_to
+                valid_from, valid_to, admiralty
          FROM property_assertions
          WHERE entity_id = ?1 AND superseded_at IS NULL
          ORDER BY key ASC, asserted_at DESC, id ASC"
@@ -228,7 +233,7 @@ pub(crate) fn list_investigation_assertions(
     let mut statement = connection.prepare(
         "SELECT id, investigation_id, entity_id, key, value, provenance, confidence,
                 source_id, asserted_by, asserted_at, superseded_at, superseded_by,
-                valid_from, valid_to
+                valid_from, valid_to, admiralty
          FROM property_assertions
          WHERE investigation_id = ?1
          ORDER BY entity_id ASC, key ASC, asserted_at DESC, id ASC",
@@ -248,12 +253,16 @@ pub(crate) fn insert_assertion_record(
     ValidityWindow::new(assertion.valid_from, assertion.valid_to).map_err(|error| {
         rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(error.message)))
     })?;
+    if let Some(rating) = assertion.admiralty {
+        AdmiraltyRating::parse(rating.as_str())
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+    }
     connection.execute(
         "INSERT INTO property_assertions (
             id, investigation_id, entity_id, key, value, provenance, confidence,
             source_id, asserted_by, asserted_at, superseded_at, superseded_by,
-            valid_from, valid_to
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            valid_from, valid_to, admiralty
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             id(&assertion.id),
             id(&assertion.investigation_id),
@@ -269,6 +278,7 @@ pub(crate) fn insert_assertion_record(
             opt_id(&assertion.superseded_by),
             opt_ts(&assertion.valid_from),
             opt_ts(&assertion.valid_to),
+            opt_admiralty_text(&assertion.admiralty),
         ],
     )?;
     Ok(())
@@ -333,6 +343,7 @@ pub(crate) fn synthesize_assertions_from_entity(
             superseded_by: None,
             valid_from: None,
             valid_to: None,
+            admiralty: None,
         })
         .collect()
 }
@@ -357,6 +368,7 @@ fn map_assertion(row: &rusqlite::Row<'_>) -> rusqlite::Result<PropertyAssertion>
         superseded_by: row.opt_uuid(11)?,
         valid_from: row.opt_timestamp(12)?,
         valid_to: row.opt_timestamp(13)?,
+        admiralty: row.opt_admiralty(14)?,
     })
 }
 
@@ -368,7 +380,7 @@ fn load_assertion(
         .query_row(
             "SELECT id, investigation_id, entity_id, key, value, provenance, confidence,
                     source_id, asserted_by, asserted_at, superseded_at, superseded_by,
-                    valid_from, valid_to
+                    valid_from, valid_to, admiralty
              FROM property_assertions WHERE id = ?1",
             params![id(&assertion_id)],
             map_assertion,
@@ -377,6 +389,57 @@ fn load_assertion(
 }
 
 impl Store {
+    /// Sets or clears the NATO Admiralty grade on a property assertion. Provenance is never changed.
+    pub fn set_assertion_admiralty(
+        &mut self,
+        assertion_id: Uuid,
+        admiralty: Option<AdmiraltyRating>,
+    ) -> Result<PropertyAssertion> {
+        if let Some(rating) = admiralty {
+            AdmiraltyRating::parse(rating.as_str()).map_err(|error| eyre!("{error}"))?;
+        }
+        self.assert_can_mutate_record("property_assertions", assertion_id)?;
+        let identity = self.identity().clone();
+        let transaction = self.connection_mut().transaction()?;
+        let investigation_id: Uuid = transaction.query_row(
+            "SELECT investigation_id FROM property_assertions WHERE id = ?1",
+            params![id(&assertion_id)],
+            |row| row.uuid(0),
+        )?;
+        let previous: Option<String> = transaction.query_row(
+            "SELECT admiralty FROM property_assertions WHERE id = ?1",
+            params![id(&assertion_id)],
+            |row| row.get(0),
+        )?;
+        transaction.execute(
+            "UPDATE property_assertions SET admiralty = ?2 WHERE id = ?1",
+            params![id(&assertion_id), opt_admiralty_text(&admiralty)],
+        )?;
+        let mut details = Fields::new();
+        if let Some(value) = &previous {
+            details.push("from", value);
+        }
+        if let Some(value) = admiralty {
+            details.push("to", value.as_str());
+        } else {
+            details.push("to", "cleared");
+        }
+        super::audit::append_audit_on(
+            &transaction,
+            investigation_id,
+            &identity,
+            AuditKind::AssertionAdmiraltyChanged,
+            "Property assertion Admiralty grade updated",
+            details,
+            vec![assertion_id],
+        )?;
+        touch_investigation(&transaction, investigation_id)?;
+        let assertion = load_assertion(&transaction, assertion_id)?
+            .ok_or_else(|| eyre!("assertion disappeared during admiralty update"))?;
+        transaction.commit()?;
+        Ok(assertion)
+    }
+
     /// Sets the valid-time window on an existing property assertion and appends an audit entry.
     pub fn set_assertion_validity(
         &mut self,

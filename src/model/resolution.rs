@@ -1441,6 +1441,7 @@ mod tests {
             superseded_by: None,
             valid_from: None,
             valid_to: None,
+            admiralty: None,
         }
     }
 

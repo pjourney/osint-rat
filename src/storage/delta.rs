@@ -282,7 +282,7 @@ fn relationship_by_id(
 fn finding_by_id(connection: &Connection, finding_id: Uuid) -> rusqlite::Result<Option<Finding>> {
     let mut finding = connection
         .query_row(
-            "SELECT id, investigation_id, seq, page_id, title, details, confidence, provenance, created_at, updated_at
+            "SELECT id, investigation_id, seq, page_id, title, details, confidence, provenance, created_at, updated_at, admiralty
              FROM findings WHERE id = ?1",
             params![id(&finding_id)],
             |row| {
@@ -299,6 +299,7 @@ fn finding_by_id(connection: &Connection, finding_id: Uuid) -> rusqlite::Result<
                     marking: Marking::Unmarked,
                     created_at: row.timestamp(8)?,
                     updated_at: row.timestamp(9)?,
+                    admiralty: row.opt_admiralty(10)?,
                 })
             },
         )
@@ -341,6 +342,7 @@ fn source_by_id(connection: &Connection, source_id: Uuid) -> rusqlite::Result<Op
                     provenance: row.provenance(16)?,
                     page_id: row.opt_uuid(17)?,
                     job_id: row.opt_uuid(18)?,
+                    admiralty: row.opt_admiralty(19)?,
                 })
             },
         )

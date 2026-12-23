@@ -720,6 +720,7 @@ mod tests {
             provenance: Provenance::Collected,
             source_ids: vec![source_id],
             marking: Marking::Unmarked,
+            admiralty: None,
             created_at: timestamp,
             updated_at: timestamp,
         });

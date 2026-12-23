@@ -12,11 +12,11 @@ use crate::ingest::{
 };
 use crate::jobs::JobContext;
 use crate::model::{
-    AgentAction, AuditKind, Confidence, DEFAULT_SEARCH_HOPS, EntityKind, EvidenceKind,
-    EvidenceStance, EvidenceWeight, HypothesisStatus, JobRecord, JobStatus,
-    MAX_CONCURRENT_PLAYBOOK_JOBS, Marking, NewPropertyAssertion, PageKind, Provenance, Role,
-    Target, TargetKind, TemporalQuery, Timestamp, Workspace, ach_matrix, diff_graph_as_of, now,
-    snapshot_as_of,
+    AdmiraltyRating, AgentAction, AuditKind, Confidence, DEFAULT_SEARCH_HOPS, EntityKind,
+    EvidenceKind, EvidenceStance, EvidenceWeight, HypothesisStatus, JobRecord, JobStatus,
+    MAX_CONCURRENT_PLAYBOOK_JOBS, Marking, NewPropertyAssertion, PageKind, Provenance, RefKind,
+    Role, Target, TargetKind, TemporalQuery, Timestamp, Workspace, ach_matrix,
+    analyze_corroboration_as_of, diff_graph_as_of, now, redact_investigation, snapshot_as_of,
 };
 use crate::paths::AppPaths;
 use crate::playbook::{
@@ -261,6 +261,35 @@ pub enum Command {
         #[command(subcommand)]
         command: HypothesisCommand,
     },
+    /// Grade sources with NATO Admiralty ratings (`A1`‥`F6`).
+    Source {
+        #[command(subcommand)]
+        command: SourceCommand,
+    },
+    /// Grade findings with NATO Admiralty ratings (`A1`‥`F6`).
+    Finding {
+        #[command(subcommand)]
+        command: FindingCommand,
+    },
+    /// Grade property assertions with NATO Admiralty ratings (`A1`‥`F6`).
+    Assertion {
+        #[command(subcommand)]
+        command: AssertionCommand,
+    },
+    /// Corroboration and circular-reporting analysis for a case.
+    Corroboration {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Strip records above this TLP ceiling before analysis.
+        #[arg(long)]
+        max_marking: Option<String>,
+        /// Valid-time as-of (RFC3339).
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339); requires `--as-of`.
+        #[arg(long)]
+        known_at: Option<String>,
+    },
     /// Print Object View JSON for an entity (`E-n`) or page (`P-n`).
     Get {
         /// Investigation name, UUID, or unique UUID prefix.
@@ -405,6 +434,9 @@ pub enum EntityCommand {
         /// Inclusive valid-to (RFC3339).
         #[arg(long)]
         valid_to: Option<String>,
+        /// Optional NATO Admiralty grade (`A1`‥`F6`).
+        #[arg(long)]
+        admiralty: Option<String>,
     },
     /// Inspect unresolved post-merge property conflicts on an entity.
     Conflicts {
@@ -597,6 +629,57 @@ pub enum AuditCommand {
     Verify {
         /// Investigation name, UUID, or unique UUID prefix.
         investigation: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SourceCommand {
+    /// Set or clear the NATO Admiralty grade on a source.
+    Grade {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Source short ref (`S-1`) or UUID.
+        source: String,
+        /// Admiralty rating `A1`‥`F6` (omit with `--clear`).
+        #[arg(required_unless_present = "clear")]
+        rating: Option<String>,
+        /// Clear any existing Admiralty grade.
+        #[arg(long, conflicts_with = "rating")]
+        clear: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum FindingCommand {
+    /// Set or clear the NATO Admiralty grade on a finding.
+    Grade {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Finding short ref (`F-1`) or UUID.
+        finding: String,
+        /// Admiralty rating `A1`‥`F6` (omit with `--clear`).
+        #[arg(required_unless_present = "clear")]
+        rating: Option<String>,
+        /// Clear any existing Admiralty grade.
+        #[arg(long, conflicts_with = "rating")]
+        clear: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AssertionCommand {
+    /// Set or clear the NATO Admiralty grade on a property assertion.
+    Grade {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Assertion UUID.
+        assertion: String,
+        /// Admiralty rating `A1`‥`F6` (omit with `--clear`).
+        #[arg(required_unless_present = "clear")]
+        rating: Option<String>,
+        /// Clear any existing Admiralty grade.
+        #[arg(long, conflicts_with = "rating")]
+        clear: bool,
     },
 }
 
@@ -929,6 +1012,21 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
             }
         },
         Some(Command::Hypothesis { ref command }) => hypothesis_command(&cli, command),
+        Some(Command::Source { ref command }) => source_command(&cli, command),
+        Some(Command::Finding { ref command }) => finding_command(&cli, command),
+        Some(Command::Assertion { ref command }) => assertion_command(&cli, command),
+        Some(Command::Corroboration {
+            ref investigation,
+            ref max_marking,
+            ref as_of,
+            ref known_at,
+        }) => corroboration_command(
+            &cli,
+            investigation,
+            max_marking.as_deref(),
+            as_of.as_deref(),
+            known_at.as_deref(),
+        ),
         Some(Command::Get {
             ref investigation,
             ref reference,
@@ -2655,6 +2753,233 @@ fn hypothesis_matrix_command(cli: &Cli, query: &str) -> Result<()> {
     Ok(())
 }
 
+fn source_command(cli: &Cli, command: &SourceCommand) -> Result<()> {
+    match command {
+        SourceCommand::Grade {
+            investigation,
+            source,
+            rating,
+            clear,
+        } => grade_source_command(cli, investigation, source, rating.as_deref(), *clear),
+    }
+}
+
+fn finding_command(cli: &Cli, command: &FindingCommand) -> Result<()> {
+    match command {
+        FindingCommand::Grade {
+            investigation,
+            finding,
+            rating,
+            clear,
+        } => grade_finding_command(cli, investigation, finding, rating.as_deref(), *clear),
+    }
+}
+
+fn assertion_command(cli: &Cli, command: &AssertionCommand) -> Result<()> {
+    match command {
+        AssertionCommand::Grade {
+            investigation,
+            assertion,
+            rating,
+            clear,
+        } => grade_assertion_command(cli, investigation, assertion, rating.as_deref(), *clear),
+    }
+}
+
+fn parse_grade_argument(rating: Option<&str>, clear: bool) -> Result<Option<AdmiraltyRating>> {
+    if clear {
+        return Ok(None);
+    }
+    let raw = rating.ok_or_else(|| user_err("pass an Admiralty rating A1..F6 or --clear"))?;
+    AdmiraltyRating::parse(raw).map(Some).map_err(user_err)
+}
+
+fn parse_optional_admiralty(raw: Option<&str>) -> Result<Option<AdmiraltyRating>> {
+    match raw {
+        None => Ok(None),
+        Some(value) => AdmiraltyRating::parse(value).map(Some).map_err(user_err),
+    }
+}
+
+fn resolve_kind_ref(workspace: &Workspace, reference: &str, kind: RefKind) -> Result<Uuid> {
+    if let Ok(parsed) = reference.parse::<crate::model::ShortRef>()
+        && parsed.kind == kind
+        && let Some(id) = workspace.resolve_ref(parsed)
+    {
+        return Ok(id);
+    }
+    if let Ok(id) = Uuid::parse_str(reference) {
+        let present = match kind {
+            RefKind::Source => workspace.data.sources.iter().any(|item| item.id == id),
+            RefKind::Finding => workspace.data.findings.iter().any(|item| item.id == id),
+            _ => false,
+        };
+        if present {
+            return Ok(id);
+        }
+    }
+    Err(user_err(format!(
+        "unknown {} {reference:?}; use {}-n or a UUID",
+        kind.noun().to_ascii_lowercase(),
+        kind.prefix()
+    )))
+}
+
+fn grade_source_command(
+    cli: &Cli,
+    investigation_query: &str,
+    source_query: &str,
+    rating: Option<&str>,
+    clear: bool,
+) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(investigation_query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let workspace = Workspace::new(data);
+    let source_id = resolve_kind_ref(&workspace, source_query, RefKind::Source)?;
+    let admiralty = parse_grade_argument(rating, clear)?;
+    let source = runtime
+        .store
+        .set_source_admiralty(source_id, admiralty)
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&source);
+    }
+    match source.admiralty {
+        Some(grade) => println!(
+            "graded {} [{}] {}",
+            source.short_ref(),
+            grade.as_str(),
+            source.title
+        ),
+        None => println!("cleared Admiralty grade on {}", source.short_ref()),
+    }
+    Ok(())
+}
+
+fn grade_finding_command(
+    cli: &Cli,
+    investigation_query: &str,
+    finding_query: &str,
+    rating: Option<&str>,
+    clear: bool,
+) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(investigation_query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let workspace = Workspace::new(data);
+    let finding_id = resolve_kind_ref(&workspace, finding_query, RefKind::Finding)?;
+    let admiralty = parse_grade_argument(rating, clear)?;
+    let finding = runtime
+        .store
+        .set_finding_admiralty(finding_id, admiralty)
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&finding);
+    }
+    match finding.admiralty {
+        Some(grade) => println!(
+            "graded {} [{}] {}",
+            finding.short_ref(),
+            grade.as_str(),
+            finding.title
+        ),
+        None => println!("cleared Admiralty grade on {}", finding.short_ref()),
+    }
+    Ok(())
+}
+
+fn grade_assertion_command(
+    cli: &Cli,
+    investigation_query: &str,
+    assertion_query: &str,
+    rating: Option<&str>,
+    clear: bool,
+) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(investigation_query)?;
+    let assertion_id = Uuid::parse_str(assertion_query).map_err(|_| {
+        user_err(format!(
+            "assertion id must be a UUID; got {assertion_query:?}"
+        ))
+    })?;
+    let exists = runtime
+        .store
+        .load_investigation(investigation.id)?
+        .property_assertions
+        .iter()
+        .any(|item| item.id == assertion_id);
+    if !exists {
+        return Err(user_err(format!(
+            "unknown assertion {assertion_query} in this investigation"
+        )));
+    }
+    let admiralty = parse_grade_argument(rating, clear)?;
+    let assertion = runtime
+        .store
+        .set_assertion_admiralty(assertion_id, admiralty)
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&assertion);
+    }
+    match assertion.admiralty {
+        Some(grade) => println!(
+            "graded assertion {} [{}] {}={}",
+            assertion.id,
+            grade.as_str(),
+            assertion.key,
+            assertion.value
+        ),
+        None => println!("cleared Admiralty grade on assertion {}", assertion.id),
+    }
+    Ok(())
+}
+
+fn corroboration_command(
+    cli: &Cli,
+    investigation_query: &str,
+    max_marking: Option<&str>,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(investigation_query)?;
+    let known_at_ts = parse_optional_rfc3339(known_at, "--known-at")?;
+    let workspace = load_workspace_as_of(&runtime.store, investigation.id, as_of, known_at)?;
+    let data = match max_marking {
+        Some(raw) => {
+            let ceiling = Marking::parse(raw).map_err(user_err)?;
+            redact_investigation(&workspace.data, ceiling).0
+        }
+        None => workspace.data,
+    };
+    let report = analyze_corroboration_as_of(&data, known_at_ts);
+    if cli.json {
+        return print_json(&report);
+    }
+    println!(
+        "Corroboration: {} corroborated, {} single-origin echo, {} uncorroborated, {} warning(s)",
+        report.corroborated,
+        report.single_origin_echo,
+        report.uncorroborated,
+        report.circular_warning_count
+    );
+    for claim in &report.claims {
+        println!(
+            "- {} {}  origins={} sources={} status={}",
+            claim.kind.as_str(),
+            claim.claim_key,
+            claim.distinct_origins,
+            claim.distinct_sources,
+            claim.status.as_str()
+        );
+        for warning in &claim.circular_warnings {
+            println!("    ! {warning}");
+        }
+    }
+    Ok(())
+}
+
 fn resolve_hypothesis_id(workspace: &Workspace, reference: &str) -> Result<Uuid> {
     if let Ok(parsed) = reference.parse::<crate::model::ShortRef>()
         && parsed.kind == crate::model::RefKind::Hypothesis
@@ -2789,6 +3114,7 @@ fn entity_command(cli: &Cli, command: &EntityCommand) -> Result<()> {
             value,
             valid_from,
             valid_to,
+            admiralty,
         } => entity_assert_command(
             cli,
             investigation,
@@ -2797,6 +3123,7 @@ fn entity_command(cli: &Cli, command: &EntityCommand) -> Result<()> {
             value,
             valid_from.as_deref(),
             valid_to.as_deref(),
+            admiralty.as_deref(),
         ),
         EntityCommand::Conflicts {
             investigation,
@@ -2805,6 +3132,7 @@ fn entity_command(cli: &Cli, command: &EntityCommand) -> Result<()> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn entity_assert_command(
     cli: &Cli,
     investigation_query: &str,
@@ -2813,6 +3141,7 @@ fn entity_assert_command(
     value: &str,
     valid_from: Option<&str>,
     valid_to: Option<&str>,
+    admiralty: Option<&str>,
 ) -> Result<()> {
     let mut runtime = Runtime::load(cli)?;
     let investigation = runtime.store.require_investigation(investigation_query)?;
@@ -2821,9 +3150,11 @@ fn entity_assert_command(
     let entity_id = resolve_entity_query(&workspace, entity_query)?;
     let valid_from = parse_optional_rfc3339(valid_from, "--valid-from")?;
     let valid_to = parse_optional_rfc3339(valid_to, "--valid-to")?;
+    let admiralty = parse_optional_admiralty(admiralty)?;
     let input = NewPropertyAssertion::new(entity_id, key, value, Provenance::Analyst)
         .with_asserted_by(runtime.store.identity().user_id.clone())
-        .with_validity(valid_from, valid_to);
+        .with_validity(valid_from, valid_to)
+        .with_admiralty(admiralty);
     let assertion = runtime
         .store
         .assert_property(investigation.id, input)
@@ -2831,8 +3162,12 @@ fn entity_assert_command(
     if cli.json {
         return print_json(&assertion);
     }
+    let grade = assertion
+        .admiralty
+        .map(|rating| format!("  admiralty={}", rating.as_str()))
+        .unwrap_or_default();
     println!(
-        "asserted {}={} on {}  id={}",
+        "asserted {}={} on {}  id={}{grade}",
         assertion.key, assertion.value, entity_query, assertion.id
     );
     Ok(())

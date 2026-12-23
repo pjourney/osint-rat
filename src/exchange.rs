@@ -614,6 +614,7 @@ mod tests {
             provenance: Provenance::Collected,
             page_id: None,
             job_id: None,
+            admiralty: None,
         });
         data.hypotheses.push(Hypothesis {
             id: hypothesis_id,
@@ -1318,6 +1319,130 @@ mod tests {
     }
 
     #[test]
+    fn format5_round_trip_preserves_admiralty_ratings() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Admiralty Archive", "")
+            .expect("created");
+        let source = store
+            .add_source(crate::storage::NewSourceRecord {
+                investigation_id: investigation.id,
+                page_id: None,
+                job_id: None,
+                source: crate::model::NewSource {
+                    kind: crate::model::SourceKind::Web,
+                    title: "Wire".into(),
+                    url: Some("https://news.example/a".into()),
+                    retrieved_at: crate::model::now(),
+                    published_at: None,
+                    author: None,
+                    collector: None,
+                    content_hash: None,
+                    snapshot_path: None,
+                    content: String::new(),
+                    fields: crate::model::Fields::new(),
+                    provenance: crate::model::Provenance::External,
+                },
+            })
+            .expect("source");
+        store
+            .set_source_admiralty(
+                source.id,
+                Some(crate::model::AdmiraltyRating::parse("B2").expect("B2")),
+            )
+            .expect("grade source");
+        let finding = store
+            .create_finding(crate::storage::NewFinding {
+                investigation_id: investigation.id,
+                page_id: None,
+                title: "Claim".into(),
+                details: String::new(),
+                confidence: crate::model::Confidence::Medium,
+                provenance: crate::model::Provenance::Analyst,
+                source_ids: vec![source.id],
+            })
+            .expect("finding");
+        store
+            .set_finding_admiralty(
+                finding.id,
+                Some(crate::model::AdmiraltyRating::parse("C3").expect("C3")),
+            )
+            .expect("grade finding");
+        let entity = store
+            .add_entity(
+                investigation.id,
+                crate::model::EntityKind::Domain,
+                "example.com",
+                crate::model::Provenance::Collected,
+                None,
+            )
+            .expect("entity");
+        let assertion = store
+            .assert_property(
+                investigation.id,
+                crate::model::NewPropertyAssertion::new(
+                    entity,
+                    "registrar",
+                    "Example",
+                    crate::model::Provenance::Analyst,
+                )
+                .with_admiralty(Some(
+                    crate::model::AdmiraltyRating::parse("A1").expect("A1"),
+                )),
+            )
+            .expect("assert");
+        let directory = tempfile::tempdir().expect("tempdir");
+        let export_dir = directory.path().join("archive");
+        export_investigation(&mut store, investigation.id, directory.path(), &export_dir)
+            .expect("export");
+        let text = fs::read_to_string(export_dir.join(MANIFEST_NAME)).expect("manifest");
+        let manifest: ArchiveManifest = serde_json::from_str(&text).expect("parse");
+        assert_eq!(manifest.format_version, FORMAT_VERSION);
+        assert_eq!(
+            manifest.data.sources[0].admiralty.map(|g| g.as_str()),
+            Some("B2")
+        );
+        assert_eq!(
+            manifest.data.findings[0].admiralty.map(|g| g.as_str()),
+            Some("C3")
+        );
+        assert_eq!(
+            manifest
+                .data
+                .property_assertions
+                .iter()
+                .find(|item| item.id == assertion.id)
+                .expect("assertion")
+                .admiralty
+                .map(|g| g.as_str()),
+            Some("A1")
+        );
+        let mut target = Store::open_in_memory().expect("target");
+        let paths = crate::paths::AppPaths::new(
+            directory.path().join("cfg"),
+            directory.path().join("data"),
+        );
+        paths.ensure_dirs().expect("dirs");
+        let imported =
+            import_investigation(&mut target, &export_dir, &paths, false).expect("import");
+        let loaded = target
+            .load_investigation(imported.investigation.id)
+            .expect("load");
+        assert_eq!(loaded.sources[0].admiralty.map(|g| g.as_str()), Some("B2"));
+        assert_eq!(loaded.findings[0].admiralty.map(|g| g.as_str()), Some("C3"));
+        assert_eq!(
+            loaded
+                .property_assertions
+                .iter()
+                .find(|item| item.id == assertion.id)
+                .expect("assertion")
+                .admiralty
+                .map(|g| g.as_str()),
+            Some("A1")
+        );
+    }
+
+    #[test]
     fn format4_import_synthesizes_active_assertions_from_fields() {
         let directory = tempfile::tempdir().expect("tempdir");
         let fixture_dir = directory.path().join("v4");
@@ -1460,6 +1585,7 @@ mod tests {
                 superseded_by: Some(new_id),
                 valid_from: None,
                 valid_to: None,
+                admiralty: None,
             },
             crate::model::PropertyAssertion {
                 id: new_id,
@@ -1476,6 +1602,7 @@ mod tests {
                 superseded_by: None,
                 valid_from: None,
                 valid_to: None,
+                admiralty: None,
             },
         ];
         let manifest = ArchiveManifest {
@@ -1662,6 +1789,7 @@ mod tests {
             provenance: Provenance::External,
             page_id: None,
             job_id: None,
+            admiralty: None,
         });
         let (redacted, manifest) = redact_investigation(&data, Marking::TlpGreen);
         assert_eq!(manifest.counts.entities, 1);
@@ -1773,6 +1901,7 @@ mod tests {
             provenance: Provenance::External,
             page_id: None,
             job_id: None,
+            admiralty: None,
         });
         data.sources.push(Source {
             id: clear_source,
@@ -1794,6 +1923,7 @@ mod tests {
             provenance: Provenance::External,
             page_id: None,
             job_id: None,
+            admiralty: None,
         });
         fs::create_dir_all(files_root.join("snapshots")).expect("snap dir");
         fs::write(

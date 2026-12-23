@@ -20,8 +20,9 @@ use crate::config::{ApiConfig, DEFAULT_API_BIND};
 use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
-    AchMatrix, AgentAction, InvestigationData, Marking, ObjectView, Proposal, TemporalQuery,
-    Timestamp, Workspace, ach_matrix, diff_graph_as_of, redact_investigation, snapshot_as_of,
+    AchMatrix, AgentAction, CorroborationReport, InvestigationData, Marking, ObjectView, Proposal,
+    TemporalQuery, Timestamp, Workspace, ach_matrix, analyze_corroboration_as_of, diff_graph_as_of,
+    redact_investigation, snapshot_as_of,
 };
 use crate::query::{
     SearchAroundView, bridges_view, common_neighbors_view, components_view, list_objects,
@@ -172,6 +173,10 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
         .route(
             "/v1/investigations/{id}/hypotheses/matrix",
             get(hypotheses_matrix_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/corroboration",
+            get(corroboration_handler),
         )
         .route(
             "/v1/investigations/{id}/resolutions/suggest",
@@ -716,6 +721,47 @@ async fn hypotheses_matrix_handler(
         &data.hypotheses,
         &data.hypothesis_evidence,
     )))
+}
+
+#[derive(Debug, Deserialize)]
+struct CorroborationQuery {
+    max_marking: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+}
+
+async fn corroboration_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<CorroborationQuery>,
+) -> ApiResult<Json<CorroborationReport>> {
+    authorize(&headers, &state.token)?;
+    let ceiling = match query.max_marking.as_deref() {
+        None => None,
+        Some(raw) => Some(
+            Marking::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
+    let data = match ceiling {
+        Some(marking) => redact_investigation(&workspace.data, marking).0,
+        None => workspace.data,
+    };
+    Ok(Json(analyze_corroboration_as_of(&data, known_at)))
 }
 
 async fn list_entity_conflicts(
@@ -1944,5 +1990,35 @@ mod tests {
             0,
             "AI proposal must not write hypotheses until accept"
         );
+    }
+
+    #[tokio::test]
+    async fn corroboration_requires_auth_and_returns_report() {
+        let store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/corroboration"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let response = client
+            .get(format!("{base}/v1/investigations/{id}/corroboration"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("corroboration");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let body: CorroborationReport =
+            serde_json::from_slice(&response.bytes().await.expect("bytes")).expect("json");
+        assert!(body.claims.len() >= body.corroborated as usize);
     }
 }

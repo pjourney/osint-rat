@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::admiralty::AdmiraltyRating;
 use super::common::{Confidence, Provenance, Timestamp, now};
 
 /// One asserted value for an entity property, optionally superseded by a later assertion.
@@ -38,6 +39,9 @@ pub struct PropertyAssertion {
     /// Inclusive end of valid time. Open when `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valid_to: Option<Timestamp>,
+    /// Optional NATO Admiralty grade (`A1`‥`F6`). Absent on older archives and ungraded rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admiralty: Option<AdmiraltyRating>,
 }
 
 impl PropertyAssertion {
@@ -138,6 +142,7 @@ pub struct NewPropertyAssertion {
     pub asserted_at: Option<Timestamp>,
     pub valid_from: Option<Timestamp>,
     pub valid_to: Option<Timestamp>,
+    pub admiralty: Option<AdmiraltyRating>,
 }
 
 impl NewPropertyAssertion {
@@ -158,6 +163,7 @@ impl NewPropertyAssertion {
             asserted_at: None,
             valid_from: None,
             valid_to: None,
+            admiralty: None,
         }
     }
 
@@ -188,6 +194,11 @@ impl NewPropertyAssertion {
     ) -> Self {
         self.valid_from = valid_from;
         self.valid_to = valid_to;
+        self
+    }
+
+    pub fn with_admiralty(mut self, admiralty: Option<AdmiraltyRating>) -> Self {
+        self.admiralty = admiralty;
         self
     }
 
@@ -223,6 +234,7 @@ mod tests {
             superseded_by: None,
             valid_from: None,
             valid_to: None,
+            admiralty: None,
         }
     }
 

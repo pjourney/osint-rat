@@ -33,6 +33,9 @@ pub enum AuditKind {
     HypothesisEvidenceLinked,
     RelationshipValidityChanged,
     AssertionValidityChanged,
+    SourceAdmiraltyChanged,
+    FindingAdmiraltyChanged,
+    AssertionAdmiraltyChanged,
 }
 
 impl AuditKind {
@@ -53,6 +56,9 @@ impl AuditKind {
             AuditKind::HypothesisEvidenceLinked => "hypothesis_evidence_linked",
             AuditKind::RelationshipValidityChanged => "relationship_validity_changed",
             AuditKind::AssertionValidityChanged => "assertion_validity_changed",
+            AuditKind::SourceAdmiraltyChanged => "source_admiralty_changed",
+            AuditKind::FindingAdmiraltyChanged => "finding_admiralty_changed",
+            AuditKind::AssertionAdmiraltyChanged => "assertion_admiralty_changed",
         }
     }
 
@@ -73,6 +79,9 @@ impl AuditKind {
             "hypothesis_evidence_linked" => Ok(AuditKind::HypothesisEvidenceLinked),
             "relationship_validity_changed" => Ok(AuditKind::RelationshipValidityChanged),
             "assertion_validity_changed" => Ok(AuditKind::AssertionValidityChanged),
+            "source_admiralty_changed" => Ok(AuditKind::SourceAdmiraltyChanged),
+            "finding_admiralty_changed" => Ok(AuditKind::FindingAdmiraltyChanged),
+            "assertion_admiralty_changed" => Ok(AuditKind::AssertionAdmiraltyChanged),
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -94,6 +103,9 @@ impl AuditKind {
             AuditKind::HypothesisEvidenceLinked => "hypothesis evidence",
             AuditKind::RelationshipValidityChanged => "relationship validity",
             AuditKind::AssertionValidityChanged => "assertion validity",
+            AuditKind::SourceAdmiraltyChanged => "source admiralty",
+            AuditKind::FindingAdmiraltyChanged => "finding admiralty",
+            AuditKind::AssertionAdmiraltyChanged => "assertion admiralty",
         }
     }
 }
