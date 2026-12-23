@@ -622,6 +622,15 @@ pub const COMMANDS: &[Command] = &[
         false,
     ),
     cmd(
+        "ach_matrix",
+        "ACH matrix",
+        "",
+        "Inspect competing hypotheses ranked by fewest inconsistencies (Heuer ACH).",
+        true,
+        false,
+        false,
+    ),
+    cmd(
         "graph_path",
         "Shortest path…",
         "",
@@ -1321,6 +1330,7 @@ mod tests {
             "unresolve_entity",
             "graph_components",
             "graph_bridges",
+            "ach_matrix",
             "graph_path",
             "graph_common",
             "doctor",

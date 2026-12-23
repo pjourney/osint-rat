@@ -310,6 +310,19 @@ os-int marking set "Example Corp" TLP:AMBER
 os-int audit list "Example Corp"
 os-int audit verify "Example Corp"
 os-int audit verify
+
+Competing hypotheses use Analysis of Competing Hypotheses (ACH). Add theories, link evidence with a stance (`supports` / `refutes` / `neutral`), then rank by fewest weighted inconsistencies:
+
+```bash
+os-int hypothesis add "Example Corp" "Compromised registrar"
+os-int hypothesis add "Example Corp" "Benign CDN" --statement "Traffic is proxied"
+os-int hypothesis link "Example Corp" H-1 S-1 --stance refutes --weight high
+os-int hypothesis link "Example Corp" H-2 S-1 --stance supports
+os-int hypothesis matrix "Example Corp"
+os-int hypothesis status "Example Corp" H-1 supported
+```
+
+Palette **ACH matrix** opens the same ranking in the workbench. AI may only propose via `PROPOSE_HYPOTHESIS` (Review accept required; accepted rows keep `agent` provenance). Reports include a **Competing Hypotheses (ACH Matrix)** section when the case has hypotheses.
 os-int team add "Example Corp" bob --role analyst
 ```
 

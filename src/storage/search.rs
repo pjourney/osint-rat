@@ -167,6 +167,7 @@ impl Store {
                OR (kind = 'finding' AND NOT EXISTS (SELECT 1 FROM findings f WHERE f.id = search_index.item_id))
                OR (kind = 'note' AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.id = search_index.item_id))
                OR (kind = 'event' AND NOT EXISTS (SELECT 1 FROM events ev WHERE ev.id = search_index.item_id))
+               OR (kind = 'hypothesis' AND NOT EXISTS (SELECT 1 FROM hypotheses h WHERE h.id = search_index.item_id))
             LIMIT 20
         "#;
         let mut statement = self.connection().prepare(sql)?;

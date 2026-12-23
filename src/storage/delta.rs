@@ -125,6 +125,7 @@ fn table_for_ref(kind: RefKind) -> &'static str {
         RefKind::Resolution => "resolutions",
         RefKind::Event => "events",
         RefKind::Audit => "audit_log",
+        RefKind::Hypothesis => "hypotheses",
     }
 }
 

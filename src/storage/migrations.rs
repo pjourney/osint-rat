@@ -53,6 +53,7 @@ pub const MIGRATIONS: &[(i64, &str, &str)] = &[
         "SHA-256 hash-chained audit log with append-only delete guard",
         V10,
     ),
+    (11, "competing hypotheses and ACH evidence matrix", V11),
 ];
 
 const V1: &str = r#"
@@ -745,6 +746,68 @@ BEGIN
 END;
 "#;
 
+/// Competing hypotheses + ACH evidence links + FTS triggers. Forward-only: do not edit.
+const V11: &str = r#"
+CREATE TABLE hypotheses (
+    id TEXT PRIMARY KEY,
+    investigation_id TEXT NOT NULL REFERENCES investigations (id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    statement TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    marking TEXT NOT NULL DEFAULT 'unmarked',
+    provenance TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (investigation_id, seq)
+);
+
+CREATE TABLE hypothesis_evidence (
+    id TEXT PRIMARY KEY,
+    investigation_id TEXT NOT NULL REFERENCES investigations (id) ON DELETE CASCADE,
+    hypothesis_id TEXT NOT NULL REFERENCES hypotheses (id) ON DELETE CASCADE,
+    evidence_kind TEXT NOT NULL,
+    evidence_id TEXT NOT NULL,
+    stance TEXT NOT NULL,
+    weight TEXT NOT NULL DEFAULT 'medium',
+    rationale TEXT NOT NULL DEFAULT '',
+    provenance TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (hypothesis_id, evidence_kind, evidence_id)
+);
+CREATE INDEX hypothesis_evidence_investigation
+    ON hypothesis_evidence (investigation_id);
+CREATE INDEX hypothesis_evidence_evidence
+    ON hypothesis_evidence (evidence_kind, evidence_id);
+
+CREATE TRIGGER search_index_hypotheses_ai AFTER INSERT ON hypotheses BEGIN
+    INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+    VALUES (
+        NEW.investigation_id,
+        'hypothesis',
+        NEW.id,
+        NEW.seq,
+        NEW.title,
+        trim(NEW.title || ' ' || NEW.statement)
+    );
+END;
+CREATE TRIGGER search_index_hypotheses_au AFTER UPDATE ON hypotheses BEGIN
+    DELETE FROM search_index WHERE kind = 'hypothesis' AND item_id = OLD.id;
+    INSERT INTO search_index(investigation_id, kind, item_id, seq, title, body)
+    VALUES (
+        NEW.investigation_id,
+        'hypothesis',
+        NEW.id,
+        NEW.seq,
+        NEW.title,
+        trim(NEW.title || ' ' || NEW.statement)
+    );
+END;
+CREATE TRIGGER search_index_hypotheses_ad AFTER DELETE ON hypotheses BEGIN
+    DELETE FROM search_index WHERE kind = 'hypothesis' AND item_id = OLD.id;
+END;
+"#;
+
 /// Applies all pending migrations inside individual transactions. Returns the number applied.
 pub fn migrate(connection: &mut Connection) -> rusqlite::Result<usize> {
     connection.execute_batch(
@@ -931,7 +994,7 @@ mod tests {
             .expect("v1 finding");
         assert_eq!(current_version(&connection).expect("v1 version"), 1);
         let applied = migrate(&mut connection).expect("applies later versions");
-        assert_eq!(applied, 9);
+        assert_eq!(applied, 10);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -979,7 +1042,7 @@ mod tests {
         assert_eq!(count, 1);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 10",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 11",
                 [],
                 |row| row.get(0),
             )
@@ -1039,7 +1102,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v2 version"), 2);
         let applied = migrate(&mut connection).expect("applies v3+");
-        assert_eq!(applied, 8);
+        assert_eq!(applied, 9);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1104,7 +1167,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v3 version"), 3);
         let applied = migrate(&mut connection).expect("applies v4+");
-        assert_eq!(applied, 7);
+        assert_eq!(applied, 8);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1120,7 +1183,7 @@ mod tests {
         assert_eq!(entity_value, "example.com");
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 10",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 11",
                 [],
                 |row| row.get(0),
             )
@@ -1166,7 +1229,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v4 version"), 4);
         let applied = migrate(&mut connection).expect("applies v5+");
-        assert_eq!(applied, 6);
+        assert_eq!(applied, 7);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1186,7 +1249,7 @@ mod tests {
         assert_eq!(count, 0);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 10",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 11",
                 [],
                 |row| row.get(0),
             )
@@ -1226,7 +1289,7 @@ mod tests {
             .expect("investigation");
         assert_eq!(current_version(&connection).expect("v5 version"), 5);
         let applied = migrate(&mut connection).expect("applies v6+");
-        assert_eq!(applied, 5);
+        assert_eq!(applied, 6);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1294,7 +1357,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v6 version"), 6);
         let applied = migrate(&mut connection).expect("applies v7+");
-        assert_eq!(applied, 4);
+        assert_eq!(applied, 5);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1402,7 +1465,7 @@ mod tests {
             .expect("event");
         assert_eq!(current_version(&connection).expect("v7 version"), 7);
         let applied = migrate(&mut connection).expect("applies v8+");
-        assert_eq!(applied, 3);
+        assert_eq!(applied, 4);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1484,7 +1547,7 @@ mod tests {
             .expect("entity source");
         assert_eq!(current_version(&connection).expect("v8 version"), 8);
         let applied = migrate(&mut connection).expect("applies v9+");
-        assert_eq!(applied, 2);
+        assert_eq!(applied, 3);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1566,9 +1629,12 @@ mod tests {
                 params![stamp],
             )
             .expect("audit 2");
-        let applied = migrate(&mut connection).expect("applies v10");
-        assert_eq!(applied, 1);
-        assert_eq!(current_version(&connection).expect("v10"), 10);
+        let applied = migrate(&mut connection).expect("applies v10+");
+        assert_eq!(applied, 2);
+        assert_eq!(
+            current_version(&connection).expect("latest"),
+            latest_version()
+        );
         assert_eq!(migrate(&mut connection).expect("idempotent"), 0);
         let rows: Vec<(String, String)> = connection
             .prepare("SELECT prev_hash, hash FROM audit_log ORDER BY seq")
@@ -1616,6 +1682,8 @@ mod tests {
             "resolution_rejections",
             "search_index",
             "property_assertions",
+            "hypotheses",
+            "hypothesis_evidence",
         ];
         for table in expected {
             let count: i64 = connection
@@ -1627,5 +1695,75 @@ mod tests {
                 .expect("query");
             assert_eq!(count, 1, "table {table} exists");
         }
+    }
+
+    #[test]
+    fn v11_adds_hypothesis_tables_from_existing_v10() {
+        let mut connection = Connection::open_in_memory().expect("in-memory db");
+        connection
+            .execute_batch(
+                "CREATE TABLE schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    description TEXT NOT NULL,
+                    applied_at TEXT NOT NULL
+                );",
+            )
+            .expect("migrations table");
+        for (version, description, sql) in &MIGRATIONS[..10] {
+            connection.execute_batch(sql).expect("migration sql");
+            if *version == 10 {
+                connection
+                    .execute_batch(V10_AUDIT_TRIGGERS)
+                    .expect("v10 triggers");
+            }
+            connection
+                .execute(
+                    "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?1, ?2, ?3)",
+                    params![version, description, now().to_rfc3339()],
+                )
+                .expect("record");
+        }
+        assert_eq!(current_version(&connection).expect("v10"), 10);
+        let applied = migrate(&mut connection).expect("applies v11");
+        assert_eq!(applied, 1);
+        assert_eq!(current_version(&connection).expect("v11"), 11);
+        assert_eq!(migrate(&mut connection).expect("idempotent"), 0);
+        let stamp = now().to_rfc3339();
+        connection
+            .execute(
+                "INSERT INTO investigations (id, name, description, tags, marking, created_at, updated_at)
+                 VALUES ('11111111-1111-4111-8111-111111111111', 'V11 Case', '', '[]', 'unmarked', ?1, ?1)",
+                params![stamp],
+            )
+            .expect("investigation");
+        connection
+            .execute(
+                "INSERT INTO hypotheses (id, investigation_id, seq, title, statement, status, marking, provenance, created_at, updated_at)
+                 VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '11111111-1111-4111-8111-111111111111', 1, 'H1', '', 'open', 'unmarked', 'analyst', ?1, ?1)",
+                params![stamp],
+            )
+            .expect("hypothesis");
+        connection
+            .execute(
+                "INSERT INTO sources (id, investigation_id, seq, kind, title, url, retrieved_at, content, fields, notes, provenance)
+                 VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '11111111-1111-4111-8111-111111111111', 1, 'http', 'S1', NULL, ?1, '', '[]', '', 'collected')",
+                params![stamp],
+            )
+            .expect("source");
+        connection
+            .execute(
+                "INSERT INTO hypothesis_evidence (id, investigation_id, hypothesis_id, evidence_kind, evidence_id, stance, weight, rationale, provenance, created_at)
+                 VALUES ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', '11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'source', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'supports', 'medium', '', 'analyst', ?1)",
+                params![stamp],
+            )
+            .expect("link");
+        let indexed: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM search_index WHERE kind = 'hypothesis'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("fts");
+        assert_eq!(indexed, 1);
     }
 }

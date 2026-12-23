@@ -562,6 +562,19 @@ fn preview_lines(action: &AgentAction, kind: ReviewKind, ascii: bool) -> Vec<Str
         AgentAction::RunPlaybook { playbook } => {
             vec!["+ Playbook".into(), format!("  {playbook}")]
         }
+        AgentAction::ProposeHypothesis { title, statement } => vec![
+            format!("+ Hypothesis  {mark} AI"),
+            format!("  {title}"),
+            if statement.is_empty() {
+                String::new()
+            } else {
+                format!("  {}", statement.lines().next().unwrap_or_default())
+            },
+            "  provenance agent (kept forever)".into(),
+        ]
+        .into_iter()
+        .filter(|line| !line.is_empty())
+        .collect(),
     }
 }
 
@@ -572,6 +585,7 @@ fn rationale_for(action: &AgentAction) -> String {
         AgentAction::AddNote { body } => body.clone(),
         AgentAction::ProposeResolve { reason, .. }
         | AgentAction::ProposeUnresolve { reason, .. } => reason.clone(),
+        AgentAction::ProposeHypothesis { statement, .. } => statement.clone(),
         _ => String::new(),
     }
 }

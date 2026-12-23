@@ -334,18 +334,21 @@ mod tests {
   {"action":"PROPOSE_RESOLVE","entities":["E-1","E-2"],"reason":"same registrant"},
   {"action":"PROPOSE_UNRESOLVE","entity":"E-3"},
   {"action":"RUN_PLAYBOOK","playbook":"domain-triage"},
-  {"action":"ASSERT_FINDING_TEMPLATE","title":"Template"}
+  {"action":"ASSERT_FINDING_TEMPLATE","title":"Template"},
+  {"action":"PROPOSE_HYPOTHESIS","title":"CDN fronting","statement":"Traffic is proxied"}
 ]
 ```"#;
         let actual = parse_actions(input);
-        assert_eq!(actual.len(), 4);
+        assert_eq!(actual.len(), 5);
         assert_eq!(actual[0].name(), "PROPOSE_RESOLVE");
         assert_eq!(actual[1].name(), "PROPOSE_UNRESOLVE");
         assert_eq!(actual[2].name(), "RUN_PLAYBOOK");
         assert_eq!(actual[3].name(), "ASSERT_FINDING_TEMPLATE");
+        assert_eq!(actual[4].name(), "PROPOSE_HYPOTHESIS");
         assert!(!actual[0].is_reserved());
         assert!(!actual[1].is_reserved());
         assert!(!actual[2].is_reserved());
         assert!(!actual[3].is_reserved());
+        assert!(!actual[4].is_reserved());
     }
 }

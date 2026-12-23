@@ -43,6 +43,8 @@ token = ""
 | `GET` | `/v1/investigations/{id}/graph/common?left=E-1&right=E-2` | Common neighbors (Jaccard, Adamic–Adar) |
 | `GET` | `/v1/investigations/{id}/graph/components` | Weakly connected components |
 | `GET` | `/v1/investigations/{id}/graph/bridges` | Bridges and articulation points |
+| `GET` | `/v1/investigations/{id}/hypotheses` | Competing hypotheses |
+| `GET` | `/v1/investigations/{id}/hypotheses/matrix` | ACH matrix (ranked hypotheses + diagnostic evidence) |
 | `GET` | `/v1/investigations/{id}/resolutions/suggestions` | Scored merge suggestions with `evidence` + pre-merge `conflicts` (never applied; `/resolutions/suggest` is an alias) |
 | `POST` | `/v1/investigations/{id}/actions` | Propose Actions; **202** with `status: pending` |
 | `GET` | `/v1/investigations/{id}/proposals` | List proposals |
@@ -62,7 +64,7 @@ POST body:
 }
 ```
 
-Accepted Action names match the catalog (`ADD_FINDING`, `ADD_NOTE`, `CREATE_PAGE`, `LINK_ENTITY`, `RUN_COLLECTOR`, `GENERATE_REPORT`, `PROPOSE_RESOLVE`, `PROPOSE_UNRESOLVE`, `RUN_PLAYBOOK`, `ASSERT_FINDING_TEMPLATE`). Nothing in that list is applied by the API.
+Accepted Action names match the catalog (`ADD_FINDING`, `ADD_NOTE`, `CREATE_PAGE`, `LINK_ENTITY`, `RUN_COLLECTOR`, `GENERATE_REPORT`, `PROPOSE_RESOLVE`, `PROPOSE_UNRESOLVE`, `RUN_PLAYBOOK`, `ASSERT_FINDING_TEMPLATE`, `PROPOSE_HYPOTHESIS`). Nothing in that list is applied by the API.
 
 A `reader` on a shared-data-dir case receives **403** on POST.
 

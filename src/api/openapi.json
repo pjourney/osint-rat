@@ -174,6 +174,32 @@
         }
       }
     },
+    "/v1/investigations/{id}/hypotheses": {
+      "get": {
+        "summary": "List competing hypotheses",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Hypothesis list" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/hypotheses/matrix": {
+      "get": {
+        "summary": "ACH matrix (ranked hypotheses and diagnostic evidence)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "ACH matrix" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
     "/v1/investigations/{id}/entities/{entity_id}/conflicts": {
       "get": {
         "summary": "Unresolved property conflicts on an entity (post-merge inspection)",

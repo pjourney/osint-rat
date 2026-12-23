@@ -16,15 +16,17 @@ pub enum SearchItemKind {
     Entity,
     Event,
     Finding,
+    Hypothesis,
     Note,
     Source,
 }
 
 impl SearchItemKind {
-    pub const ALL: [SearchItemKind; 5] = [
+    pub const ALL: [SearchItemKind; 6] = [
         SearchItemKind::Entity,
         SearchItemKind::Event,
         SearchItemKind::Finding,
+        SearchItemKind::Hypothesis,
         SearchItemKind::Note,
         SearchItemKind::Source,
     ];
@@ -34,6 +36,7 @@ impl SearchItemKind {
             SearchItemKind::Entity => "entity",
             SearchItemKind::Event => "event",
             SearchItemKind::Finding => "finding",
+            SearchItemKind::Hypothesis => "hypothesis",
             SearchItemKind::Note => "note",
             SearchItemKind::Source => "source",
         }
@@ -44,6 +47,7 @@ impl SearchItemKind {
             SearchItemKind::Entity => "E",
             SearchItemKind::Event => "C",
             SearchItemKind::Finding => "F",
+            SearchItemKind::Hypothesis => "H",
             SearchItemKind::Note => "N",
             SearchItemKind::Source => "S",
         }
@@ -64,10 +68,11 @@ impl FromStr for SearchItemKind {
             "entity" => Ok(SearchItemKind::Entity),
             "event" => Ok(SearchItemKind::Event),
             "finding" => Ok(SearchItemKind::Finding),
+            "hypothesis" => Ok(SearchItemKind::Hypothesis),
             "note" => Ok(SearchItemKind::Note),
             "source" => Ok(SearchItemKind::Source),
             other => Err(format!(
-                "unknown search kind {other:?}; use entity, source, finding, note, or event"
+                "unknown search kind {other:?}; use entity, source, finding, note, event, or hypothesis"
             )),
         }
     }

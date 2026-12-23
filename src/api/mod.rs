@@ -17,7 +17,10 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::config::{ApiConfig, DEFAULT_API_BIND};
-use crate::model::{AgentAction, Marking, ObjectView, Proposal, Workspace, redact_investigation};
+use crate::model::{
+    AchMatrix, AgentAction, Marking, ObjectView, Proposal, Workspace, ach_matrix,
+    redact_investigation,
+};
 use crate::query::{
     SearchAroundView, bridges_view, common_neighbors_view, components_view, list_objects,
     object_view_for_ref, propose_actions, resolution_suggestion_views, search_around_view,
@@ -155,6 +158,14 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
         .route(
             "/v1/investigations/{id}/graph/bridges",
             get(graph_bridges_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/hypotheses",
+            get(list_hypotheses_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/hypotheses/matrix",
+            get(hypotheses_matrix_handler),
         )
         .route(
             "/v1/investigations/{id}/resolutions/suggest",
@@ -585,6 +596,41 @@ async fn graph_bridges_handler(
         .map_err(ApiError::internal)?;
     let workspace = Workspace::new(data);
     Ok(Json(bridges_view(&workspace)))
+}
+
+async fn list_hypotheses_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let hypotheses = store
+        .list_hypotheses(investigation.id)
+        .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::json!({ "hypotheses": hypotheses })))
+}
+
+async fn hypotheses_matrix_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<AchMatrix>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    Ok(Json(ach_matrix(
+        &data.hypotheses,
+        &data.hypothesis_evidence,
+    )))
 }
 
 async fn list_entity_conflicts(
@@ -1576,5 +1622,154 @@ mod tests {
         assert!(markdown.contains("## Redaction Notice"));
         assert!(markdown.contains("TLP:GREEN"));
         assert!(!markdown.contains("example.com"));
+    }
+
+    #[tokio::test]
+    async fn hypotheses_matrix_requires_auth_and_returns_ranked_rows() {
+        let mut store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let source_id = store
+            .load_investigation(id)
+            .expect("load")
+            .sources
+            .first()
+            .expect("source")
+            .id;
+        let left = store
+            .add_hypothesis(
+                id,
+                "Compromised registrar",
+                "",
+                Marking::Unmarked,
+                Provenance::Analyst,
+            )
+            .expect("h1");
+        let right = store
+            .add_hypothesis(id, "Benign CDN", "", Marking::Unmarked, Provenance::Analyst)
+            .expect("h2");
+        store
+            .link_hypothesis_evidence(
+                id,
+                crate::storage::LinkHypothesisEvidence {
+                    hypothesis_id: left.id,
+                    evidence_kind: crate::model::EvidenceKind::Source,
+                    evidence_id: source_id,
+                    stance: crate::model::EvidenceStance::Refutes,
+                    weight: crate::model::EvidenceWeight::High,
+                    rationale: String::new(),
+                    provenance: Provenance::Analyst,
+                },
+            )
+            .expect("link left");
+        store
+            .link_hypothesis_evidence(
+                id,
+                crate::storage::LinkHypothesisEvidence {
+                    hypothesis_id: right.id,
+                    evidence_kind: crate::model::EvidenceKind::Source,
+                    evidence_id: source_id,
+                    stance: crate::model::EvidenceStance::Supports,
+                    weight: crate::model::EvidenceWeight::Medium,
+                    rationale: String::new(),
+                    provenance: Provenance::Analyst,
+                },
+            )
+            .expect("link right");
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/hypotheses/matrix"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let response = client
+            .get(format!("{base}/v1/investigations/{id}/hypotheses/matrix"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("matrix");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let body: AchMatrix =
+            serde_json::from_slice(&response.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body.hypotheses.len(), 2);
+        assert_eq!(body.hypotheses[0].hypothesis_id, right.id);
+        assert_eq!(body.hypotheses[0].rank, 1);
+        assert!(body.evidence.iter().any(|row| row.diagnostic));
+        let list = client
+            .get(format!("{base}/v1/investigations/{id}/hypotheses"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("list");
+        assert_eq!(list.status(), reqwest::StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn propose_hypothesis_stays_pending_without_writeback() {
+        let store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let payload = serde_json::json!({
+            "actions": [{
+                "action": "PROPOSE_HYPOTHESIS",
+                "title": "AI theory",
+                "statement": "inferred only"
+            }]
+        });
+        let response = client
+            .post(format!("{base}/v1/investigations/{id}/actions"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(payload.to_string())
+            .send()
+            .await
+            .expect("propose");
+        assert_eq!(response.status(), reqwest::StatusCode::ACCEPTED);
+        let body: serde_json::Value =
+            serde_json::from_slice(&response.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body["status"], "pending");
+        assert_eq!(
+            body["proposals"][0]["action"]["action"],
+            "PROPOSE_HYPOTHESIS"
+        );
+        let proposals = client
+            .get(format!("{base}/v1/investigations/{id}/proposals"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("proposals");
+        assert_eq!(proposals.status(), reqwest::StatusCode::OK);
+        let listed: Vec<Proposal> =
+            serde_json::from_slice(&proposals.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].action.name(), "PROPOSE_HYPOTHESIS");
+        assert_eq!(listed[0].status, crate::model::ProposalStatus::Pending);
+        let hypotheses = client
+            .get(format!("{base}/v1/investigations/{id}/hypotheses"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hypotheses");
+        let body: serde_json::Value =
+            serde_json::from_slice(&hypotheses.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(
+            body["hypotheses"].as_array().expect("array").len(),
+            0,
+            "AI proposal must not write hypotheses until accept"
+        );
     }
 }

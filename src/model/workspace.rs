@@ -17,6 +17,7 @@ use super::collaboration::{Member, same_user};
 use super::entity::{Entity, EntityKind};
 use super::event::Event;
 use super::finding::Finding;
+use super::hypothesis::{Hypothesis, HypothesisEvidence};
 use super::ids::{RefKind, ShortRef};
 use super::investigation::Investigation;
 use super::job::JobRecord;
@@ -66,6 +67,12 @@ pub struct InvestigationData {
     /// Empty on version-1–4 archives; import synthesizes active rows from `entities.fields`.
     #[serde(default)]
     pub property_assertions: Vec<PropertyAssertion>,
+    /// Competing hypotheses (ACH). Empty on older Format-5 archives (`#[serde(default)]`).
+    #[serde(default)]
+    pub hypotheses: Vec<Hypothesis>,
+    /// Evidence links for competing hypotheses. Empty on older Format-5 archives.
+    #[serde(default)]
+    pub hypothesis_evidence: Vec<HypothesisEvidence>,
     /// Local not-same decisions. Loaded from SQLite; omitted from archives (`skip_serializing`).
     #[serde(default, skip_serializing)]
     pub resolution_rejections: Vec<ResolutionRejection>,
@@ -92,6 +99,8 @@ impl InvestigationData {
             audit: Vec::new(),
             members: Vec::new(),
             property_assertions: Vec::new(),
+            hypotheses: Vec::new(),
+            hypothesis_evidence: Vec::new(),
             resolution_rejections: Vec::new(),
         }
     }
@@ -673,6 +682,9 @@ fn build_index(data: &InvestigationData) -> WorkspaceIndex {
     }
     for entry in &data.audit {
         register(entry.id, RefKind::Audit, entry.seq);
+    }
+    for hypothesis in &data.hypotheses {
+        register(hypothesis.id, RefKind::Hypothesis, hypothesis.seq);
     }
     index.pages = position_map(data.pages.iter().map(|page| page.id));
     index.sources = position_map(data.sources.iter().map(|source| source.id));

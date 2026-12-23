@@ -25,6 +25,12 @@ pub struct RedactionCounts {
     pub property_assertions: u64,
     pub resolution_rejections: u64,
     pub audit_entries: u64,
+    /// Absent on older redaction manifests (`#[serde(default)]`).
+    #[serde(default)]
+    pub hypotheses: u64,
+    /// Absent on older redaction manifests (`#[serde(default)]`).
+    #[serde(default)]
+    pub hypothesis_evidence: u64,
 }
 
 impl RedactionCounts {
@@ -39,6 +45,8 @@ impl RedactionCounts {
             + self.property_assertions
             + self.resolution_rejections
             + self.audit_entries
+            + self.hypotheses
+            + self.hypothesis_evidence
     }
 }
 
@@ -135,6 +143,13 @@ pub fn redact_investigation(
         .map(|event| event.id)
         .collect();
 
+    let stripped_hypotheses: HashSet<Uuid> = data
+        .hypotheses
+        .iter()
+        .filter(|hypothesis| effective_marking(case, hypothesis.marking).exceeds(max_marking))
+        .map(|hypothesis| hypothesis.id)
+        .collect();
+
     let before_entities = out.entities.len();
     out.entities
         .retain(|entity| !stripped_entities.contains(&entity.id));
@@ -213,12 +228,34 @@ pub fn redact_investigation(
     });
     counts.resolution_rejections = (before_rejections - out.resolution_rejections.len()) as u64;
 
+    let before_hypotheses = out.hypotheses.len();
+    out.hypotheses
+        .retain(|hypothesis| !stripped_hypotheses.contains(&hypothesis.id));
+    counts.hypotheses = (before_hypotheses - out.hypotheses.len()) as u64;
+
+    let before_hypothesis_evidence = out.hypothesis_evidence.len();
+    out.hypothesis_evidence.retain(|link| {
+        if stripped_hypotheses.contains(&link.hypothesis_id) {
+            return false;
+        }
+        match link.evidence_kind {
+            crate::model::EvidenceKind::Source => !stripped_sources.contains(&link.evidence_id),
+            crate::model::EvidenceKind::Finding => !stripped_findings.contains(&link.evidence_id),
+            crate::model::EvidenceKind::Entity => !stripped_entities.contains(&link.evidence_id),
+            crate::model::EvidenceKind::Event => !stripped_events.contains(&link.evidence_id),
+            crate::model::EvidenceKind::Note => !stripped_notes.contains(&link.evidence_id),
+        }
+    });
+    counts.hypothesis_evidence =
+        (before_hypothesis_evidence - out.hypothesis_evidence.len()) as u64;
+
     let before_audit = out.audit.len();
     out.audit.retain(|entry| {
-        !entry
-            .target_ids
-            .iter()
-            .any(|id| stripped_entities.contains(id) || stripped_sources.contains(id))
+        !entry.target_ids.iter().any(|id| {
+            stripped_entities.contains(id)
+                || stripped_sources.contains(id)
+                || stripped_hypotheses.contains(id)
+        })
     });
     counts.audit_entries = (before_audit - out.audit.len()) as u64;
 
@@ -1048,6 +1085,8 @@ mod tests {
                 property_assertions: 2,
                 resolution_rejections: 1,
                 audit_entries: 2,
+                hypotheses: 0,
+                hypothesis_evidence: 0,
             }
         );
         assert_eq!(manifest.total_redacted, manifest.counts.total());
@@ -1063,6 +1102,93 @@ mod tests {
         assert!(redacted.entities.is_empty());
         assert_eq!(manifest.counts.entities, 1);
         assert_eq!(redacted.investigation.marking, Marking::TlpGreen);
+    }
+
+    #[test]
+    fn canary_zero_leakage_strips_tlp_red_hypothesis_and_evidence() {
+        use crate::model::{
+            EvidenceKind, EvidenceStance, EvidenceWeight, Hypothesis, HypothesisEvidence,
+            HypothesisStatus,
+        };
+        let mut data = canary_fixture();
+        let stamp = now();
+        let red_hypothesis = Hypothesis {
+            id: Uuid::from_u128(200),
+            investigation_id: data.investigation.id,
+            seq: 1,
+            title: format!("secret {CANARY_RED}"),
+            statement: format!("statement mentioning {CANARY_RED}"),
+            status: HypothesisStatus::Open,
+            marking: Marking::TlpRed,
+            provenance: Provenance::Analyst,
+            created_at: stamp,
+            updated_at: stamp,
+        };
+        let clear_hypothesis = Hypothesis {
+            id: Uuid::from_u128(201),
+            investigation_id: data.investigation.id,
+            seq: 2,
+            title: "clear hypothesis".into(),
+            statement: "public theory".into(),
+            status: HypothesisStatus::Open,
+            marking: Marking::TlpClear,
+            provenance: Provenance::Analyst,
+            created_at: stamp,
+            updated_at: stamp,
+        };
+        let red_source = Uuid::from_u128(23);
+        let clear_source = Uuid::from_u128(20);
+        data.hypotheses = vec![red_hypothesis.clone(), clear_hypothesis.clone()];
+        data.hypothesis_evidence = vec![
+            HypothesisEvidence {
+                id: Uuid::from_u128(210),
+                investigation_id: data.investigation.id,
+                hypothesis_id: red_hypothesis.id,
+                evidence_kind: EvidenceKind::Source,
+                evidence_id: red_source,
+                stance: EvidenceStance::Supports,
+                weight: EvidenceWeight::High,
+                rationale: format!("because {CANARY_RED}"),
+                provenance: Provenance::Analyst,
+                created_at: stamp,
+            },
+            HypothesisEvidence {
+                id: Uuid::from_u128(211),
+                investigation_id: data.investigation.id,
+                hypothesis_id: clear_hypothesis.id,
+                evidence_kind: EvidenceKind::Source,
+                evidence_id: clear_source,
+                stance: EvidenceStance::Supports,
+                weight: EvidenceWeight::Medium,
+                rationale: "clear link".into(),
+                provenance: Provenance::Analyst,
+                created_at: stamp,
+            },
+            HypothesisEvidence {
+                id: Uuid::from_u128(212),
+                investigation_id: data.investigation.id,
+                hypothesis_id: clear_hypothesis.id,
+                evidence_kind: EvidenceKind::Source,
+                evidence_id: red_source,
+                stance: EvidenceStance::Refutes,
+                weight: EvidenceWeight::Low,
+                rationale: "should drop with red source".into(),
+                provenance: Provenance::Analyst,
+                created_at: stamp,
+            },
+        ];
+        let (redacted, manifest) = redact_investigation(&data, Marking::TlpGreen);
+        let json = serde_json::to_string(&redacted).expect("serialize");
+        assert!(
+            !json.contains(CANARY_RED),
+            "red canary leaked via hypothesis"
+        );
+        assert_eq!(redacted.hypotheses.len(), 1);
+        assert_eq!(redacted.hypotheses[0].title, "clear hypothesis");
+        assert_eq!(redacted.hypothesis_evidence.len(), 1);
+        assert_eq!(redacted.hypothesis_evidence[0].evidence_id, clear_source);
+        assert_eq!(manifest.counts.hypotheses, 1);
+        assert_eq!(manifest.counts.hypothesis_evidence, 2);
     }
 
     #[test]

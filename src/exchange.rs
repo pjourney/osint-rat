@@ -296,6 +296,8 @@ fn reassign_ids(data: &mut InvestigationData) {
     let mut events = HashMap::new();
     let mut audit = HashMap::new();
     let mut assertions = HashMap::new();
+    let mut hypotheses = HashMap::new();
+    let mut hypothesis_evidence = HashMap::new();
     let mut threads = HashMap::new();
     for page in &mut data.pages {
         page.id = next_id(&mut pages, page.id);
@@ -357,6 +359,14 @@ fn reassign_ids(data: &mut InvestigationData) {
     for assertion in &mut data.property_assertions {
         assertion.id = next_id(&mut assertions, assertion.id);
         assertion.investigation_id = new_investigation;
+    }
+    for hypothesis in &mut data.hypotheses {
+        hypothesis.id = next_id(&mut hypotheses, hypothesis.id);
+        hypothesis.investigation_id = new_investigation;
+    }
+    for link in &mut data.hypothesis_evidence {
+        link.id = next_id(&mut hypothesis_evidence, link.id);
+        link.investigation_id = new_investigation;
     }
     for member in &mut data.members {
         member.investigation_id = new_investigation;
@@ -422,12 +432,33 @@ fn reassign_ids(data: &mut InvestigationData) {
         assertion.source_id = mapped_opt(&sources, assertion.source_id);
         assertion.superseded_by = mapped_opt(&assertions, assertion.superseded_by);
     }
+    for link in &mut data.hypothesis_evidence {
+        link.hypothesis_id = mapped(&hypotheses, link.hypothesis_id);
+        match link.evidence_kind {
+            crate::model::EvidenceKind::Source => {
+                link.evidence_id = mapped(&sources, link.evidence_id);
+            }
+            crate::model::EvidenceKind::Finding => {
+                link.evidence_id = mapped(&findings, link.evidence_id);
+            }
+            crate::model::EvidenceKind::Entity => {
+                link.evidence_id = mapped(&entities, link.evidence_id);
+            }
+            crate::model::EvidenceKind::Event => {
+                link.evidence_id = mapped(&events, link.evidence_id);
+            }
+            crate::model::EvidenceKind::Note => {
+                link.evidence_id = mapped(&notes, link.evidence_id);
+            }
+        }
+    }
     for entry in &mut data.audit {
         remap_uuid_list(&entities, &mut entry.target_ids);
         remap_uuid_list(&resolutions, &mut entry.target_ids);
         remap_uuid_list(&proposals, &mut entry.target_ids);
         remap_uuid_list(&audit, &mut entry.target_ids);
         remap_uuid_list(&assertions, &mut entry.target_ids);
+        remap_uuid_list(&hypotheses, &mut entry.target_ids);
     }
 }
 
@@ -542,6 +573,123 @@ mod tests {
                 .join("reports/note.md")
                 .exists()
         );
+    }
+
+    #[test]
+    fn format5_archive_round_trips_hypotheses_without_version_bump() {
+        use crate::model::{
+            EvidenceKind, EvidenceStance, EvidenceWeight, Hypothesis, HypothesisEvidence,
+            HypothesisStatus, Marking, Provenance, Source, SourceKind,
+        };
+        let stamp = now();
+        let investigation_id = uuid::Uuid::from_u128(42);
+        let source_id = uuid::Uuid::from_u128(43);
+        let hypothesis_id = uuid::Uuid::from_u128(44);
+        let mut data = InvestigationData::empty(Investigation {
+            id: investigation_id,
+            name: "Hypotheses Case".into(),
+            description: String::new(),
+            tags: Vec::new(),
+            marking: Marking::Unmarked,
+            created_at: stamp,
+            updated_at: stamp,
+        });
+        data.sources.push(Source {
+            id: source_id,
+            investigation_id,
+            seq: 1,
+            kind: SourceKind::Http,
+            title: "evidence".into(),
+            url: None,
+            retrieved_at: stamp,
+            last_seen_at: None,
+            published_at: None,
+            author: None,
+            collector: None,
+            content_hash: None,
+            snapshot_path: None,
+            content: String::new(),
+            fields: crate::model::Fields::new(),
+            notes: String::new(),
+            provenance: Provenance::Collected,
+            page_id: None,
+            job_id: None,
+        });
+        data.hypotheses.push(Hypothesis {
+            id: hypothesis_id,
+            investigation_id,
+            seq: 1,
+            title: "CDN fronting".into(),
+            statement: "Traffic is proxied".into(),
+            status: HypothesisStatus::Open,
+            marking: Marking::TlpGreen,
+            provenance: Provenance::Analyst,
+            created_at: stamp,
+            updated_at: stamp,
+        });
+        data.hypothesis_evidence.push(HypothesisEvidence {
+            id: uuid::Uuid::from_u128(45),
+            investigation_id,
+            hypothesis_id,
+            evidence_kind: EvidenceKind::Source,
+            evidence_id: source_id,
+            stance: EvidenceStance::Supports,
+            weight: EvidenceWeight::High,
+            rationale: "header fingerprint".into(),
+            provenance: Provenance::Analyst,
+            created_at: stamp,
+        });
+        let directory = tempfile::tempdir().expect("tempdir");
+        let files_root = directory.path().join("files-root");
+        fs::create_dir_all(&files_root).expect("dirs");
+        let export_dir = directory.path().join("archive");
+        export_data(&data, &files_root, &export_dir).expect("export");
+        let manifest: ArchiveManifest = serde_json::from_str(
+            &fs::read_to_string(export_dir.join(MANIFEST_NAME)).expect("manifest"),
+        )
+        .expect("parse");
+        assert_eq!(manifest.format_version, FORMAT_VERSION);
+        assert_eq!(FORMAT_VERSION, 5);
+        assert_eq!(manifest.data.hypotheses.len(), 1);
+        let mut target = Store::open_in_memory().expect("target");
+        let paths = crate::paths::AppPaths::new(
+            directory.path().join("cfg"),
+            directory.path().join("data"),
+        );
+        paths.ensure_dirs().expect("dirs");
+        let imported =
+            import_investigation(&mut target, &export_dir, &paths, false).expect("import");
+        assert_eq!(imported.hypotheses.len(), 1);
+        assert_eq!(imported.hypotheses[0].title, "CDN fronting");
+        assert_eq!(imported.hypothesis_evidence.len(), 1);
+        assert_eq!(
+            imported.hypothesis_evidence[0].evidence_id,
+            imported.sources[0].id
+        );
+        let older = serde_json::json!({
+            "format": "os-int-investigation",
+            "format_version": 5,
+            "exported_at": stamp.to_rfc3339(),
+            "data": {
+                "investigation": imported.investigation,
+                "pages": [],
+                "sources": [],
+                "findings": [],
+                "entities": [],
+                "relationships": [],
+                "notes": [],
+                "artifacts": [],
+                "timeline": [],
+                "jobs": [],
+                "agent_runs": [],
+                "proposals": [],
+                "page_entities": []
+            }
+        });
+        let without_hypotheses: ArchiveManifest =
+            serde_json::from_value(older).expect("older format-5 still imports");
+        assert!(without_hypotheses.data.hypotheses.is_empty());
+        assert!(without_hypotheses.data.hypothesis_evidence.is_empty());
     }
 
     #[test]
@@ -1133,6 +1281,8 @@ mod tests {
             audit: Vec::new(),
             members: Vec::new(),
             property_assertions: Vec::new(),
+            hypotheses: Vec::new(),
+            hypothesis_evidence: Vec::new(),
             resolution_rejections: Vec::new(),
         };
         let manifest = ArchiveManifest {

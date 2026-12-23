@@ -2,7 +2,7 @@
 //! implementing `ReportRenderer`.
 
 use crate::files::{InvestigationFiles, StoredBlob, sha256_hex};
-use crate::model::{Finding, Provenance, RedactionManifest, Workspace, now};
+use crate::model::{Finding, Provenance, RedactionManifest, Workspace, ach_matrix, now};
 use crate::paths::sanitize_filename;
 use crate::sanitize::sanitize_text;
 
@@ -74,6 +74,7 @@ pub fn render_markdown_with_redaction(
             write_finding(&mut out, workspace, finding);
         }
     }
+    write_ach_matrix(&mut out, workspace);
     out.push_str("## Entities\n\n");
     for entity in &workspace.data.entities {
         out.push_str(&format!(
@@ -199,7 +200,7 @@ fn write_redaction_notice(out: &mut String, manifest: &RedactionManifest) {
     ));
     let counts = &manifest.counts;
     out.push_str(&format!(
-        "| Record type | Redacted |\n| --- | ---: |\n| Entities | {} |\n| Relationships | {} |\n| Sources | {} |\n| Snapshots | {} |\n| Findings | {} |\n| Notes | {} |\n| Events | {} |\n| Property assertions | {} |\n| Resolution rejections | {} |\n| Audit entries | {} |\n\n",
+        "| Record type | Redacted |\n| --- | ---: |\n| Entities | {} |\n| Relationships | {} |\n| Sources | {} |\n| Snapshots | {} |\n| Findings | {} |\n| Notes | {} |\n| Events | {} |\n| Property assertions | {} |\n| Resolution rejections | {} |\n| Audit entries | {} |\n| Hypotheses | {} |\n| Hypothesis evidence | {} |\n\n",
         counts.entities,
         counts.relationships,
         counts.sources,
@@ -209,8 +210,65 @@ fn write_redaction_notice(out: &mut String, manifest: &RedactionManifest) {
         counts.events,
         counts.property_assertions,
         counts.resolution_rejections,
-        counts.audit_entries
+        counts.audit_entries,
+        counts.hypotheses,
+        counts.hypothesis_evidence
     ));
+}
+
+fn write_ach_matrix(out: &mut String, workspace: &Workspace) {
+    if workspace.data.hypotheses.is_empty() {
+        return;
+    }
+    let matrix = ach_matrix(
+        &workspace.data.hypotheses,
+        &workspace.data.hypothesis_evidence,
+    );
+    out.push_str("## Competing Hypotheses (ACH Matrix)\n\n");
+    out.push_str(
+        "Ranked by fewest weighted inconsistencies (Heuer ACH), then support score, then sequence.\n\n",
+    );
+    for row in &matrix.hypotheses {
+        let reference = workspace
+            .data
+            .hypotheses
+            .iter()
+            .find(|hypothesis| hypothesis.id == row.hypothesis_id)
+            .map(|hypothesis| hypothesis.short_ref().to_string())
+            .unwrap_or_else(|| row.hypothesis_id.to_string());
+        out.push_str(&format!(
+            "{}. {} {} — status {}, inconsistency {}, support {} (supports {}, refutes {}, neutral {})\n",
+            row.rank,
+            reference,
+            sanitize_text(&row.title),
+            row.status.as_str(),
+            row.inconsistency_score,
+            row.support_score,
+            row.supports_count,
+            row.refutes_count,
+            row.neutral_count
+        ));
+    }
+    out.push('\n');
+    let diagnostic: Vec<_> = matrix
+        .evidence
+        .iter()
+        .filter(|row| row.diagnostic)
+        .collect();
+    if diagnostic.is_empty() {
+        out.push_str("No diagnostic evidence yet (evidence that supports some hypotheses while refuting others).\n\n");
+    } else {
+        out.push_str("### Diagnostic evidence\n\n");
+        for row in diagnostic {
+            out.push_str(&format!(
+                "- {} {} — diagnosticity {}\n",
+                row.evidence_kind.as_str(),
+                row.evidence_id,
+                row.diagnosticity_score
+            ));
+        }
+        out.push('\n');
+    }
 }
 
 fn write_finding(out: &mut String, workspace: &Workspace, finding: &Finding) {

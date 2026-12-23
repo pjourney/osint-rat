@@ -22,6 +22,7 @@ pub mod fts;
 pub mod geo;
 pub mod graph;
 pub mod graph_intel;
+pub mod hypothesis;
 pub mod identity;
 pub mod ids;
 pub mod investigation;
@@ -84,6 +85,11 @@ pub use graph_intel::{
     GraphPath, HubSummary, MAX_COMPONENT_HUBS, MAX_PATHS_LIMIT, PathDirection, PathStep,
     ShortestPathsReport, common_neighbors, connected_components, find_bridges_and_articulations,
     shortest_paths,
+};
+pub use hypothesis::{
+    AchEvidenceCell, AchEvidenceRow, AchHypothesisRow, AchMatrix, EvidenceKind, EvidenceKindError,
+    EvidenceStance, EvidenceStanceError, EvidenceWeight, EvidenceWeightError, Hypothesis,
+    HypothesisEvidence, HypothesisStatus, HypothesisStatusError, ach_matrix,
 };
 pub use identity::Identity;
 pub use ids::{RefKind, ShortRef, find_refs, parse_ref_list};

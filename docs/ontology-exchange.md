@@ -66,6 +66,8 @@ Paths inside `data` stay **relative** to the investigation directory. Export doe
 | `audit` | Append-only governance log (Phase 7). Empty / omitted on version-1–3 archives (`#[serde(default)]`). |
 | `members` | Case members and roles. Empty means single-user owner. Empty / omitted on version-1–3 archives. |
 | `property_assertions` | Per-property provenance and supersede history (format version 5). Empty / omitted on version-1–4 archives (`#[serde(default)]`); import synthesizes active rows from `entities.fields`. |
+| `hypotheses` | Competing hypotheses for ACH. Empty / omitted on older Format-5 archives (`#[serde(default)]`). Does **not** bump `FORMAT_VERSION`. |
+| `hypothesis_evidence` | Stance/weight links from hypotheses to sources, findings, entities, events, or notes. Empty / omitted on older Format-5 archives. |
 
 **Not exported:** `ui_state` (last view, last page, agent thread), `playbook_runs`, `automations`, and `resolution_rejections`. Those are local workbench chrome, not case evidence. Playbook YAML lives under [`playbooks/`](../playbooks/) or a path you pass to `os-int playbook run`; it is not packed into the archive.
 
@@ -145,7 +147,7 @@ Object-level markings are optional keys on `entities.fields` (`marking`). They d
 
 ### Marking-ceiling release
 
-`os-int export CASE --max-marking tlp-green` (and `os-int report … --max-marking …`, plus `GET /v1/investigations/{id}/export?max_marking=` / `…/report?max_marking=`) run the pure redactor in `model/redaction.rs` before writing. Effective marking is `investigation.marking.restrict(object_marking)` (Unmarked objects inherit the case marking). Records above the ceiling are removed; dangling foreign keys on survivors are cleared; remaining audit rows are resealed so import + `audit verify` succeed. Schema stays at **V10**; archive `FORMAT_VERSION` stays at **5**.
+`os-int export CASE --max-marking tlp-green` (and `os-int report … --max-marking …`, plus `GET /v1/investigations/{id}/export?max_marking=` / `…/report?max_marking=`) run the pure redactor in `model/redaction.rs` before writing. Effective marking is `investigation.marking.restrict(object_marking)` (Unmarked objects inherit the case marking). Records above the ceiling are removed (including hypotheses whose marking exceeds the ceiling, and hypothesis evidence that points at stripped hypotheses or stripped evidence); dangling foreign keys on survivors are cleared; remaining audit rows are resealed so import + `audit verify` succeed. Schema is **V11** (hypotheses); archive `FORMAT_VERSION` stays at **5**.
 
 ### `data.property_assertions` (format version 5)
 
