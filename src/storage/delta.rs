@@ -11,7 +11,7 @@ use super::evidence::{SOURCE_COLUMNS, artifact_by_id, timeline_by_id};
 use super::rows::{RowExt, id};
 use crate::model::{
     Artifact, Confidence, Entity, EntityKind, Event, Finding, Page, PageEntityLink, PageKind,
-    Provenance, RefKind, Relationship, ShortRef, Source, SourceKind, TimelineEvent, WorkspaceDelta,
+    RefKind, Relationship, ShortRef, Source, SourceKind, TimelineEvent, WorkspaceDelta,
 };
 
 impl Store {
@@ -216,8 +216,7 @@ fn entity_by_id(connection: &Connection, entity_id: Uuid) -> rusqlite::Result<Op
                     value: row.get(4)?,
                     label: row.get(5)?,
                     notes: row.get(6)?,
-                    provenance: Provenance::parse(&row.get::<_, String>(7)?)
-                        .unwrap_or(Provenance::Collected),
+                    provenance: row.provenance(7)?,
                     fields: row.json(8)?,
                     source_ids: Vec::new(),
                     created_at: row.timestamp(9)?,
@@ -255,8 +254,7 @@ fn relationship_by_id(
                     from_id: row.uuid(3)?,
                     to_id: row.uuid(4)?,
                     kind: row.get(5)?,
-                    provenance: Provenance::parse(&row.get::<_, String>(6)?)
-                        .unwrap_or(Provenance::Collected),
+                    provenance: row.provenance(6)?,
                     confidence: Confidence::parse(&row.get::<_, String>(7)?).unwrap_or_default(),
                     notes: row.get(8)?,
                     source_ids: Vec::new(),
@@ -292,8 +290,7 @@ fn finding_by_id(connection: &Connection, finding_id: Uuid) -> rusqlite::Result<
                     title: row.get(4)?,
                     details: row.get(5)?,
                     confidence: Confidence::parse(&row.get::<_, String>(6)?).unwrap_or_default(),
-                    provenance: Provenance::parse(&row.get::<_, String>(7)?)
-                        .unwrap_or(Provenance::Analyst),
+                    provenance: row.provenance(7)?,
                     source_ids: Vec::new(),
                     created_at: row.timestamp(8)?,
                     updated_at: row.timestamp(9)?,
@@ -336,8 +333,7 @@ fn source_by_id(connection: &Connection, source_id: Uuid) -> rusqlite::Result<Op
                     content: row.get(13)?,
                     fields: row.json(14)?,
                     notes: row.get(15)?,
-                    provenance: Provenance::parse(&row.get::<_, String>(16)?)
-                        .unwrap_or(Provenance::Collected),
+                    provenance: row.provenance(16)?,
                     page_id: row.opt_uuid(17)?,
                     job_id: row.opt_uuid(18)?,
                 })

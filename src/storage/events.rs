@@ -116,8 +116,7 @@ pub(crate) fn list_events(
             description: row.get(5)?,
             started_at: row.timestamp(6)?,
             ended_at: row.opt_timestamp(7)?,
-            provenance: Provenance::parse(&row.get::<_, String>(8)?)
-                .unwrap_or(Provenance::Collected),
+            provenance: row.provenance(8)?,
             source_id: row.opt_uuid(9)?,
             page_id: row.opt_uuid(10)?,
             fields: row.json(11)?,
@@ -148,8 +147,7 @@ pub(crate) fn event_by_id(
                     description: row.get(5)?,
                     started_at: row.timestamp(6)?,
                     ended_at: row.opt_timestamp(7)?,
-                    provenance: Provenance::parse(&row.get::<_, String>(8)?)
-                        .unwrap_or(Provenance::Collected),
+                    provenance: row.provenance(8)?,
                     source_id: row.opt_uuid(9)?,
                     page_id: row.opt_uuid(10)?,
                     fields: row.json(11)?,

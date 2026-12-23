@@ -89,8 +89,7 @@ fn load_entity(connection: &Connection, entity_id: Uuid) -> rusqlite::Result<Opt
                 value: row.get(4)?,
                 label: row.get(5)?,
                 notes: row.get(6)?,
-                provenance: Provenance::parse(&row.get::<_, String>(7)?)
-                    .unwrap_or(Provenance::Collected),
+                provenance: row.provenance(7)?,
                 fields: row.json(8)?,
                 source_ids: Vec::new(),
                 created_at: row.timestamp(9)?,

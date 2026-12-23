@@ -260,7 +260,7 @@ pub(crate) fn list_notes(
             seq: row.get(2)?,
             page_id: row.opt_uuid(3)?,
             body: row.get(4)?,
-            provenance: Provenance::parse(&row.get::<_, String>(5)?).unwrap_or(Provenance::Analyst),
+            provenance: row.provenance(5)?,
             created_at: row.timestamp(6)?,
             updated_at: row.timestamp(7)?,
         })

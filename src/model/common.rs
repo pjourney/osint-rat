@@ -156,6 +156,7 @@ impl Provenance {
         }
     }
 
+    /// Soft parse for UI filters and chips. Unknown values yield `None`.
     pub fn parse(value: &str) -> Option<Provenance> {
         match value.trim().to_ascii_lowercase().as_str() {
             "collected" | "collector" | "auto" => Some(Provenance::Collected),
@@ -165,7 +166,31 @@ impl Provenance {
             _ => None,
         }
     }
+
+    /// Strict parse for storage and other trust boundaries.
+    ///
+    /// Unknown or empty strings are an error. Callers must not fall back to
+    /// [`Provenance::Collected`].
+    pub fn require(value: &str) -> Result<Provenance, ProvenanceError> {
+        Self::parse(value).ok_or_else(|| ProvenanceError(value.trim().to_string()))
+    }
 }
+
+/// An unrecognised provenance string at a storage or exchange boundary.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProvenanceError(pub String);
+
+impl std::fmt::Display for ProvenanceError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "unknown provenance {:?}; use collected, external, analyst, or agent",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for ProvenanceError {}
 
 /// Analyst confidence in a finding or relationship.
 #[derive(
@@ -315,6 +340,13 @@ mod tests {
         assert_eq!(Provenance::parse("AI"), Some(Provenance::Agent));
         assert_eq!(Confidence::parse("Moderate"), Some(Confidence::Medium));
         assert_eq!(Confidence::parse("bogus"), None);
+        assert_eq!(
+            Provenance::require("agent").expect("agent"),
+            Provenance::Agent
+        );
+        let actual = Provenance::require("inference").expect_err("unknown");
+        assert!(actual.to_string().contains("unknown provenance"));
+        assert!(Provenance::parse("inference").is_none());
     }
 
     #[test]

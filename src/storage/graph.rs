@@ -311,8 +311,7 @@ pub(crate) fn list_entities(
             value: row.get(4)?,
             label: row.get(5)?,
             notes: row.get(6)?,
-            provenance: Provenance::parse(&row.get::<_, String>(7)?)
-                .unwrap_or(Provenance::Collected),
+            provenance: row.provenance(7)?,
             fields: row.json(8)?,
             source_ids: Vec::new(),
             created_at: row.timestamp(9)?,
@@ -350,8 +349,7 @@ pub(crate) fn list_relationships(
             from_id: row.uuid(3)?,
             to_id: row.uuid(4)?,
             kind: row.get(5)?,
-            provenance: Provenance::parse(&row.get::<_, String>(6)?)
-                .unwrap_or(Provenance::Collected),
+            provenance: row.provenance(6)?,
             confidence: Confidence::parse(&row.get::<_, String>(7)?).unwrap_or_default(),
             notes: row.get(8)?,
             source_ids: Vec::new(),

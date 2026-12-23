@@ -2459,3 +2459,138 @@ fn with_busy_retry_returns_ok_without_extra_attempt() {
     assert_eq!(result.expect("ok"), 7);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn corrupted_entity_provenance_fails_load_loudly() {
+    let (mut store, investigation) = store_with_investigation();
+    store
+        .apply_batch(
+            ApplyContext {
+                investigation_id: investigation.id,
+                page_id: None,
+                job_id: None,
+            },
+            &dns_batch("prov-corrupt"),
+        )
+        .expect("apply");
+    store
+        .connection_mut()
+        .execute(
+            "UPDATE entities SET provenance = 'inference' WHERE investigation_id = ?1",
+            params![investigation.id.to_string()],
+        )
+        .expect("corrupt");
+    let error = store
+        .load_investigation(investigation.id)
+        .expect_err("unknown provenance must not load as Collected");
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("unknown provenance"),
+        "expected provenance error, got {message}"
+    );
+}
+
+#[test]
+fn unsourced_entity_in_external_batch_inherits_external_not_collected() {
+    let (mut store, investigation) = store_with_investigation();
+    let mut batch = EvidenceBatch::new();
+    batch.add_source(NewSource::external(
+        SourceKind::Document,
+        "ingest",
+        "Imported evidence",
+    ));
+    batch.entity(EntityKind::Domain, "external.example", None);
+    store
+        .apply_batch(
+            ApplyContext {
+                investigation_id: investigation.id,
+                page_id: None,
+                job_id: None,
+            },
+            &batch,
+        )
+        .expect("apply");
+    let data = store.load_investigation(investigation.id).expect("load");
+    let entity = data
+        .entities
+        .iter()
+        .find(|entity| entity.value == "external.example")
+        .expect("entity");
+    assert_eq!(entity.provenance, Provenance::External);
+    assert_ne!(entity.provenance, Provenance::Collected);
+}
+
+#[test]
+fn unsourced_entity_in_empty_batch_is_analyst_not_collected() {
+    let (mut store, investigation) = store_with_investigation();
+    let mut batch = EvidenceBatch::new();
+    batch.entity(EntityKind::Domain, "seed.example", None);
+    store
+        .apply_batch(
+            ApplyContext {
+                investigation_id: investigation.id,
+                page_id: None,
+                job_id: None,
+            },
+            &batch,
+        )
+        .expect("apply");
+    let data = store.load_investigation(investigation.id).expect("load");
+    let entity = data
+        .entities
+        .iter()
+        .find(|entity| entity.value == "seed.example")
+        .expect("entity");
+    assert_eq!(entity.provenance, Provenance::Analyst);
+}
+
+#[test]
+fn unsourced_entity_in_mixed_batch_is_rejected() {
+    let (mut store, investigation) = store_with_investigation();
+    let mut batch = EvidenceBatch::new();
+    batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+    batch.add_source(NewSource::external(SourceKind::Document, "file", "Doc"));
+    batch.entity(EntityKind::Domain, "mixed.example", None);
+    let error = store
+        .apply_batch(
+            ApplyContext {
+                investigation_id: investigation.id,
+                page_id: None,
+                job_id: None,
+            },
+            &batch,
+        )
+        .expect_err("mixed unsourced apply must fail");
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("mixed-provenance"),
+        "expected mixed-provenance error, got {message}"
+    );
+}
+
+#[test]
+fn cited_collected_source_still_applies_as_collected() {
+    let (mut store, investigation) = store_with_investigation();
+    store
+        .apply_batch(
+            ApplyContext {
+                investigation_id: investigation.id,
+                page_id: None,
+                job_id: None,
+            },
+            &dns_batch("prov-collected"),
+        )
+        .expect("apply");
+    let data = store.load_investigation(investigation.id).expect("load");
+    assert!(
+        data.sources
+            .iter()
+            .all(|source| source.provenance == Provenance::Collected)
+    );
+    assert!(
+        data.entities
+            .iter()
+            .filter(|entity| entity.value == "example.com" || entity.value == "192.0.2.10")
+            .all(|entity| entity.provenance == Provenance::Collected)
+    );
+}

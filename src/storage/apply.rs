@@ -393,7 +393,7 @@ fn apply_entities(
 ) -> rusqlite::Result<HashMap<EntityKey, Uuid>> {
     let mut entity_ids = HashMap::new();
     for entity in &batch.entities {
-        let provenance = provenance_for(batch, &entity.sources);
+        let provenance = provenance_for(batch, &entity.sources)?;
         let (entity_id, created) = upsert_entity(
             connection,
             context.investigation_id,
@@ -430,9 +430,9 @@ fn apply_relationships(
     summary: &mut ApplySummary,
 ) -> rusqlite::Result<()> {
     for relationship in &batch.relationships {
-        let from = resolve_entity(connection, context, entity_ids, &relationship.from)?;
-        let to = resolve_entity(connection, context, entity_ids, &relationship.to)?;
-        let provenance = provenance_for(batch, &relationship.sources);
+        let from = resolve_entity(connection, context, batch, entity_ids, &relationship.from)?;
+        let to = resolve_entity(connection, context, batch, entity_ids, &relationship.to)?;
+        let provenance = provenance_for(batch, &relationship.sources)?;
         let (relationship_id, created) = upsert_relationship(
             connection,
             context.investigation_id,
@@ -470,11 +470,7 @@ fn apply_timeline(
             .entity
             .as_ref()
             .and_then(|key| entity_ids.get(key).copied());
-        let provenance = event
-            .source
-            .and_then(|key| batch.sources.get(key))
-            .map(|source| source.provenance)
-            .unwrap_or(Provenance::Collected);
+        let provenance = provenance_from_optional_source(batch, event.source)?;
         let inserted = insert_timeline_event(
             connection,
             TimelineInsert {
@@ -508,14 +504,10 @@ fn apply_events(
         let source_id = event
             .source
             .and_then(|key| summary.source_ids.get(key).copied());
-        let provenance = event
-            .source
-            .and_then(|key| batch.sources.get(key))
-            .map(|source| source.provenance)
-            .unwrap_or(Provenance::Collected);
+        let provenance = provenance_from_optional_source(batch, event.source)?;
         let mut linked = Vec::new();
         for key in &event.entities {
-            linked.push(resolve_entity(connection, context, entity_ids, key)?);
+            linked.push(resolve_entity(connection, context, batch, entity_ids, key)?);
         }
         let inserted = insert_event(
             connection,
@@ -571,27 +563,77 @@ fn apply_artifacts(
 fn resolve_entity(
     connection: &Connection,
     context: ApplyContext,
+    batch: &EvidenceBatch,
     entity_ids: &HashMap<EntityKey, Uuid>,
     key: &EntityKey,
 ) -> rusqlite::Result<Uuid> {
     if let Some(entity_id) = entity_ids.get(key) {
         return Ok(*entity_id);
     }
-    let (entity_id, _) = upsert_entity(
-        connection,
-        context.investigation_id,
-        key,
-        Provenance::Collected,
-        None,
-    )?;
+    let provenance = inherit_batch_provenance(batch)?;
+    let (entity_id, _) =
+        upsert_entity(connection, context.investigation_id, key, provenance, None)?;
     Ok(entity_id)
 }
 
 /// Entities and relationships inherit provenance from their first supporting source.
-fn provenance_for(batch: &EvidenceBatch, sources: &[usize]) -> Provenance {
-    sources
-        .first()
-        .and_then(|key| batch.sources.get(*key))
-        .map(|source| source.provenance)
-        .unwrap_or(Provenance::Collected)
+///
+/// When no source is cited, provenance comes from [`inherit_batch_provenance`] — never a
+/// silent fallback to [`Provenance::Collected`].
+fn provenance_for(batch: &EvidenceBatch, sources: &[usize]) -> rusqlite::Result<Provenance> {
+    let Some(key) = sources.first().copied() else {
+        return inherit_batch_provenance(batch);
+    };
+    match batch.sources.get(key) {
+        Some(source) => Ok(source.provenance),
+        None => Err(apply_provenance_error(format!(
+            "record cites missing source index {key}"
+        ))),
+    }
+}
+
+fn provenance_from_optional_source(
+    batch: &EvidenceBatch,
+    source: Option<usize>,
+) -> rusqlite::Result<Provenance> {
+    match source {
+        Some(key) => provenance_for(batch, &[key]),
+        None => inherit_batch_provenance(batch),
+    }
+}
+
+/// Provenance for records that cite no source.
+///
+/// - Empty batch (playbook seeds, sourceless inserts): [`Provenance::Analyst`].
+/// - Every batch source shares one provenance: that value (including Collected when genuine).
+/// - Mixed batch provenances: error — the record must cite a source.
+fn inherit_batch_provenance(batch: &EvidenceBatch) -> rusqlite::Result<Provenance> {
+    let mut provenances = batch.sources.iter().map(|source| source.provenance);
+    match provenances.next() {
+        None => Ok(Provenance::Analyst),
+        Some(first) => {
+            if provenances.all(|value| value == first) {
+                Ok(first)
+            } else {
+                Err(apply_provenance_error(
+                    "record cites no source in a mixed-provenance batch",
+                ))
+            }
+        }
+    }
+}
+
+fn apply_provenance_error(message: impl Into<String>) -> rusqlite::Error {
+    #[derive(Debug)]
+    struct ApplyProvenanceError(String);
+
+    impl std::fmt::Display for ApplyProvenanceError {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str(&self.0)
+        }
+    }
+
+    impl std::error::Error for ApplyProvenanceError {}
+
+    rusqlite::Error::ToSqlConversionFailure(Box::new(ApplyProvenanceError(message.into())))
 }

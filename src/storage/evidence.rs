@@ -194,8 +194,7 @@ pub(crate) fn list_sources(
             content: row.get(13)?,
             fields: row.json(14)?,
             notes: row.get(15)?,
-            provenance: Provenance::parse(&row.get::<_, String>(16)?)
-                .unwrap_or(Provenance::Collected),
+            provenance: row.provenance(16)?,
             page_id: row.opt_uuid(17)?,
             job_id: row.opt_uuid(18)?,
         })
@@ -350,11 +349,7 @@ fn finding_by_title(
         .query_row(
             "SELECT id, provenance FROM findings WHERE investigation_id = ?1 AND title = ?2 ORDER BY seq DESC LIMIT 1",
             params![id(&investigation_id), title],
-            |row| {
-                let provenance = Provenance::parse(&row.get::<_, String>(1)?)
-                    .unwrap_or(Provenance::Collected);
-                Ok((row.uuid(0)?, provenance))
-            },
+            |row| Ok((row.uuid(0)?, row.provenance(1)?)),
         )
         .optional()
 }
@@ -425,7 +420,7 @@ pub(crate) fn list_findings(
             title: row.get(4)?,
             details: row.get(5)?,
             confidence: Confidence::parse(&row.get::<_, String>(6)?).unwrap_or_default(),
-            provenance: Provenance::parse(&row.get::<_, String>(7)?).unwrap_or(Provenance::Analyst),
+            provenance: row.provenance(7)?,
             source_ids: Vec::new(),
             created_at: row.timestamp(8)?,
             updated_at: row.timestamp(9)?,
@@ -642,8 +637,7 @@ pub(crate) fn list_timeline(
             kind: TimelineKind::parse(&row.get::<_, String>(4)?),
             title: row.get(5)?,
             description: row.get(6)?,
-            provenance: Provenance::parse(&row.get::<_, String>(7)?)
-                .unwrap_or(Provenance::Collected),
+            provenance: row.provenance(7)?,
             source_id: row.opt_uuid(8)?,
             entity_id: row.opt_uuid(9)?,
             page_id: row.opt_uuid(10)?,
@@ -671,8 +665,7 @@ pub(crate) fn timeline_by_id(
                     kind: TimelineKind::parse(&row.get::<_, String>(4)?),
                     title: row.get(5)?,
                     description: row.get(6)?,
-                    provenance: Provenance::parse(&row.get::<_, String>(7)?)
-                        .unwrap_or(Provenance::Collected),
+                    provenance: row.provenance(7)?,
                     source_id: row.opt_uuid(8)?,
                     entity_id: row.opt_uuid(9)?,
                     page_id: row.opt_uuid(10)?,
