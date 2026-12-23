@@ -153,9 +153,17 @@ impl Store {
             )?;
         }
         for relationship in &data.relationships {
+            crate::model::ValidityWindow::new(relationship.valid_from, relationship.valid_to)
+                .map_err(|error| {
+                    rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(
+                        error.message,
+                    )))
+                })?;
             transaction.execute(
-                "INSERT INTO relationships (id, investigation_id, seq, from_id, to_id, kind, provenance, confidence, notes, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                "INSERT INTO relationships (
+                    id, investigation_id, seq, from_id, to_id, kind, provenance, confidence, notes, created_at,
+                    valid_from, valid_to
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
                     id(&relationship.id),
                     id(&relationship.investigation_id),
@@ -167,6 +175,8 @@ impl Store {
                     relationship.confidence.as_str(),
                     relationship.notes,
                     ts(&relationship.created_at),
+                    super::rows::opt_ts(&relationship.valid_from),
+                    super::rows::opt_ts(&relationship.valid_to),
                 ],
             )?;
             for source_id in &relationship.source_ids {

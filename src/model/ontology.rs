@@ -1591,6 +1591,8 @@ mod tests {
             notes: String::new(),
             source_ids: Vec::new(),
             created_at: now(),
+            valid_from: None,
+            valid_to: None,
         };
         let custom = Relationship {
             id: Uuid::new_v4(),
@@ -1604,6 +1606,8 @@ mod tests {
             notes: String::new(),
             source_ids: Vec::new(),
             created_at: now(),
+            valid_from: None,
+            valid_to: None,
         };
         let mut data = InvestigationData::empty(Investigation {
             id: investigation_id,
@@ -1663,6 +1667,8 @@ mod tests {
             notes: String::new(),
             source_ids: Vec::new(),
             created_at: now(),
+            valid_from: None,
+            valid_to: None,
         };
         let from_host = Relationship {
             id: Uuid::new_v4(),
@@ -1676,6 +1682,8 @@ mod tests {
             notes: String::new(),
             source_ids: Vec::new(),
             created_at: now(),
+            valid_from: None,
+            valid_to: None,
         };
         let mut data = InvestigationData::empty(Investigation {
             id: investigation_id,

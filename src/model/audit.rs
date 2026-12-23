@@ -31,6 +31,8 @@ pub enum AuditKind {
     HypothesisCreated,
     HypothesisStatusChanged,
     HypothesisEvidenceLinked,
+    RelationshipValidityChanged,
+    AssertionValidityChanged,
 }
 
 impl AuditKind {
@@ -49,6 +51,8 @@ impl AuditKind {
             AuditKind::HypothesisCreated => "hypothesis_created",
             AuditKind::HypothesisStatusChanged => "hypothesis_status_changed",
             AuditKind::HypothesisEvidenceLinked => "hypothesis_evidence_linked",
+            AuditKind::RelationshipValidityChanged => "relationship_validity_changed",
+            AuditKind::AssertionValidityChanged => "assertion_validity_changed",
         }
     }
 
@@ -67,6 +71,8 @@ impl AuditKind {
             "hypothesis_created" => Ok(AuditKind::HypothesisCreated),
             "hypothesis_status_changed" => Ok(AuditKind::HypothesisStatusChanged),
             "hypothesis_evidence_linked" => Ok(AuditKind::HypothesisEvidenceLinked),
+            "relationship_validity_changed" => Ok(AuditKind::RelationshipValidityChanged),
+            "assertion_validity_changed" => Ok(AuditKind::AssertionValidityChanged),
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -86,6 +92,8 @@ impl AuditKind {
             AuditKind::HypothesisCreated => "hypothesis created",
             AuditKind::HypothesisStatusChanged => "hypothesis status",
             AuditKind::HypothesisEvidenceLinked => "hypothesis evidence",
+            AuditKind::RelationshipValidityChanged => "relationship validity",
+            AuditKind::AssertionValidityChanged => "assertion validity",
         }
     }
 }

@@ -7,8 +7,8 @@ use uuid::Uuid;
 use super::rows::{RowExt, id, opt_id, opt_ts, ts};
 use super::{Store, touch_investigation};
 use crate::model::{
-    Confidence, Fields, NewPropertyAssertion, PropertyAssertion, PropertyConflict, Provenance,
-    Timestamp, detect_property_conflicts,
+    AuditKind, Confidence, Fields, NewPropertyAssertion, PropertyAssertion, PropertyConflict,
+    Provenance, Timestamp, ValidityWindow, detect_property_conflicts,
 };
 
 /// Appends assertions for every field, keeping `entities.fields` in sync.
@@ -86,6 +86,9 @@ fn assert_one(
     if entity_investigation != investigation_id {
         return Err(rusqlite::Error::QueryReturnedNoRows);
     }
+    ValidityWindow::new(input.valid_from, input.valid_to).map_err(|error| {
+        rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(error.message)))
+    })?;
     if let Some(existing) = find_idempotent_active(connection, input)? {
         return Ok(existing);
     }
@@ -96,8 +99,9 @@ fn assert_one(
     connection.execute(
         "INSERT INTO property_assertions (
             id, investigation_id, entity_id, key, value, provenance, confidence,
-            source_id, asserted_by, asserted_at, superseded_at, superseded_by
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, NULL)",
+            source_id, asserted_by, asserted_at, superseded_at, superseded_by,
+            valid_from, valid_to
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, NULL, ?11, ?12)",
         params![
             id(&assertion_id),
             id(&investigation_id),
@@ -109,6 +113,8 @@ fn assert_one(
             opt_id(&input.source_id),
             input.asserted_by.trim(),
             stamp,
+            opt_ts(&input.valid_from),
+            opt_ts(&input.valid_to),
         ],
     )?;
     for prior_id in &prior_ids {
@@ -130,7 +136,8 @@ fn find_idempotent_active(
     let key = input.key.trim();
     let mut statement = connection.prepare(
         "SELECT id, investigation_id, entity_id, key, value, provenance, confidence,
-                source_id, asserted_by, asserted_at, superseded_at, superseded_by
+                source_id, asserted_by, asserted_at, superseded_at, superseded_by,
+                valid_from, valid_to
          FROM property_assertions
          WHERE entity_id = ?1 AND key = ?2 AND superseded_at IS NULL
          ORDER BY asserted_at DESC, id ASC",
@@ -196,13 +203,15 @@ pub(crate) fn list_property_assertions_on(
 ) -> rusqlite::Result<Vec<PropertyAssertion>> {
     let sql = if include_history {
         "SELECT id, investigation_id, entity_id, key, value, provenance, confidence,
-                source_id, asserted_by, asserted_at, superseded_at, superseded_by
+                source_id, asserted_by, asserted_at, superseded_at, superseded_by,
+                valid_from, valid_to
          FROM property_assertions
          WHERE entity_id = ?1
          ORDER BY key ASC, asserted_at DESC, id ASC"
     } else {
         "SELECT id, investigation_id, entity_id, key, value, provenance, confidence,
-                source_id, asserted_by, asserted_at, superseded_at, superseded_by
+                source_id, asserted_by, asserted_at, superseded_at, superseded_by,
+                valid_from, valid_to
          FROM property_assertions
          WHERE entity_id = ?1 AND superseded_at IS NULL
          ORDER BY key ASC, asserted_at DESC, id ASC"
@@ -218,7 +227,8 @@ pub(crate) fn list_investigation_assertions(
 ) -> rusqlite::Result<Vec<PropertyAssertion>> {
     let mut statement = connection.prepare(
         "SELECT id, investigation_id, entity_id, key, value, provenance, confidence,
-                source_id, asserted_by, asserted_at, superseded_at, superseded_by
+                source_id, asserted_by, asserted_at, superseded_at, superseded_by,
+                valid_from, valid_to
          FROM property_assertions
          WHERE investigation_id = ?1
          ORDER BY entity_id ASC, key ASC, asserted_at DESC, id ASC",
@@ -235,11 +245,15 @@ pub(crate) fn insert_assertion_record(
         .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
     Confidence::require(assertion.confidence.as_str())
         .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+    ValidityWindow::new(assertion.valid_from, assertion.valid_to).map_err(|error| {
+        rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(error.message)))
+    })?;
     connection.execute(
         "INSERT INTO property_assertions (
             id, investigation_id, entity_id, key, value, provenance, confidence,
-            source_id, asserted_by, asserted_at, superseded_at, superseded_by
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            source_id, asserted_by, asserted_at, superseded_at, superseded_by,
+            valid_from, valid_to
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
             id(&assertion.id),
             id(&assertion.investigation_id),
@@ -253,6 +267,8 @@ pub(crate) fn insert_assertion_record(
             ts(&assertion.asserted_at),
             opt_ts(&assertion.superseded_at),
             opt_id(&assertion.superseded_by),
+            opt_ts(&assertion.valid_from),
+            opt_ts(&assertion.valid_to),
         ],
     )?;
     Ok(())
@@ -315,6 +331,8 @@ pub(crate) fn synthesize_assertions_from_entity(
             asserted_at: entity.updated_at,
             superseded_at: None,
             superseded_by: None,
+            valid_from: None,
+            valid_to: None,
         })
         .collect()
 }
@@ -337,6 +355,8 @@ fn map_assertion(row: &rusqlite::Row<'_>) -> rusqlite::Result<PropertyAssertion>
         asserted_at: row.timestamp(9)?,
         superseded_at: row.opt_timestamp(10)?,
         superseded_by: row.opt_uuid(11)?,
+        valid_from: row.opt_timestamp(12)?,
+        valid_to: row.opt_timestamp(13)?,
     })
 }
 
@@ -347,7 +367,8 @@ fn load_assertion(
     connection
         .query_row(
             "SELECT id, investigation_id, entity_id, key, value, provenance, confidence,
-                    source_id, asserted_by, asserted_at, superseded_at, superseded_by
+                    source_id, asserted_by, asserted_at, superseded_at, superseded_by,
+                    valid_from, valid_to
              FROM property_assertions WHERE id = ?1",
             params![id(&assertion_id)],
             map_assertion,
@@ -356,6 +377,60 @@ fn load_assertion(
 }
 
 impl Store {
+    /// Sets the valid-time window on an existing property assertion and appends an audit entry.
+    pub fn set_assertion_validity(
+        &mut self,
+        assertion_id: Uuid,
+        valid_from: Option<Timestamp>,
+        valid_to: Option<Timestamp>,
+    ) -> Result<PropertyAssertion> {
+        ValidityWindow::new(valid_from, valid_to).map_err(|error| eyre!("{error}"))?;
+        self.assert_can_mutate_record("property_assertions", assertion_id)?;
+        let identity = self.identity().clone();
+        let transaction = self.connection_mut().transaction()?;
+        let investigation_id: Uuid = transaction.query_row(
+            "SELECT investigation_id FROM property_assertions WHERE id = ?1",
+            params![id(&assertion_id)],
+            |row| row.uuid(0),
+        )?;
+        let previous: (Option<String>, Option<String>) = transaction.query_row(
+            "SELECT valid_from, valid_to FROM property_assertions WHERE id = ?1",
+            params![id(&assertion_id)],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        transaction.execute(
+            "UPDATE property_assertions SET valid_from = ?2, valid_to = ?3 WHERE id = ?1",
+            params![id(&assertion_id), opt_ts(&valid_from), opt_ts(&valid_to)],
+        )?;
+        let mut details = Fields::new();
+        if let Some(value) = &previous.0 {
+            details.push("from_valid_from", value);
+        }
+        if let Some(value) = &previous.1 {
+            details.push("from_valid_to", value);
+        }
+        if let Some(value) = valid_from {
+            details.push("to_valid_from", value.to_rfc3339());
+        }
+        if let Some(value) = valid_to {
+            details.push("to_valid_to", value.to_rfc3339());
+        }
+        super::audit::append_audit_on(
+            &transaction,
+            investigation_id,
+            &identity,
+            AuditKind::AssertionValidityChanged,
+            "Property assertion validity window updated",
+            details,
+            vec![assertion_id],
+        )?;
+        touch_investigation(&transaction, investigation_id)?;
+        let assertion = load_assertion(&transaction, assertion_id)?
+            .ok_or_else(|| eyre!("assertion disappeared during validity update"))?;
+        transaction.commit()?;
+        Ok(assertion)
+    }
+
     /// Idempotent assert: identical active value+provenance+source is a no-op.
     pub fn assert_property(
         &mut self,
@@ -758,6 +833,50 @@ mod tests {
                 .entity_conflicts(right)
                 .expect("constituent")
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn inverted_validity_window_is_rejected_on_write() {
+        use chrono::{TimeZone, Utc};
+
+        let mut store = Store::open_in_memory().expect("store");
+        let (investigation_id, entity_id) = seed_entity(&mut store);
+        let from = Utc.with_ymd_and_hms(2024, 6, 2, 0, 0, 0).single().unwrap();
+        let to = Utc.with_ymd_and_hms(2024, 6, 1, 0, 0, 0).single().unwrap();
+        let error = store
+            .assert_property(
+                investigation_id,
+                NewPropertyAssertion::new(entity_id, "asn", "64500", Provenance::Analyst)
+                    .with_validity(Some(from), Some(to)),
+            )
+            .expect_err("inverted");
+        assert!(error.to_string().contains("valid_from"), "{error}");
+        let left = store
+            .add_entity(
+                investigation_id,
+                EntityKind::Ip,
+                "192.0.2.1",
+                Provenance::Analyst,
+                None,
+            )
+            .expect("ip");
+        let link_error = store
+            .link_entities_with_validity(
+                investigation_id,
+                entity_id,
+                "resolves_to",
+                left,
+                Provenance::Analyst,
+                Confidence::Medium,
+                &[],
+                Some(from),
+                Some(to),
+            )
+            .expect_err("inverted link");
+        assert!(
+            link_error.to_string().contains("valid_from"),
+            "{link_error}"
         );
     }
 

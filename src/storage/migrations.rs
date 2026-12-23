@@ -54,6 +54,11 @@ pub const MIGRATIONS: &[(i64, &str, &str)] = &[
         V10,
     ),
     (11, "competing hypotheses and ACH evidence matrix", V11),
+    (
+        12,
+        "bi-temporal validity windows on relationships and property_assertions",
+        V12,
+    ),
 ];
 
 const V1: &str = r#"
@@ -808,6 +813,22 @@ CREATE TRIGGER search_index_hypotheses_ad AFTER DELETE ON hypotheses BEGIN
 END;
 "#;
 
+/// Bi-temporal valid-time columns. Forward-only: do not edit.
+///
+/// Nullable `valid_from` / `valid_to` on relationships and property_assertions. Open ends are
+/// unbounded. Existing rows stay fully open (both NULL).
+const V12: &str = r#"
+ALTER TABLE relationships ADD COLUMN valid_from TEXT;
+ALTER TABLE relationships ADD COLUMN valid_to TEXT;
+CREATE INDEX relationships_investigation_validity
+    ON relationships (investigation_id, valid_from, valid_to);
+
+ALTER TABLE property_assertions ADD COLUMN valid_from TEXT;
+ALTER TABLE property_assertions ADD COLUMN valid_to TEXT;
+CREATE INDEX property_assertions_investigation_validity
+    ON property_assertions (investigation_id, valid_from, valid_to);
+"#;
+
 /// Applies all pending migrations inside individual transactions. Returns the number applied.
 pub fn migrate(connection: &mut Connection) -> rusqlite::Result<usize> {
     connection.execute_batch(
@@ -994,7 +1015,7 @@ mod tests {
             .expect("v1 finding");
         assert_eq!(current_version(&connection).expect("v1 version"), 1);
         let applied = migrate(&mut connection).expect("applies later versions");
-        assert_eq!(applied, 10);
+        assert_eq!(applied, 11);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1042,7 +1063,7 @@ mod tests {
         assert_eq!(count, 1);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 11",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 12",
                 [],
                 |row| row.get(0),
             )
@@ -1102,7 +1123,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v2 version"), 2);
         let applied = migrate(&mut connection).expect("applies v3+");
-        assert_eq!(applied, 9);
+        assert_eq!(applied, 10);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1167,7 +1188,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v3 version"), 3);
         let applied = migrate(&mut connection).expect("applies v4+");
-        assert_eq!(applied, 8);
+        assert_eq!(applied, 9);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1183,7 +1204,7 @@ mod tests {
         assert_eq!(entity_value, "example.com");
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 11",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 12",
                 [],
                 |row| row.get(0),
             )
@@ -1229,7 +1250,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v4 version"), 4);
         let applied = migrate(&mut connection).expect("applies v5+");
-        assert_eq!(applied, 7);
+        assert_eq!(applied, 8);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1249,7 +1270,7 @@ mod tests {
         assert_eq!(count, 0);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 11",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 12",
                 [],
                 |row| row.get(0),
             )
@@ -1289,7 +1310,7 @@ mod tests {
             .expect("investigation");
         assert_eq!(current_version(&connection).expect("v5 version"), 5);
         let applied = migrate(&mut connection).expect("applies v6+");
-        assert_eq!(applied, 6);
+        assert_eq!(applied, 7);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1357,7 +1378,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v6 version"), 6);
         let applied = migrate(&mut connection).expect("applies v7+");
-        assert_eq!(applied, 5);
+        assert_eq!(applied, 6);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1465,7 +1486,7 @@ mod tests {
             .expect("event");
         assert_eq!(current_version(&connection).expect("v7 version"), 7);
         let applied = migrate(&mut connection).expect("applies v8+");
-        assert_eq!(applied, 4);
+        assert_eq!(applied, 5);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1547,7 +1568,7 @@ mod tests {
             .expect("entity source");
         assert_eq!(current_version(&connection).expect("v8 version"), 8);
         let applied = migrate(&mut connection).expect("applies v9+");
-        assert_eq!(applied, 3);
+        assert_eq!(applied, 4);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1630,7 +1651,7 @@ mod tests {
             )
             .expect("audit 2");
         let applied = migrate(&mut connection).expect("applies v10+");
-        assert_eq!(applied, 2);
+        assert_eq!(applied, 3);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1724,9 +1745,9 @@ mod tests {
                 .expect("record");
         }
         assert_eq!(current_version(&connection).expect("v10"), 10);
-        let applied = migrate(&mut connection).expect("applies v11");
-        assert_eq!(applied, 1);
-        assert_eq!(current_version(&connection).expect("v11"), 11);
+        let applied = migrate(&mut connection).expect("applies later versions");
+        assert_eq!(applied, 2);
+        assert_eq!(current_version(&connection).expect("latest"), 12);
         assert_eq!(migrate(&mut connection).expect("idempotent"), 0);
         let stamp = now().to_rfc3339();
         connection
@@ -1765,5 +1786,65 @@ mod tests {
             )
             .expect("fts");
         assert_eq!(indexed, 1);
+    }
+
+    #[test]
+    fn v12_adds_validity_columns_from_existing_v11() {
+        let mut connection = Connection::open_in_memory().expect("in-memory db");
+        connection
+            .execute_batch(
+                "CREATE TABLE schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    description TEXT NOT NULL,
+                    applied_at TEXT NOT NULL
+                );",
+            )
+            .expect("migrations table");
+        for (version, description, sql) in &MIGRATIONS[..11] {
+            connection.execute_batch(sql).expect("migration sql");
+            if *version == 10 {
+                connection
+                    .execute_batch(V10_AUDIT_TRIGGERS)
+                    .expect("v10 triggers");
+            }
+            connection
+                .execute(
+                    "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?1, ?2, ?3)",
+                    params![version, description, now().to_rfc3339()],
+                )
+                .expect("record");
+        }
+        assert_eq!(current_version(&connection).expect("v11"), 11);
+        let applied = migrate(&mut connection).expect("applies v12");
+        assert_eq!(applied, 1);
+        assert_eq!(current_version(&connection).expect("v12"), 12);
+        assert_eq!(migrate(&mut connection).expect("idempotent"), 0);
+        for (table, column) in [
+            ("relationships", "valid_from"),
+            ("relationships", "valid_to"),
+            ("property_assertions", "valid_from"),
+            ("property_assertions", "valid_to"),
+        ] {
+            let count: i64 = connection
+                .query_row(
+                    "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
+                    params![table, column],
+                    |row| row.get(0),
+                )
+                .expect("pragma");
+            assert_eq!(count, 1, "{table}.{column}");
+        }
+        let index_count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index'
+                 AND name IN (
+                    'relationships_investigation_validity',
+                    'property_assertions_investigation_validity'
+                 )",
+                [],
+                |row| row.get(0),
+            )
+            .expect("indexes");
+        assert_eq!(index_count, 2);
     }
 }

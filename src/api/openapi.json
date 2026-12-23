@@ -91,9 +91,16 @@
           { "name": "seed", "in": "query", "required": true, "schema": { "type": "string" } },
           { "name": "hops", "in": "query", "schema": { "type": "integer" } },
           { "name": "kind", "in": "query", "schema": { "type": "string" } },
-          { "name": "link", "in": "query", "schema": { "type": "string" } }
+          { "name": "link", "in": "query", "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } }
         ],
-        "responses": { "200": { "description": "Neighborhood" } }
+        "responses": {
+          "200": { "description": "Neighborhood" },
+          "400": { "description": "Invalid as_of / known_at" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or seed" }
+        }
       }
     },
     "/v1/investigations/{id}/search": {
@@ -123,10 +130,13 @@
           { "name": "to", "in": "query", "required": true, "schema": { "type": "string" } },
           { "name": "directed", "in": "query", "schema": { "type": "boolean", "default": false } },
           { "name": "max_hops", "in": "query", "schema": { "type": "integer", "default": 8 } },
-          { "name": "max_paths", "in": "query", "schema": { "type": "integer", "default": 3 } }
+          { "name": "max_paths", "in": "query", "schema": { "type": "integer", "default": 3 } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" }, "description": "Valid-time as-of (RFC3339)" },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" }, "description": "Transaction-time ceiling (RFC3339); requires as_of" }
         ],
         "responses": {
           "200": { "description": "Shortest paths report" },
+          "400": { "description": "Invalid as_of / known_at" },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation or entity" }
         }
@@ -138,10 +148,13 @@
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
           { "name": "left", "in": "query", "required": true, "schema": { "type": "string" } },
-          { "name": "right", "in": "query", "required": true, "schema": { "type": "string" } }
+          { "name": "right", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } }
         ],
         "responses": {
           "200": { "description": "Common neighbors report" },
+          "400": { "description": "Invalid as_of / known_at" },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation or entity" }
         }
@@ -152,10 +165,13 @@
         "summary": "Weakly connected components",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
-          { "name": "min_size", "in": "query", "schema": { "type": "integer" } }
+          { "name": "min_size", "in": "query", "schema": { "type": "integer" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } }
         ],
         "responses": {
           "200": { "description": "Components report" },
+          "400": { "description": "Invalid as_of / known_at" },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation" }
         }
@@ -165,10 +181,30 @@
       "get": {
         "summary": "Bridges and articulation points",
         "parameters": [
-          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } }
         ],
         "responses": {
           "200": { "description": "Bridges report" },
+          "400": { "description": "Invalid as_of / known_at" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/graph/diff": {
+      "get": {
+        "summary": "Diff relationships and property assertions between two valid-time snapshots",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "from", "in": "query", "required": true, "schema": { "type": "string", "format": "date-time" } },
+          { "name": "to", "in": "query", "required": true, "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" }, "description": "Optional shared transaction-time ceiling" }
+        ],
+        "responses": {
+          "200": { "description": "Temporal graph diff" },
+          "400": { "description": "Missing or invalid from/to/known_at" },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation" }
         }

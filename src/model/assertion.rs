@@ -32,6 +32,12 @@ pub struct PropertyAssertion {
     pub superseded_at: Option<Timestamp>,
     #[serde(default)]
     pub superseded_by: Option<Uuid>,
+    /// Inclusive start of valid time (when the property held in the world). Open when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_from: Option<Timestamp>,
+    /// Inclusive end of valid time. Open when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_to: Option<Timestamp>,
 }
 
 impl PropertyAssertion {
@@ -130,6 +136,8 @@ pub struct NewPropertyAssertion {
     pub source_id: Option<Uuid>,
     pub asserted_by: String,
     pub asserted_at: Option<Timestamp>,
+    pub valid_from: Option<Timestamp>,
+    pub valid_to: Option<Timestamp>,
 }
 
 impl NewPropertyAssertion {
@@ -148,6 +156,8 @@ impl NewPropertyAssertion {
             source_id: None,
             asserted_by: String::new(),
             asserted_at: None,
+            valid_from: None,
+            valid_to: None,
         }
     }
 
@@ -168,6 +178,16 @@ impl NewPropertyAssertion {
 
     pub fn with_asserted_at(mut self, asserted_at: Timestamp) -> Self {
         self.asserted_at = Some(asserted_at);
+        self
+    }
+
+    pub fn with_validity(
+        mut self,
+        valid_from: Option<Timestamp>,
+        valid_to: Option<Timestamp>,
+    ) -> Self {
+        self.valid_from = valid_from;
+        self.valid_to = valid_to;
         self
     }
 
@@ -201,6 +221,8 @@ mod tests {
             asserted_at,
             superseded_at: None,
             superseded_by: None,
+            valid_from: None,
+            valid_to: None,
         }
     }
 

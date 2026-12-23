@@ -17,9 +17,11 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::config::{ApiConfig, DEFAULT_API_BIND};
+use chrono::{DateTime, SubsecRound, Utc};
+
 use crate::model::{
-    AchMatrix, AgentAction, Marking, ObjectView, Proposal, Workspace, ach_matrix,
-    redact_investigation,
+    AchMatrix, AgentAction, InvestigationData, Marking, ObjectView, Proposal, TemporalQuery,
+    Timestamp, Workspace, ach_matrix, diff_graph_as_of, redact_investigation, snapshot_as_of,
 };
 use crate::query::{
     SearchAroundView, bridges_view, common_neighbors_view, components_view, list_objects,
@@ -158,6 +160,10 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
         .route(
             "/v1/investigations/{id}/graph/bridges",
             get(graph_bridges_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/graph/diff",
+            get(graph_diff_handler),
         )
         .route(
             "/v1/investigations/{id}/hypotheses",
@@ -422,6 +428,8 @@ struct SearchQuery {
     hops: Option<u32>,
     kind: Option<String>,
     link: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -469,7 +477,7 @@ async fn search_around_handler(
     let data = store
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
-    let workspace = Workspace::new(data);
+    let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
     let kinds = query
         .kind
         .as_deref()
@@ -503,17 +511,69 @@ struct GraphPathQuery {
     directed: Option<bool>,
     max_hops: Option<usize>,
     max_paths: Option<usize>,
+    as_of: Option<String>,
+    known_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct GraphCommonQuery {
     left: String,
     right: String,
+    as_of: Option<String>,
+    known_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct GraphComponentsQuery {
     min_size: Option<usize>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GraphBridgesQuery {
+    as_of: Option<String>,
+    known_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GraphDiffQuery {
+    from: String,
+    to: String,
+    known_at: Option<String>,
+}
+
+fn parse_rfc3339_query(raw: &str, name: &str) -> ApiResult<Timestamp> {
+    DateTime::parse_from_rfc3339(raw.trim())
+        .map(|parsed| parsed.with_timezone(&Utc).trunc_subsecs(3))
+        .map_err(|_| {
+            ApiError::bad_request(color_eyre::eyre::eyre!(
+                "invalid RFC3339 timestamp for {name}: {raw:?}"
+            ))
+        })
+}
+
+fn workspace_as_of(
+    data: InvestigationData,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+) -> ApiResult<Workspace> {
+    let Some(as_of) = as_of else {
+        if known_at.is_some() {
+            return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+                "known_at requires as_of"
+            )));
+        }
+        return Ok(Workspace::new(data));
+    };
+    let valid_at = parse_rfc3339_query(as_of, "as_of")?;
+    let known_at = known_at
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    Ok(Workspace::new(snapshot_as_of(
+        &data,
+        TemporalQuery::new(valid_at, known_at),
+    )))
 }
 
 async fn graph_path_handler(
@@ -530,7 +590,7 @@ async fn graph_path_handler(
     let data = store
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
-    let workspace = Workspace::new(data);
+    let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
     let report = shortest_paths_view(
         &workspace,
         &query.from,
@@ -557,7 +617,7 @@ async fn graph_common_handler(
     let data = store
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
-    let workspace = Workspace::new(data);
+    let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
     let report = common_neighbors_view(&workspace, &query.left, &query.right)
         .map_err(ApiError::not_found)?;
     Ok(Json(report))
@@ -577,7 +637,7 @@ async fn graph_components_handler(
     let data = store
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
-    let workspace = Workspace::new(data);
+    let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
     Ok(Json(components_view(&workspace, query.min_size)))
 }
 
@@ -585,6 +645,7 @@ async fn graph_bridges_handler(
     headers: HeaderMap,
     State(state): State<ApiState>,
     Path(id): Path<String>,
+    Query(query): Query<GraphBridgesQuery>,
 ) -> ApiResult<Json<crate::model::BridgesReport>> {
     authorize(&headers, &state.token)?;
     let store = state.store.lock().await;
@@ -594,8 +655,32 @@ async fn graph_bridges_handler(
     let data = store
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
-    let workspace = Workspace::new(data);
+    let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
     Ok(Json(bridges_view(&workspace)))
+}
+
+async fn graph_diff_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<GraphDiffQuery>,
+) -> ApiResult<Json<crate::model::TemporalGraphDiff>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    let from = TemporalQuery::new(parse_rfc3339_query(&query.from, "from")?, known_at);
+    let to = TemporalQuery::new(parse_rfc3339_query(&query.to, "to")?, known_at);
+    Ok(Json(diff_graph_as_of(&data, from, to)))
 }
 
 async fn list_hypotheses_handler(
@@ -836,6 +921,7 @@ mod tests {
         EntityKind, EvidenceBatch, Identity, NewSource, Provenance, Role, SourceKind, relation,
     };
     use crate::storage::{ApplyContext, Store};
+    use chrono::TimeZone;
 
     async fn spawn_api(store: Store, token: &str) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
@@ -1228,6 +1314,93 @@ mod tests {
             .await
             .expect("bad kind");
         assert_eq!(bad_kind.status(), reqwest::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn graph_diff_and_as_of_auth_and_validation() {
+        let mut store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let data = store.load_investigation(id).expect("load");
+        let left = data.entities[0].id;
+        let right = data.entities[1].id;
+        let relationship_id = data.relationships[0].id;
+        store
+            .set_relationship_validity(
+                relationship_id,
+                Some(
+                    chrono::Utc
+                        .with_ymd_and_hms(2024, 1, 1, 0, 0, 0)
+                        .single()
+                        .expect("from"),
+                ),
+                Some(
+                    chrono::Utc
+                        .with_ymd_and_hms(2024, 6, 1, 0, 0, 0)
+                        .single()
+                        .expect("to"),
+                ),
+            )
+            .expect("validity");
+        let _ = (left, right);
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let unauthorized = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/diff?from=2024-01-01T00:00:00Z&to=2024-12-01T00:00:00Z"
+            ))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let bad = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/diff?from=not-a-date&to=2024-12-01T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad");
+        assert_eq!(bad.status(), reqwest::StatusCode::BAD_REQUEST);
+        let missing = client
+            .get(format!("{base}/v1/investigations/{id}/graph/diff"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing");
+        assert_eq!(missing.status(), reqwest::StatusCode::BAD_REQUEST);
+        let ok = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/diff?from=2024-01-01T00:00:00Z&to=2024-12-01T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("ok");
+        assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let as_of_bad = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/bridges?as_of=yesterday"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("as_of bad");
+        assert_eq!(as_of_bad.status(), reqwest::StatusCode::BAD_REQUEST);
+        let as_of_ok = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/bridges?as_of=2024-03-01T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("as_of ok");
+        assert_eq!(as_of_ok.status(), reqwest::StatusCode::OK);
     }
 
     #[tokio::test]

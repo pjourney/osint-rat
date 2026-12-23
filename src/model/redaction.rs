@@ -636,6 +636,8 @@ mod tests {
                 notes: String::new(),
                 source_ids: vec![source_clear.id],
                 created_at: timestamp,
+                valid_from: None,
+                valid_to: None,
             },
             Relationship {
                 id: Uuid::from_u128(31),
@@ -649,6 +651,8 @@ mod tests {
                 notes: String::new(),
                 source_ids: vec![source_amber.id],
                 created_at: timestamp,
+                valid_from: None,
+                valid_to: None,
             },
             Relationship {
                 id: Uuid::from_u128(32),
@@ -662,6 +666,8 @@ mod tests {
                 notes: String::new(),
                 source_ids: vec![source_red.id],
                 created_at: timestamp,
+                valid_from: None,
+                valid_to: None,
             },
         ];
         data.findings = vec![
@@ -856,6 +862,8 @@ mod tests {
                 asserted_at: timestamp,
                 superseded_at: None,
                 superseded_by: None,
+                valid_from: None,
+                valid_to: None,
             },
             PropertyAssertion {
                 id: Uuid::from_u128(71),
@@ -870,6 +878,8 @@ mod tests {
                 asserted_at: timestamp,
                 superseded_at: None,
                 superseded_by: None,
+                valid_from: None,
+                valid_to: None,
             },
             PropertyAssertion {
                 id: Uuid::from_u128(72),
@@ -884,6 +894,8 @@ mod tests {
                 asserted_at: timestamp,
                 superseded_at: None,
                 superseded_by: None,
+                valid_from: None,
+                valid_to: None,
             },
         ];
         data.resolution_rejections = vec![

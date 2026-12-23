@@ -1420,6 +1420,8 @@ mod tests {
             notes: String::new(),
             source_ids: Vec::new(),
             created_at: now(),
+            valid_from: None,
+            valid_to: None,
         }
     }
 
@@ -1437,6 +1439,8 @@ mod tests {
             asserted_at: now(),
             superseded_at: None,
             superseded_by: None,
+            valid_from: None,
+            valid_to: None,
         }
     }
 

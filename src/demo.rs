@@ -507,6 +507,8 @@ fn relationships(timestamp: Timestamp) -> Vec<Relationship> {
             notes: String::new(),
             source_ids: vec![SOURCE_DNS],
             created_at: timestamp,
+            valid_from: None,
+            valid_to: None,
         })
         .collect()
 }

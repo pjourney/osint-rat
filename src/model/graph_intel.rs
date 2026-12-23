@@ -978,6 +978,8 @@ mod tests {
             notes: String::new(),
             source_ids: Vec::new(),
             created_at: now(),
+            valid_from: None,
+            valid_to: None,
         }
     }
 

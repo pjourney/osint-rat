@@ -37,6 +37,7 @@ pub mod relationship;
 pub mod resolution;
 pub mod source;
 pub mod target;
+pub mod temporal;
 pub mod time;
 pub mod timeline;
 pub mod workspace;
@@ -121,6 +122,10 @@ pub use resolution::{
 };
 pub use source::{Source, SourceKind};
 pub use target::{Target, TargetError, TargetKind, is_subdomain_of};
+pub use temporal::{
+    ChangedProperty, TemporalGraphDiff, TemporalQuery, ValidityWindow, ValidityWindowError,
+    diff_graph_as_of, snapshot_as_of,
+};
 pub use time::parse_timestamp_untrusted;
 pub use timeline::{TimelineEvent, TimelineKind, TimelineRow, TimelineRowOrigin, overlay_timeline};
 pub use workspace::{InvestigationData, PageEntityLink, Workspace, WorkspaceDelta};

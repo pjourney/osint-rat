@@ -12,9 +12,11 @@ use crate::ingest::{
 };
 use crate::jobs::JobContext;
 use crate::model::{
-    AgentAction, AuditKind, DEFAULT_SEARCH_HOPS, EntityKind, EvidenceKind, EvidenceStance,
-    EvidenceWeight, HypothesisStatus, JobRecord, JobStatus, MAX_CONCURRENT_PLAYBOOK_JOBS, Marking,
-    PageKind, Provenance, Role, Target, TargetKind, Workspace, ach_matrix, now,
+    AgentAction, AuditKind, Confidence, DEFAULT_SEARCH_HOPS, EntityKind, EvidenceKind,
+    EvidenceStance, EvidenceWeight, HypothesisStatus, JobRecord, JobStatus,
+    MAX_CONCURRENT_PLAYBOOK_JOBS, Marking, NewPropertyAssertion, PageKind, Provenance, Role,
+    Target, TargetKind, TemporalQuery, Timestamp, Workspace, ach_matrix, diff_graph_as_of, now,
+    snapshot_as_of,
 };
 use crate::paths::AppPaths;
 use crate::playbook::{
@@ -22,6 +24,7 @@ use crate::playbook::{
 };
 use crate::storage::{ApplyContext, NewPage, Store};
 use crate::tools::ToolRegistry;
+use chrono::{DateTime, SubsecRound, Utc};
 use clap::{Parser, Subcommand};
 use color_eyre::eyre::{Result, WrapErr};
 use tokio_util::sync::CancellationToken;
@@ -294,6 +297,12 @@ pub enum Command {
         /// Optional link-type filter (`resolves_to`, …).
         #[arg(long)]
         link: Option<String>,
+        /// Valid-time as-of (RFC3339). Filters edges by `valid_from`/`valid_to`.
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339). Keeps rows with `created_at`/`asserted_at` ≤ this.
+        #[arg(long)]
+        known_at: Option<String>,
     },
     /// Graph intelligence: shortest paths, common neighbors, components, bridges.
     Graph {
@@ -380,6 +389,23 @@ pub enum EntityCommand {
         #[arg(long)]
         history: bool,
     },
+    /// Assert (or supersede) a property value, optionally with a valid-time window.
+    Assert {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Entity short reference (`E-1`) or UUID.
+        entity: String,
+        /// Property key.
+        key: String,
+        /// Property value.
+        value: String,
+        /// Inclusive valid-from (RFC3339).
+        #[arg(long)]
+        valid_from: Option<String>,
+        /// Inclusive valid-to (RFC3339).
+        #[arg(long)]
+        valid_to: Option<String>,
+    },
     /// Inspect unresolved post-merge property conflicts on an entity.
     Conflicts {
         /// Investigation name, UUID, or unique UUID prefix.
@@ -408,6 +434,12 @@ pub enum GraphCommand {
         /// Maximum equal-length paths to return (default 3, max 10).
         #[arg(long)]
         max_paths: Option<usize>,
+        /// Valid-time as-of (RFC3339).
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339).
+        #[arg(long)]
+        known_at: Option<String>,
     },
     /// Shared undirected neighbors and similarity scores.
     Common {
@@ -417,6 +449,12 @@ pub enum GraphCommand {
         left: String,
         /// Right entity (`E-n`, UUID, or exact value).
         right: String,
+        /// Valid-time as-of (RFC3339).
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339).
+        #[arg(long)]
+        known_at: Option<String>,
     },
     /// Weakly connected components.
     Components {
@@ -425,11 +463,68 @@ pub enum GraphCommand {
         /// Omit components smaller than this size from the listing.
         #[arg(long)]
         min_size: Option<usize>,
+        /// Valid-time as-of (RFC3339).
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339).
+        #[arg(long)]
+        known_at: Option<String>,
     },
     /// Bridges and articulation points (chokepoints).
     Bridges {
         /// Investigation name, UUID, or unique UUID prefix.
         investigation: String,
+        /// Valid-time as-of (RFC3339).
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339).
+        #[arg(long)]
+        known_at: Option<String>,
+    },
+    /// Diff two valid-time snapshots of the graph/property bag.
+    Diff {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Start valid-time (RFC3339).
+        #[arg(long)]
+        from: String,
+        /// End valid-time (RFC3339).
+        #[arg(long)]
+        to: String,
+        /// Optional shared transaction-time ceiling (RFC3339).
+        #[arg(long)]
+        known_at: Option<String>,
+    },
+    /// Create (or reuse) a relationship, optionally with a valid-time window.
+    Link {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// From entity (`E-n`, UUID, or exact value).
+        from: String,
+        /// Relationship verb (`resolves_to`, …).
+        kind: String,
+        /// To entity (`E-n`, UUID, or exact value).
+        to: String,
+        /// Inclusive valid-from (RFC3339).
+        #[arg(long)]
+        valid_from: Option<String>,
+        /// Inclusive valid-to (RFC3339).
+        #[arg(long)]
+        valid_to: Option<String>,
+    },
+    /// Set the valid-time window on an existing relationship (`R-n` or UUID).
+    #[command(name = "set-validity")]
+    SetValidity {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Relationship short ref (`R-1`) or UUID.
+        relationship: String,
+        /// Inclusive valid-from (RFC3339). Omit to clear.
+        #[arg(long)]
+        valid_from: Option<String>,
+        /// Inclusive valid-to (RFC3339). Omit to clear.
+        #[arg(long)]
+        valid_to: Option<String>,
     },
 }
 
@@ -848,6 +943,8 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
             hops,
             ref kind,
             ref link,
+            ref as_of,
+            ref known_at,
         }) => search_around_command(
             &cli,
             investigation,
@@ -855,6 +952,8 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
             hops,
             kind.as_deref(),
             link.as_deref(),
+            as_of.as_deref(),
+            known_at.as_deref(),
         ),
         Some(Command::Graph { ref command }) => graph_command(&cli, command),
         Some(Command::Search {
@@ -2683,11 +2782,60 @@ fn entity_command(cli: &Cli, command: &EntityCommand) -> Result<()> {
             entity,
             history,
         } => entity_assertions_command(cli, investigation, entity, *history),
+        EntityCommand::Assert {
+            investigation,
+            entity,
+            key,
+            value,
+            valid_from,
+            valid_to,
+        } => entity_assert_command(
+            cli,
+            investigation,
+            entity,
+            key,
+            value,
+            valid_from.as_deref(),
+            valid_to.as_deref(),
+        ),
         EntityCommand::Conflicts {
             investigation,
             entity,
         } => entity_conflicts_command(cli, investigation, entity),
     }
+}
+
+fn entity_assert_command(
+    cli: &Cli,
+    investigation_query: &str,
+    entity_query: &str,
+    key: &str,
+    value: &str,
+    valid_from: Option<&str>,
+    valid_to: Option<&str>,
+) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(investigation_query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let workspace = Workspace::new(data);
+    let entity_id = resolve_entity_query(&workspace, entity_query)?;
+    let valid_from = parse_optional_rfc3339(valid_from, "--valid-from")?;
+    let valid_to = parse_optional_rfc3339(valid_to, "--valid-to")?;
+    let input = NewPropertyAssertion::new(entity_id, key, value, Provenance::Analyst)
+        .with_asserted_by(runtime.store.identity().user_id.clone())
+        .with_validity(valid_from, valid_to);
+    let assertion = runtime
+        .store
+        .assert_property(investigation.id, input)
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&assertion);
+    }
+    println!(
+        "asserted {}={} on {}  id={}",
+        assertion.key, assertion.value, entity_query, assertion.id
+    );
+    Ok(())
 }
 
 fn entity_assertions_command(
@@ -2873,6 +3021,8 @@ fn graph_command(cli: &Cli, command: &GraphCommand) -> Result<()> {
             directed,
             max_hops,
             max_paths,
+            as_of,
+            known_at,
         } => graph_path_command(
             cli,
             investigation,
@@ -2881,20 +3031,111 @@ fn graph_command(cli: &Cli, command: &GraphCommand) -> Result<()> {
             *directed,
             *max_hops,
             *max_paths,
+            as_of.as_deref(),
+            known_at.as_deref(),
         ),
         GraphCommand::Common {
             investigation,
             left,
             right,
-        } => graph_common_command(cli, investigation, left, right),
+            as_of,
+            known_at,
+        } => graph_common_command(
+            cli,
+            investigation,
+            left,
+            right,
+            as_of.as_deref(),
+            known_at.as_deref(),
+        ),
         GraphCommand::Components {
             investigation,
             min_size,
-        } => graph_components_command(cli, investigation, *min_size),
-        GraphCommand::Bridges { investigation } => graph_bridges_command(cli, investigation),
+            as_of,
+            known_at,
+        } => graph_components_command(
+            cli,
+            investigation,
+            *min_size,
+            as_of.as_deref(),
+            known_at.as_deref(),
+        ),
+        GraphCommand::Bridges {
+            investigation,
+            as_of,
+            known_at,
+        } => graph_bridges_command(cli, investigation, as_of.as_deref(), known_at.as_deref()),
+        GraphCommand::Diff {
+            investigation,
+            from,
+            to,
+            known_at,
+        } => graph_diff_command(cli, investigation, from, to, known_at.as_deref()),
+        GraphCommand::Link {
+            investigation,
+            from,
+            kind,
+            to,
+            valid_from,
+            valid_to,
+        } => graph_link_command(
+            cli,
+            investigation,
+            from,
+            kind,
+            to,
+            valid_from.as_deref(),
+            valid_to.as_deref(),
+        ),
+        GraphCommand::SetValidity {
+            investigation,
+            relationship,
+            valid_from,
+            valid_to,
+        } => graph_set_validity_command(
+            cli,
+            investigation,
+            relationship,
+            valid_from.as_deref(),
+            valid_to.as_deref(),
+        ),
     }
 }
 
+fn parse_rfc3339_arg(raw: &str, flag: &str) -> Result<Timestamp> {
+    DateTime::parse_from_rfc3339(raw.trim())
+        .map(|parsed| parsed.with_timezone(&Utc).trunc_subsecs(3))
+        .map_err(|_| user_err(format!("invalid RFC3339 timestamp for {flag}: {raw:?}")))
+}
+
+fn parse_optional_rfc3339(raw: Option<&str>, flag: &str) -> Result<Option<Timestamp>> {
+    raw.map(|value| parse_rfc3339_arg(value, flag)).transpose()
+}
+
+fn load_workspace_as_of(
+    store: &Store,
+    investigation_id: Uuid,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+) -> Result<Workspace> {
+    let data = store.load_investigation(investigation_id)?;
+    let Some(as_of) = as_of else {
+        if known_at.is_some() {
+            return Err(user_err(
+                "--known-at requires --as-of (transaction time is only meaningful with a valid-time)",
+            ));
+        }
+        return Ok(Workspace::new(data));
+    };
+    let valid_at = parse_rfc3339_arg(as_of, "--as-of")?;
+    let known_at = parse_optional_rfc3339(known_at, "--known-at")?;
+    Ok(Workspace::new(snapshot_as_of(
+        &data,
+        TemporalQuery::new(valid_at, known_at),
+    )))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn graph_path_command(
     cli: &Cli,
     query: &str,
@@ -2903,11 +3144,12 @@ fn graph_path_command(
     directed: bool,
     max_hops: Option<usize>,
     max_paths: Option<usize>,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
 ) -> Result<()> {
     let runtime = Runtime::load(cli)?;
     let investigation = runtime.store.require_investigation(query)?;
-    let data = runtime.store.load_investigation(investigation.id)?;
-    let workspace = Workspace::new(data);
+    let workspace = load_workspace_as_of(&runtime.store, investigation.id, as_of, known_at)?;
     let report =
         crate::query::shortest_paths_view(&workspace, from, to, directed, max_hops, max_paths)
             .map_err(user_err)?;
@@ -2957,11 +3199,17 @@ fn graph_path_command(
     Ok(())
 }
 
-fn graph_common_command(cli: &Cli, query: &str, left: &str, right: &str) -> Result<()> {
+fn graph_common_command(
+    cli: &Cli,
+    query: &str,
+    left: &str,
+    right: &str,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+) -> Result<()> {
     let runtime = Runtime::load(cli)?;
     let investigation = runtime.store.require_investigation(query)?;
-    let data = runtime.store.load_investigation(investigation.id)?;
-    let workspace = Workspace::new(data);
+    let workspace = load_workspace_as_of(&runtime.store, investigation.id, as_of, known_at)?;
     let report = crate::query::common_neighbors_view(&workspace, left, right).map_err(user_err)?;
     if cli.json {
         return print_json(&report);
@@ -2987,11 +3235,16 @@ fn graph_common_command(cli: &Cli, query: &str, left: &str, right: &str) -> Resu
     Ok(())
 }
 
-fn graph_components_command(cli: &Cli, query: &str, min_size: Option<usize>) -> Result<()> {
+fn graph_components_command(
+    cli: &Cli,
+    query: &str,
+    min_size: Option<usize>,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+) -> Result<()> {
     let runtime = Runtime::load(cli)?;
     let investigation = runtime.store.require_investigation(query)?;
-    let data = runtime.store.load_investigation(investigation.id)?;
-    let workspace = Workspace::new(data);
+    let workspace = load_workspace_as_of(&runtime.store, investigation.id, as_of, known_at)?;
     let report = crate::query::components_view(&workspace, min_size);
     if cli.json {
         return print_json(&report);
@@ -3029,11 +3282,15 @@ fn graph_components_command(cli: &Cli, query: &str, min_size: Option<usize>) -> 
     Ok(())
 }
 
-fn graph_bridges_command(cli: &Cli, query: &str) -> Result<()> {
+fn graph_bridges_command(
+    cli: &Cli,
+    query: &str,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+) -> Result<()> {
     let runtime = Runtime::load(cli)?;
     let investigation = runtime.store.require_investigation(query)?;
-    let data = runtime.store.load_investigation(investigation.id)?;
-    let workspace = Workspace::new(data);
+    let workspace = load_workspace_as_of(&runtime.store, investigation.id, as_of, known_at)?;
     let report = crate::query::bridges_view(&workspace);
     if cli.json {
         return print_json(&report);
@@ -3070,6 +3327,150 @@ fn graph_bridges_command(cli: &Cli, query: &str) -> Result<()> {
     Ok(())
 }
 
+fn graph_diff_command(
+    cli: &Cli,
+    query: &str,
+    from: &str,
+    to: &str,
+    known_at: Option<&str>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let known_at = parse_optional_rfc3339(known_at, "--known-at")?;
+    let from_query = TemporalQuery::new(parse_rfc3339_arg(from, "--from")?, known_at);
+    let to_query = TemporalQuery::new(parse_rfc3339_arg(to, "--to")?, known_at);
+    let diff = diff_graph_as_of(&data, from_query, to_query);
+    if cli.json {
+        return print_json(&diff);
+    }
+    println!(
+        "DIFF  from={from}  to={to}  +rels={}  -rels={}  +assertions={}  -assertions={}  changed_props={}",
+        diff.added_relationships.len(),
+        diff.removed_relationships.len(),
+        diff.added_assertions.len(),
+        diff.removed_assertions.len(),
+        diff.changed_properties.len()
+    );
+    for id in &diff.added_relationships {
+        println!("  + relationship {id}");
+    }
+    for id in &diff.removed_relationships {
+        println!("  - relationship {id}");
+    }
+    for id in &diff.added_assertions {
+        println!("  + assertion {id}");
+    }
+    for id in &diff.removed_assertions {
+        println!("  - assertion {id}");
+    }
+    for changed in &diff.changed_properties {
+        println!("  ~ property {} {}", changed.entity_id, changed.key);
+    }
+    Ok(())
+}
+
+fn graph_link_command(
+    cli: &Cli,
+    query: &str,
+    from: &str,
+    kind: &str,
+    to: &str,
+    valid_from: Option<&str>,
+    valid_to: Option<&str>,
+) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let workspace = Workspace::new(data);
+    let from_id = crate::query::parse_entity_seed(&workspace, from).map_err(user_err)?;
+    let to_id = crate::query::parse_entity_seed(&workspace, to).map_err(user_err)?;
+    let valid_from = parse_optional_rfc3339(valid_from, "--valid-from")?;
+    let valid_to = parse_optional_rfc3339(valid_to, "--valid-to")?;
+    let relationship_id = runtime
+        .store
+        .link_entities_with_validity(
+            investigation.id,
+            from_id,
+            kind,
+            to_id,
+            Provenance::Analyst,
+            Confidence::Medium,
+            &[],
+            valid_from,
+            valid_to,
+        )
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&serde_json::json!({ "relationship_id": relationship_id }));
+    }
+    println!("linked {from} -[{kind}]-> {to}  id={relationship_id}");
+    Ok(())
+}
+
+fn graph_set_validity_command(
+    cli: &Cli,
+    query: &str,
+    relationship: &str,
+    valid_from: Option<&str>,
+    valid_to: Option<&str>,
+) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let workspace = Workspace::new(data);
+    let relationship_id = resolve_relationship_id(&workspace, relationship)?;
+    let valid_from = parse_optional_rfc3339(valid_from, "--valid-from")?;
+    let valid_to = parse_optional_rfc3339(valid_to, "--valid-to")?;
+    let updated = runtime
+        .store
+        .set_relationship_validity(relationship_id, valid_from, valid_to)
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&updated);
+    }
+    println!(
+        "validity R-{}  from={}  to={}",
+        updated.seq,
+        updated
+            .valid_from
+            .map(|stamp| stamp.to_rfc3339())
+            .unwrap_or_else(|| "∞".into()),
+        updated
+            .valid_to
+            .map(|stamp| stamp.to_rfc3339())
+            .unwrap_or_else(|| "∞".into())
+    );
+    Ok(())
+}
+
+fn resolve_relationship_id(workspace: &Workspace, raw: &str) -> Result<Uuid> {
+    if let Ok(id) = Uuid::parse_str(raw.trim()) {
+        if workspace
+            .data
+            .relationships
+            .iter()
+            .any(|item| item.id == id)
+        {
+            return Ok(id);
+        }
+        return Err(user_err(format!("unknown relationship {raw}")));
+    }
+    let reference = raw
+        .trim()
+        .parse::<crate::model::ShortRef>()
+        .map_err(|_| user_err(format!("expected R-n or UUID, got {raw:?}")))?;
+    if reference.kind != crate::model::RefKind::Relationship {
+        return Err(user_err(format!(
+            "expected a relationship ref (R-n), got {raw}"
+        )));
+    }
+    workspace
+        .resolve_ref(reference)
+        .ok_or_else(|| user_err(format!("unknown relationship {raw}")))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn search_around_command(
     cli: &Cli,
     query: &str,
@@ -3077,11 +3478,12 @@ fn search_around_command(
     hops: Option<u32>,
     kind: Option<&str>,
     link: Option<&str>,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
 ) -> Result<()> {
     let runtime = Runtime::load(cli)?;
     let investigation = runtime.store.require_investigation(query)?;
-    let data = runtime.store.load_investigation(investigation.id)?;
-    let workspace = Workspace::new(data);
+    let workspace = load_workspace_as_of(&runtime.store, investigation.id, as_of, known_at)?;
     let kinds = kind
         .map(|value| {
             crate::query::parse_entity_kind_filter(value)
