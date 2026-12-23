@@ -8,9 +8,11 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::model::{
-    AgentAction, EntityKind, MatchEvidence, ObjectView, PropertyConflict, Proposal, RefKind,
-    SearchAroundQuery, SearchAroundResult, SearchItemKind, Workspace, detect_property_conflicts,
-    search_around, suggest_resolutions,
+    AgentAction, BridgesReport, CommonNeighborsReport, ComponentsReport, DEFAULT_MAX_HOPS,
+    DEFAULT_MAX_PATHS, EntityKind, MatchEvidence, ObjectView, PathDirection, PropertyConflict,
+    Proposal, RefKind, SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
+    Workspace, common_neighbors, connected_components, detect_property_conflicts,
+    find_bridges_and_articulations, search_around, shortest_paths, suggest_resolutions,
 };
 use crate::storage::{SearchOptions, SearchPage, Store};
 
@@ -232,6 +234,64 @@ pub fn parse_entity_seed(workspace: &Workspace, raw: &str) -> Result<Uuid> {
             "multiple entities match {raw:?}; use a short ref such as E-1"
         )),
     }
+}
+
+/// Shortest paths between two entity seeds (`E-n`, UUID, or unique value).
+pub fn shortest_paths_view(
+    workspace: &Workspace,
+    from: &str,
+    to: &str,
+    directed: bool,
+    max_hops: Option<usize>,
+    max_paths: Option<usize>,
+) -> Result<ShortestPathsReport> {
+    let from_id = parse_entity_seed(workspace, from)?;
+    let to_id = parse_entity_seed(workspace, to)?;
+    let direction = if directed {
+        PathDirection::Directed
+    } else {
+        PathDirection::Undirected
+    };
+    shortest_paths(
+        &workspace.data,
+        from_id,
+        to_id,
+        direction,
+        max_hops.or(Some(DEFAULT_MAX_HOPS)),
+        max_paths.unwrap_or(DEFAULT_MAX_PATHS),
+    )
+    .map_err(|error| eyre!("{error}"))
+}
+
+/// Common undirected neighbors of two entity seeds.
+pub fn common_neighbors_view(
+    workspace: &Workspace,
+    left: &str,
+    right: &str,
+) -> Result<CommonNeighborsReport> {
+    let left_id = parse_entity_seed(workspace, left)?;
+    let right_id = parse_entity_seed(workspace, right)?;
+    common_neighbors(&workspace.data, left_id, right_id).map_err(|error| eyre!("{error}"))
+}
+
+/// Weakly connected components. When `min_size` is set, components smaller than it are omitted
+/// from `components` (totals still describe the full graph).
+pub fn components_view(workspace: &Workspace, min_size: Option<usize>) -> ComponentsReport {
+    let mut report = connected_components(&workspace.data);
+    if let Some(min_size) = min_size {
+        report
+            .components
+            .retain(|component| component.size >= min_size);
+        for (index, component) in report.components.iter_mut().enumerate() {
+            component.index = index;
+        }
+    }
+    report
+}
+
+/// Bridges and articulation points for the investigation graph.
+pub fn bridges_view(workspace: &Workspace) -> BridgesReport {
+    find_bridges_and_articulations(&workspace.data)
 }
 
 fn search_view(workspace: &Workspace, result: &SearchAroundResult) -> SearchAroundView {

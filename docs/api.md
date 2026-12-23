@@ -39,6 +39,10 @@ token = ""
 | `GET` | `/v1/investigations/{id}/entities/{entity_id}/conflicts` | Unresolved property conflicts (competing active values) |
 | `GET` | `/v1/investigations/{id}/search-around?seed=E-1&hops=2` | Search Around |
 | `GET` | `/v1/investigations/{id}/search?q=example.com&kind=entity&limit=50&cursor=…` | Full-text search (FTS5) across entities, sources, findings, notes, events |
+| `GET` | `/v1/investigations/{id}/graph/path?from=E-1&to=E-2&directed=false&max_hops=8&max_paths=3` | Shortest simple paths |
+| `GET` | `/v1/investigations/{id}/graph/common?left=E-1&right=E-2` | Common neighbors (Jaccard, Adamic–Adar) |
+| `GET` | `/v1/investigations/{id}/graph/components` | Weakly connected components |
+| `GET` | `/v1/investigations/{id}/graph/bridges` | Bridges and articulation points |
 | `GET` | `/v1/investigations/{id}/resolutions/suggestions` | Scored merge suggestions with `evidence` + pre-merge `conflicts` (never applied; `/resolutions/suggest` is an alias) |
 | `POST` | `/v1/investigations/{id}/actions` | Propose Actions; **202** with `status: pending` |
 | `GET` | `/v1/investigations/{id}/proposals` | List proposals |
@@ -69,6 +73,10 @@ os-int entity assertions CASE E-1 --history --json
 os-int entity conflicts CASE E-1
 os-int search-around CASE E-1 --hops 2
 os-int search CASE "example.com" --kind entity --limit 20
+os-int graph path CASE E-1 E-2
+os-int graph common CASE E-1 E-2
+os-int graph components CASE
+os-int graph bridges CASE
 os-int resolve suggest CASE
 os-int resolve suggest CASE --json
 os-int resolve propose CASE E-1 E-4 --reason "same host"

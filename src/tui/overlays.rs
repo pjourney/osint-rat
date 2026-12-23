@@ -224,6 +224,8 @@ fn form_modal(frame: &mut Frame, area: Rect, form: &crate::app::FormState, theme
         crate::app::FormKind::Watch => "Watch playbook",
         crate::app::FormKind::Marking => "Set marking",
         crate::app::FormKind::TeamMember => "Add team member",
+        crate::app::FormKind::GraphPath => "Shortest path",
+        crate::app::FormKind::GraphCommon => "Common neighbors",
     };
     frame.render_widget(
         Paragraph::new(lines).block(pane_block(title, true, theme)),

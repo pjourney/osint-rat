@@ -114,6 +114,66 @@
         }
       }
     },
+    "/v1/investigations/{id}/graph/path": {
+      "get": {
+        "summary": "Shortest simple paths between two entities",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "from", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "to", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "directed", "in": "query", "schema": { "type": "boolean", "default": false } },
+          { "name": "max_hops", "in": "query", "schema": { "type": "integer", "default": 8 } },
+          { "name": "max_paths", "in": "query", "schema": { "type": "integer", "default": 3 } }
+        ],
+        "responses": {
+          "200": { "description": "Shortest paths report" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or entity" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/graph/common": {
+      "get": {
+        "summary": "Common undirected neighbors with Jaccard and Adamic–Adar",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "left", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "right", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Common neighbors report" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or entity" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/graph/components": {
+      "get": {
+        "summary": "Weakly connected components",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "min_size", "in": "query", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Components report" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/graph/bridges": {
+      "get": {
+        "summary": "Bridges and articulation points",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Bridges report" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
     "/v1/investigations/{id}/entities/{entity_id}/conflicts": {
       "get": {
         "summary": "Unresolved property conflicts on an entity (post-merge inspection)",
