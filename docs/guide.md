@@ -235,7 +235,7 @@ os-int open "Example Corp"
 
 `open` and most investigation arguments accept the name, the UUID, or a unique UUID prefix. `os-int list` prints name, id prefix, and counts of pages, sources, findings, and entities.
 
-`/` and `Ctrl+F` filter the current table on Entities, Evidence, Jobs, and Tools (`kind:ip src:ct prov:ai sort:-seen` plus free text). On other views they search the case: pages (title, target, notes), entities, findings, sources, artifacts, and agent runs. `Enter` jumps to a search hit or applies the table filter.
+`/` and `Ctrl+F` filter the current table on Entities, Evidence, Jobs, and Tools (`kind:ip src:ct prov:ai sort:-seen` plus free text). On other views they search the case: FTS5 over entities, sources, findings, notes, and events, plus substring matches for pages, artifacts, and agent runs. `Enter` jumps to a search hit or applies the table filter. Shell equivalent: `os-int search CASE "example.com"`.
 
 ### Object View
 
@@ -575,6 +575,7 @@ The directory contains `investigation.osint.json` (format `os-int-investigation`
 os-int get "Example Corp" E-1
 os-int objects "Example Corp" --kind domain
 os-int search-around "Example Corp" example.com --hops 2
+os-int search "Example Corp" example.com
 os-int resolve suggest "Example Corp"
 os-int serve --token "$OS_INT_API_TOKEN"
 ```
@@ -620,6 +621,7 @@ os-int [OPTIONS] [COMMAND]
 | `get <name> <ref>` | Object View JSON for `E-n` / `P-n` |
 | `objects <name> [--kind domain]` | Visible entities as JSON. Unknown `--kind` values are errors, not an empty list |
 | `search-around <name> <seed> [--hops 2]` | Search Around JSON. `<seed>` is `E-n`, a UUID, or a unique entity value |
+| `search <name> <query> [--kind entity\|source\|finding\|note\|event] [--limit N] [--cursor …]` | Case-wide FTS5 search (JSON with `--json`) |
 | `resolve suggest\|propose\|merge\|unresolve\|reject` | Suggestions stay scored; `propose` is pending; `merge` / `reject` are analyst actions |
 | `serve [--bind 127.0.0.1:8743]` | Localhost ontology HTTP API |
 | `bench [--sizes 1000,10000,100000]` | Load/query timings for synthetic graphs |

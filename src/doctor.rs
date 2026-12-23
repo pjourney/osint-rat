@@ -126,7 +126,21 @@ fn database_health(store: &Store) -> Result<String, String> {
             foreign_keys.join("; ")
         ));
     }
-    Ok("integrity ok, foreign keys ok".into())
+    if !store.fts5_available().map_err(|error| error.to_string())? {
+        return Err("FTS5 is not available in this SQLite build".into());
+    }
+    let orphans = store
+        .search_index_orphans()
+        .map_err(|error| error.to_string())?;
+    if !orphans.is_empty() {
+        return Err(format!("search_index orphans: {}", orphans.join("; ")));
+    }
+    let indexed = store
+        .search_index_count()
+        .map_err(|error| error.to_string())?;
+    Ok(format!(
+        "integrity ok, foreign keys ok, search_index {indexed} rows"
+    ))
 }
 
 fn ok(name: &str, detail: impl Into<String>) -> Check {

@@ -20,9 +20,9 @@ use crate::config::{ApiConfig, DEFAULT_API_BIND};
 use crate::model::{AgentAction, ObjectView, Proposal, Workspace};
 use crate::query::{
     SearchAroundView, list_objects, object_view_for_ref, propose_actions,
-    resolution_suggestion_views, search_around_view,
+    resolution_suggestion_views, search_around_view, search_case_view,
 };
-use crate::storage::Store;
+use crate::storage::{SearchPage, Store};
 
 const OPENAPI_JSON: &str = include_str!("openapi.json");
 const API_MAX_BODY_BYTES: usize = 1024 * 1024;
@@ -130,6 +130,7 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
             "/v1/investigations/{id}/search-around",
             get(search_around_handler),
         )
+        .route("/v1/investigations/{id}/search", get(search_handler))
         .route(
             "/v1/investigations/{id}/resolutions/suggest",
             get(suggest_handler),
@@ -229,6 +230,37 @@ struct SearchQuery {
     hops: Option<u32>,
     kind: Option<String>,
     link: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CaseSearchQuery {
+    q: String,
+    kind: Option<String>,
+    limit: Option<u32>,
+    cursor: Option<String>,
+}
+
+async fn search_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<CaseSearchQuery>,
+) -> ApiResult<Json<SearchPage>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let page = search_case_view(
+        &store,
+        investigation.id,
+        &query.q,
+        query.kind.as_deref(),
+        query.limit,
+        query.cursor.as_deref(),
+    )
+    .map_err(ApiError::bad_request)?;
+    Ok(Json(page))
 }
 
 async fn search_around_handler(
@@ -794,5 +826,56 @@ mod tests {
             .await
             .expect("search-around");
         assert_eq!(around.status(), reqwest::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn case_search_endpoint_returns_ranked_hits() {
+        let store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let response = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/search?q=example.com&limit=10"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("search");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&response.bytes().await.expect("bytes")).expect("json");
+        assert!(
+            body["hits"].as_array().is_some_and(|hits| !hits.is_empty()),
+            "{body}"
+        );
+        assert!(
+            body["match_query"]
+                .as_str()
+                .is_some_and(|value| !value.is_empty())
+        );
+        let unauthorized = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/search?q=example.com"
+            ))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let bad_kind = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/search?q=example.com&kind=page"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad kind");
+        assert_eq!(bad_kind.status(), reqwest::StatusCode::BAD_REQUEST);
     }
 }

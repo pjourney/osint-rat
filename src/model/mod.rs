@@ -17,6 +17,7 @@ pub mod cooccur;
 pub mod entity;
 pub mod event;
 pub mod finding;
+pub mod fts;
 pub mod geo;
 pub mod graph;
 pub mod identity;
@@ -52,6 +53,7 @@ pub use cooccur::{
 pub use entity::{Entity, EntityKind};
 pub use event::{Event, NewEvent};
 pub use finding::Finding;
+pub use fts::{SearchCursor, SearchItemKind, build_match_query, tokenize_user_query};
 pub use geo::{
     GeoDerivation, GeoJsonFeatureCollection, GeoLocation, GeoPoint, MAX_LATITUDE, MAX_LONGITUDE,
     MIN_LATITUDE, MIN_LONGITUDE, annotate_geo_fields, country_centroid, entity_kinds_with_geo,

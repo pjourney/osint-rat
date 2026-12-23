@@ -36,6 +36,7 @@ token = ""
 | `GET` | `/v1/investigations/{id}/objects?kind=domain` | Visible entities |
 | `GET` | `/v1/investigations/{id}/objects/{ref}` | **Object View** (`E-1` or `P-1`) |
 | `GET` | `/v1/investigations/{id}/search-around?seed=E-1&hops=2` | Search Around |
+| `GET` | `/v1/investigations/{id}/search?q=example.com&kind=entity&limit=50&cursor=…` | Full-text search (FTS5) across entities, sources, findings, notes, events |
 | `GET` | `/v1/investigations/{id}/resolutions/suggest` | Scored merge suggestions (never applied) |
 | `POST` | `/v1/investigations/{id}/actions` | Propose Actions; **202** with `status: pending` |
 | `GET` | `/v1/investigations/{id}/proposals` | List proposals |
@@ -62,12 +63,15 @@ A `reader` on a shared-data-dir case receives **403** on POST.
 os-int objects CASE
 os-int get CASE E-1
 os-int search-around CASE E-1 --hops 2
+os-int search CASE "example.com" --kind entity --limit 20
 os-int resolve suggest CASE
 os-int resolve propose CASE E-1 E-4 --reason "same host"
 os-int resolve merge CASE E-1 E-4     # analyst action; not the API
 os-int resolve reject CASE E-1 E-4 --reason "not the same host"
 os-int export CASE --format stix -o bundle.json
 ```
+
+`GET /v1/investigations/{id}/search` returns `{ query, match_query, hits, next_cursor }`. Each hit has `kind`, `item_id`, `seq`, `short_ref`, `title`, `snippet`, and `rank` (BM25; lower is better). The query string is sanitized before `MATCH` so domains, emails, IPs, quotes, and FTS operators never produce a syntax error. Empty queries return zero hits. Pagination is stable: pass `next_cursor` as `cursor` for the next page.
 
 `resolve propose` stores a pending `PROPOSE_RESOLVE`. `resolve merge` is the same confirmation the workbench uses. `resolve reject` persists a not-same pair locally (suppresses later suggestions) and is not an HTTP write.
 

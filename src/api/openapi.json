@@ -81,6 +81,24 @@
         "responses": { "200": { "description": "Neighborhood" } }
       }
     },
+    "/v1/investigations/{id}/search": {
+      "get": {
+        "summary": "Full-text search across entities, sources, findings, notes, and events",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "q", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "kind", "in": "query", "schema": { "type": "string", "enum": ["entity", "source", "finding", "note", "event"] } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer" } },
+          { "name": "cursor", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Ranked hits with optional next_cursor" },
+          "400": { "description": "Invalid kind or cursor" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
     "/v1/investigations/{id}/resolutions/suggest": {
       "get": {
         "summary": "Scored merge suggestions (never auto-applied)",
