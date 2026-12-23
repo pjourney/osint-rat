@@ -2389,6 +2389,7 @@ impl App {
             "search_around" => self.search_around_from_selection(),
             "graph_components" => self.open_graph_components_overlay(),
             "graph_bridges" => self.open_graph_bridges_overlay(),
+            "ach_matrix" => self.open_ach_matrix_overlay(),
             "graph_path" => self.open_graph_path_form(),
             "graph_common" => self.open_graph_common_form(),
             "merge_entities" => self.propose_merge(),
@@ -3417,6 +3418,15 @@ impl App {
                     source_ids: Vec::new(),
                 })?;
             }
+            AgentAction::ProposeHypothesis { title, statement } => {
+                self.store.add_hypothesis(
+                    investigation_id,
+                    title,
+                    statement,
+                    crate::model::Marking::Unmarked,
+                    Provenance::Agent,
+                )?;
+            }
         }
         Ok(())
     }
@@ -3591,9 +3601,10 @@ impl App {
                 let view = match hit.kind {
                     crate::model::SearchItemKind::Entity => View::Entities,
                     crate::model::SearchItemKind::Finding
-                    | crate::model::SearchItemKind::Source => View::Evidence,
+                    | crate::model::SearchItemKind::Source
+                    | crate::model::SearchItemKind::Event
+                    | crate::model::SearchItemKind::Hypothesis => View::Evidence,
                     crate::model::SearchItemKind::Note => View::Notes,
-                    crate::model::SearchItemKind::Event => View::Evidence,
                 };
                 hits.push(SearchHit {
                     label: format!("{} {}", hit.short_ref, hit.title),
@@ -4070,6 +4081,61 @@ impl App {
                 Ok(())
             }
         }
+    }
+
+    fn open_ach_matrix_overlay(&mut self) {
+        let Some(workspace) = self.workspace.as_ref() else {
+            self.status = "Open an investigation first.".into();
+            return;
+        };
+        if workspace.data.hypotheses.is_empty() {
+            self.status = "No hypotheses yet. Add some with os-int hypothesis add.".into();
+            return;
+        }
+        let matrix = crate::model::ach_matrix(
+            &workspace.data.hypotheses,
+            &workspace.data.hypothesis_evidence,
+        );
+        let mut body = String::from(
+            "Ranked by fewest weighted inconsistencies, then support, then sequence.\n\n",
+        );
+        for row in &matrix.hypotheses {
+            let reference = workspace
+                .ref_of(row.hypothesis_id)
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| row.hypothesis_id.to_string());
+            body.push_str(&format!(
+                "{:>2}. {}  inconsist={}  support={}  {} ({})\n",
+                row.rank,
+                reference,
+                row.inconsistency_score,
+                row.support_score,
+                row.title,
+                row.status.as_str()
+            ));
+        }
+        body.push_str("\nDiagnostic evidence\n");
+        let diagnostic: Vec<_> = matrix
+            .evidence
+            .iter()
+            .filter(|row| row.diagnostic)
+            .collect();
+        if diagnostic.is_empty() {
+            body.push_str("  (none)\n");
+        }
+        for row in diagnostic {
+            body.push_str(&format!(
+                "  {} {}  score={}\n",
+                row.evidence_kind.as_str(),
+                row.evidence_id,
+                row.diagnosticity_score
+            ));
+        }
+        self.overlay = Overlay::Text {
+            title: "ACH matrix".into(),
+            body,
+            scroll: 0,
+        };
     }
 
     fn open_graph_components_overlay(&mut self) {

@@ -107,6 +107,12 @@ pub enum AgentAction {
         #[serde(default)]
         details: String,
     },
+    /// Propose a competing hypothesis. Accept is required; AI never writes silently.
+    ProposeHypothesis {
+        title: String,
+        #[serde(default)]
+        statement: String,
+    },
 }
 
 impl AgentAction {
@@ -122,6 +128,7 @@ impl AgentAction {
             AgentAction::ProposeUnresolve { .. } => "PROPOSE_UNRESOLVE",
             AgentAction::RunPlaybook { .. } => "RUN_PLAYBOOK",
             AgentAction::AssertFindingTemplate { .. } => "ASSERT_FINDING_TEMPLATE",
+            AgentAction::ProposeHypothesis { .. } => "PROPOSE_HYPOTHESIS",
         }
     }
 
@@ -186,6 +193,9 @@ impl AgentAction {
             AgentAction::AssertFindingTemplate { title, .. } => {
                 format!("{propose} Finding template: {title}")
             }
+            AgentAction::ProposeHypothesis { title, .. } => {
+                format!("{propose} Hypothesis: {title}")
+            }
         }
     }
 
@@ -213,6 +223,9 @@ impl AgentAction {
             }
             AgentAction::ProposeUnresolve { entity, reason } => format!("{entity}\n{reason}"),
             AgentAction::RunPlaybook { playbook } => playbook.clone(),
+            AgentAction::ProposeHypothesis { title, statement } => {
+                format!("{title}\n{statement}")
+            }
         };
         (name, body)
     }

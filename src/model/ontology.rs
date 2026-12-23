@@ -1065,6 +1065,12 @@ pub const ACTION_TYPES: &[ActionType] = &[
         description: "Propose a templated finding from a playbook. Accept writes the finding; playbooks never write it silently.",
         implemented: true,
     },
+    ActionType {
+        kind: "PROPOSE_HYPOTHESIS",
+        label: "Propose hypothesis",
+        description: "Suggest a competing hypothesis for ACH. Accept is required; AI never writes silently. Accepted rows keep agent provenance.",
+        implemented: true,
+    },
 ];
 
 pub fn action_type(kind: &str) -> Option<&'static ActionType> {

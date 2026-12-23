@@ -12,8 +12,9 @@ use crate::ingest::{
 };
 use crate::jobs::JobContext;
 use crate::model::{
-    AgentAction, AuditKind, DEFAULT_SEARCH_HOPS, EntityKind, JobRecord, JobStatus,
-    MAX_CONCURRENT_PLAYBOOK_JOBS, Marking, PageKind, Role, Target, TargetKind, Workspace, now,
+    AgentAction, AuditKind, DEFAULT_SEARCH_HOPS, EntityKind, EvidenceKind, EvidenceStance,
+    EvidenceWeight, HypothesisStatus, JobRecord, JobStatus, MAX_CONCURRENT_PLAYBOOK_JOBS, Marking,
+    PageKind, Provenance, Role, Target, TargetKind, Workspace, ach_matrix, now,
 };
 use crate::paths::AppPaths;
 use crate::playbook::{
@@ -251,6 +252,11 @@ pub enum Command {
     Audit {
         #[command(subcommand)]
         command: AuditCommand,
+    },
+    /// Competing hypotheses and the ACH evidence matrix.
+    Hypothesis {
+        #[command(subcommand)]
+        command: HypothesisCommand,
     },
     /// Print Object View JSON for an entity (`E-n`) or page (`P-n`).
     Get {
@@ -496,6 +502,63 @@ pub enum AuditCommand {
     Verify {
         /// Investigation name, UUID, or unique UUID prefix.
         investigation: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HypothesisCommand {
+    /// Add a competing hypothesis.
+    Add {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Short title shown in lists and the ACH matrix.
+        title: String,
+        /// Longer statement of the theory.
+        #[arg(long, default_value = "")]
+        statement: String,
+        /// Optional TLP marking (`tlp:amber`, …). Defaults to unmarked.
+        #[arg(long)]
+        marking: Option<String>,
+    },
+    /// List hypotheses for a case.
+    List {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+    },
+    /// Update hypothesis status (`open`, `supported`, `refuted`, `archived`).
+    Status {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Hypothesis short ref (`H-1`) or UUID.
+        hypothesis: String,
+        /// New status.
+        status: String,
+    },
+    /// Link evidence to a hypothesis with an ACH stance.
+    Link {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Hypothesis short ref (`H-1`) or UUID.
+        hypothesis: String,
+        /// Evidence short ref (`S-1`, `F-2`, `E-3`, `C-1`, `N-1`) or UUID with `--kind`.
+        evidence: String,
+        /// ACH stance: `supports`, `refutes`, or `neutral`.
+        #[arg(long)]
+        stance: String,
+        /// Evidence kind when `evidence` is a bare UUID (`source`, `finding`, `entity`, `event`, `note`).
+        #[arg(long)]
+        kind: Option<String>,
+        /// Weight: `low`, `medium` (default), or `high`.
+        #[arg(long, default_value = "medium")]
+        weight: String,
+        /// Short rationale for the link.
+        #[arg(long, default_value = "")]
+        rationale: String,
+    },
+    /// Print the ACH matrix (ranked hypotheses and diagnostic evidence).
+    Matrix {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
     },
 }
 
@@ -770,6 +833,7 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
                 audit_verify_command(&cli, investigation.as_deref())
             }
         },
+        Some(Command::Hypothesis { ref command }) => hypothesis_command(&cli, command),
         Some(Command::Get {
             ref investigation,
             ref reference,
@@ -2271,6 +2335,277 @@ fn audit_verify_command(cli: &Cli, query: Option<&str>) -> Result<()> {
         return Err(user_err("audit chain verification failed"));
     }
     Ok(())
+}
+
+fn hypothesis_command(cli: &Cli, command: &HypothesisCommand) -> Result<()> {
+    match command {
+        HypothesisCommand::Add {
+            investigation,
+            title,
+            statement,
+            marking,
+        } => hypothesis_add_command(cli, investigation, title, statement, marking.as_deref()),
+        HypothesisCommand::List { investigation } => hypothesis_list_command(cli, investigation),
+        HypothesisCommand::Status {
+            investigation,
+            hypothesis,
+            status,
+        } => hypothesis_status_command(cli, investigation, hypothesis, status),
+        HypothesisCommand::Link {
+            investigation,
+            hypothesis,
+            evidence,
+            stance,
+            kind,
+            weight,
+            rationale,
+        } => hypothesis_link_command(
+            cli,
+            HypothesisLinkArgs {
+                investigation,
+                hypothesis,
+                evidence,
+                stance,
+                kind: kind.as_deref(),
+                weight,
+                rationale,
+            },
+        ),
+        HypothesisCommand::Matrix { investigation } => {
+            hypothesis_matrix_command(cli, investigation)
+        }
+    }
+}
+
+struct HypothesisLinkArgs<'a> {
+    investigation: &'a str,
+    hypothesis: &'a str,
+    evidence: &'a str,
+    stance: &'a str,
+    kind: Option<&'a str>,
+    weight: &'a str,
+    rationale: &'a str,
+}
+
+fn hypothesis_add_command(
+    cli: &Cli,
+    query: &str,
+    title: &str,
+    statement: &str,
+    marking: Option<&str>,
+) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let marking = match marking {
+        Some(raw) => Marking::parse(raw).map_err(user_err)?,
+        None => Marking::Unmarked,
+    };
+    let hypothesis = runtime.store.add_hypothesis(
+        investigation.id,
+        title,
+        statement,
+        marking,
+        Provenance::Analyst,
+    )?;
+    if cli.json {
+        return print_json(&hypothesis);
+    }
+    println!(
+        "Created {} {} ({})",
+        hypothesis.short_ref(),
+        hypothesis.title,
+        hypothesis.status.as_str()
+    );
+    Ok(())
+}
+
+fn hypothesis_list_command(cli: &Cli, query: &str) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let hypotheses = runtime.store.list_hypotheses(investigation.id)?;
+    if cli.json {
+        return print_json(&hypotheses);
+    }
+    if hypotheses.is_empty() {
+        println!("No hypotheses.");
+        return Ok(());
+    }
+    for hypothesis in hypotheses {
+        println!(
+            "{}  {:<10}  {}  {}",
+            hypothesis.short_ref(),
+            hypothesis.status.as_str(),
+            hypothesis.provenance.badge(),
+            hypothesis.title
+        );
+    }
+    Ok(())
+}
+
+fn hypothesis_status_command(
+    cli: &Cli,
+    query: &str,
+    hypothesis_ref: &str,
+    status: &str,
+) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let workspace = Workspace::new(data);
+    let hypothesis_id = resolve_hypothesis_id(&workspace, hypothesis_ref)?;
+    let status = HypothesisStatus::require(status).map_err(user_err)?;
+    let updated = runtime
+        .store
+        .set_hypothesis_status(investigation.id, hypothesis_id, status)?;
+    if cli.json {
+        return print_json(&updated);
+    }
+    println!(
+        "{} status set to {}",
+        updated.short_ref(),
+        updated.status.as_str()
+    );
+    Ok(())
+}
+
+fn hypothesis_link_command(cli: &Cli, args: HypothesisLinkArgs<'_>) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(args.investigation)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let workspace = Workspace::new(data);
+    let hypothesis_id = resolve_hypothesis_id(&workspace, args.hypothesis)?;
+    let (evidence_kind, evidence_id) =
+        resolve_evidence_target(&workspace, args.evidence, args.kind)?;
+    let stance = EvidenceStance::require(args.stance).map_err(user_err)?;
+    let weight = EvidenceWeight::require(args.weight).map_err(user_err)?;
+    let link = runtime.store.link_hypothesis_evidence(
+        investigation.id,
+        crate::storage::LinkHypothesisEvidence {
+            hypothesis_id,
+            evidence_kind,
+            evidence_id,
+            stance,
+            weight,
+            rationale: args.rationale.to_string(),
+            provenance: Provenance::Analyst,
+        },
+    )?;
+    if cli.json {
+        return print_json(&link);
+    }
+    println!(
+        "Linked {} {} to hypothesis ({})",
+        evidence_kind.as_str(),
+        evidence_id,
+        stance.as_str()
+    );
+    Ok(())
+}
+
+fn hypothesis_matrix_command(cli: &Cli, query: &str) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let matrix = ach_matrix(&data.hypotheses, &data.hypothesis_evidence);
+    if cli.json {
+        return print_json(&matrix);
+    }
+    if matrix.hypotheses.is_empty() {
+        println!("No hypotheses.");
+        return Ok(());
+    }
+    println!("ACH MATRIX (fewest inconsistencies first)");
+    for row in &matrix.hypotheses {
+        let reference = data
+            .hypotheses
+            .iter()
+            .find(|hypothesis| hypothesis.id == row.hypothesis_id)
+            .map(|hypothesis| hypothesis.short_ref().to_string())
+            .unwrap_or_else(|| row.hypothesis_id.to_string());
+        println!(
+            "{:>2}. {}  inconsist={}  support={}  +/-/0={}/{}/{}  {}",
+            row.rank,
+            reference,
+            row.inconsistency_score,
+            row.support_score,
+            row.supports_count,
+            row.refutes_count,
+            row.neutral_count,
+            row.title
+        );
+    }
+    let diagnostic: Vec<_> = matrix
+        .evidence
+        .iter()
+        .filter(|row| row.diagnostic)
+        .collect();
+    println!();
+    if diagnostic.is_empty() {
+        println!("Diagnostic evidence: (none)");
+    } else {
+        println!("Diagnostic evidence:");
+        for row in diagnostic {
+            println!(
+                "  {} {}  score={}",
+                row.evidence_kind.as_str(),
+                row.evidence_id,
+                row.diagnosticity_score
+            );
+        }
+    }
+    Ok(())
+}
+
+fn resolve_hypothesis_id(workspace: &Workspace, reference: &str) -> Result<Uuid> {
+    if let Ok(parsed) = reference.parse::<crate::model::ShortRef>()
+        && parsed.kind == crate::model::RefKind::Hypothesis
+        && let Some(id) = workspace.resolve_ref(parsed)
+    {
+        return Ok(id);
+    }
+    if let Ok(id) = Uuid::parse_str(reference)
+        && workspace
+            .data
+            .hypotheses
+            .iter()
+            .any(|hypothesis| hypothesis.id == id)
+    {
+        return Ok(id);
+    }
+    Err(user_err(format!(
+        "unknown hypothesis {reference:?}; use H-n or a hypothesis UUID"
+    )))
+}
+
+fn resolve_evidence_target(
+    workspace: &Workspace,
+    reference: &str,
+    kind: Option<&str>,
+) -> Result<(EvidenceKind, Uuid)> {
+    if let Ok(parsed) = reference.parse::<crate::model::ShortRef>() {
+        let evidence_kind = match parsed.kind {
+            crate::model::RefKind::Source => EvidenceKind::Source,
+            crate::model::RefKind::Finding => EvidenceKind::Finding,
+            crate::model::RefKind::Entity => EvidenceKind::Entity,
+            crate::model::RefKind::Event => EvidenceKind::Event,
+            crate::model::RefKind::Note => EvidenceKind::Note,
+            other => {
+                return Err(user_err(format!(
+                    "cannot link {} as ACH evidence; use S/F/E/C/N",
+                    other.prefix()
+                )));
+            }
+        };
+        let id = workspace
+            .resolve_ref(parsed)
+            .ok_or_else(|| user_err(format!("unknown evidence reference {reference}")))?;
+        return Ok((evidence_kind, id));
+    }
+    let id = Uuid::parse_str(reference)
+        .map_err(|_| user_err(format!("unknown evidence {reference:?}")))?;
+    let evidence_kind = EvidenceKind::require(kind.unwrap_or(""))
+        .map_err(|_| user_err("pass --kind when evidence is a bare UUID"))?;
+    Ok((evidence_kind, id))
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<()> {

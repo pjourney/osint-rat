@@ -13,6 +13,7 @@ mod delta;
 mod events;
 mod evidence;
 mod graph;
+mod hypotheses;
 mod load;
 pub mod migrations;
 mod pages;
@@ -30,6 +31,7 @@ use uuid::Uuid;
 
 pub use apply::{ApplyContext, ApplySummary};
 pub use evidence::{NewFinding, NewSourceRecord};
+pub use hypotheses::LinkHypothesisEvidence;
 pub use pages::NewPage;
 pub use playbook::{PLAYBOOK_AGENT_NAME, PlaybookApplyMeta};
 use rows::{RowExt, id, json, ts};
@@ -82,6 +84,7 @@ pub(crate) enum SeqTable {
     Automations,
     Events,
     Audit,
+    Hypotheses,
 }
 
 impl SeqTable {
@@ -102,6 +105,7 @@ impl SeqTable {
             SeqTable::Automations => "automations",
             SeqTable::Events => "events",
             SeqTable::Audit => "audit_log",
+            SeqTable::Hypotheses => "hypotheses",
         }
     }
 }

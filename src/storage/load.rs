@@ -21,6 +21,10 @@ use super::evidence::{
     list_artifacts, list_findings, list_sources, list_timeline,
 };
 use super::graph::{catalogue_link_type, list_entities, list_page_entities, list_relationships};
+use super::hypotheses::{
+    insert_hypothesis_evidence_record, insert_hypothesis_record, list_hypotheses,
+    list_hypothesis_evidence,
+};
 use super::pages::{insert_note, insert_page, list_notes, list_pages};
 use super::resolution::{insert_resolution_record, list_resolution_rejections, list_resolutions};
 use super::rows::{id, json, ts};
@@ -57,6 +61,8 @@ pub(crate) fn load_investigation_on(
         audit: list_audit(connection, investigation_id)?,
         members: list_members(connection, investigation_id)?,
         property_assertions: list_investigation_assertions(connection, investigation_id)?,
+        hypotheses: list_hypotheses(connection, investigation_id)?,
+        hypothesis_evidence: list_hypothesis_evidence(connection, investigation_id)?,
         resolution_rejections: list_resolution_rejections(connection, investigation_id)?,
     })
 }
@@ -201,6 +207,16 @@ impl Store {
         }
         for event in &data.events {
             insert_event_record(&transaction, event)?;
+        }
+        for hypothesis in &data.hypotheses {
+            Provenance::require(hypothesis.provenance.as_str())
+                .map_err(|error| eyre!(error.to_string()))?;
+            insert_hypothesis_record(&transaction, hypothesis)?;
+        }
+        for link in &data.hypothesis_evidence {
+            Provenance::require(link.provenance.as_str())
+                .map_err(|error| eyre!(error.to_string()))?;
+            insert_hypothesis_evidence_record(&transaction, link)?;
         }
         for entry in &data.audit {
             insert_sealed_audit_record(&transaction, entry)?;

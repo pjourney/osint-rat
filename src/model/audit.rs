@@ -28,6 +28,9 @@ pub enum AuditKind {
     MemberAdded,
     MemberRoleChanged,
     MemberRemoved,
+    HypothesisCreated,
+    HypothesisStatusChanged,
+    HypothesisEvidenceLinked,
 }
 
 impl AuditKind {
@@ -43,6 +46,9 @@ impl AuditKind {
             AuditKind::MemberAdded => "member_added",
             AuditKind::MemberRoleChanged => "member_role_changed",
             AuditKind::MemberRemoved => "member_removed",
+            AuditKind::HypothesisCreated => "hypothesis_created",
+            AuditKind::HypothesisStatusChanged => "hypothesis_status_changed",
+            AuditKind::HypothesisEvidenceLinked => "hypothesis_evidence_linked",
         }
     }
 
@@ -58,6 +64,9 @@ impl AuditKind {
             "member_added" => Ok(AuditKind::MemberAdded),
             "member_role_changed" | "role_changed" => Ok(AuditKind::MemberRoleChanged),
             "member_removed" => Ok(AuditKind::MemberRemoved),
+            "hypothesis_created" => Ok(AuditKind::HypothesisCreated),
+            "hypothesis_status_changed" => Ok(AuditKind::HypothesisStatusChanged),
+            "hypothesis_evidence_linked" => Ok(AuditKind::HypothesisEvidenceLinked),
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -74,6 +83,9 @@ impl AuditKind {
             AuditKind::MemberAdded => "member added",
             AuditKind::MemberRoleChanged => "role changed",
             AuditKind::MemberRemoved => "member removed",
+            AuditKind::HypothesisCreated => "hypothesis created",
+            AuditKind::HypothesisStatusChanged => "hypothesis status",
+            AuditKind::HypothesisEvidenceLinked => "hypothesis evidence",
         }
     }
 }

@@ -1001,6 +1001,8 @@ mod tests {
             audit: Vec::new(),
             members: Vec::new(),
             property_assertions: Vec::new(),
+            hypotheses: Vec::new(),
+            hypothesis_evidence: Vec::new(),
             resolution_rejections: Vec::new(),
         }
     }

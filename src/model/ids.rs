@@ -27,10 +27,11 @@ pub enum RefKind {
     Resolution,
     Event,
     Audit,
+    Hypothesis,
 }
 
 impl RefKind {
-    pub const ALL: [RefKind; 14] = [
+    pub const ALL: [RefKind; 15] = [
         RefKind::Page,
         RefKind::Source,
         RefKind::Finding,
@@ -45,6 +46,7 @@ impl RefKind {
         RefKind::Resolution,
         RefKind::Event,
         RefKind::Audit,
+        RefKind::Hypothesis,
     ];
 
     pub fn prefix(self) -> &'static str {
@@ -63,6 +65,7 @@ impl RefKind {
             RefKind::Resolution => "V",
             RefKind::Event => "C",
             RefKind::Audit => "L",
+            RefKind::Hypothesis => "H",
         }
     }
 
@@ -83,6 +86,7 @@ impl RefKind {
             RefKind::Resolution => "RESOLUTION",
             RefKind::Event => "CASE-EVENT",
             RefKind::Audit => "AUDIT",
+            RefKind::Hypothesis => "HYPOTHESIS",
         }
     }
 
