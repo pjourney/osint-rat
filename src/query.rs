@@ -39,8 +39,9 @@ use crate::model::{
     STUDIO_ARCHIVE_FORMAT_VERSION, SavedView, SchemaConformanceReport, SchemaValidationOptions,
     SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
     SidecarManifestValidationReport, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
-    TemporalAxis, TemporalQuery, Timestamp, UnmergeResult, ViewsStudioOptions, ViewsStudioPreview,
-    ViewsStudioView, VisualQueryError, VisualQueryResultView, VisualQuerySpec, WatchCondition,
+    TemporalAxis, TemporalQuery, TemporalReplayError, TemporalReplaySpec, TemporalReplayView,
+    Timestamp, UnmergeResult, ViewsStudioOptions, ViewsStudioPreview, ViewsStudioView,
+    VisualQueryError, VisualQueryResultView, VisualQuerySpec, WatchCondition,
     WatchEvaluationReport, WorkbenchLayoutsOptions, WorkbenchLayoutsView, Workspace,
     archive_payload_sha256_hex, blueprint_apply_report, build_audit_studio, build_blueprint_studio,
     build_case_timeline, build_dossier_360, build_dossier_export_payload, build_graph_workbench,
@@ -1859,6 +1860,22 @@ pub fn compare_entities_view(
 
 /// True when a compare error should be mapped to HTTP 404.
 pub fn compare_error_is_not_found(error: &CompareError) -> bool {
+    error.is_not_found()
+}
+
+/// Read-only temporal replay and graph evolution. Never writes SQLite.
+///
+/// Applies marking-ceiling redaction before extracting keyframe timestamps so
+/// above-ceiling records cannot leak into clocks, counts, or deltas.
+pub fn temporal_replay_view(
+    data: &InvestigationData,
+    spec: &TemporalReplaySpec,
+) -> Result<TemporalReplayView, TemporalReplayError> {
+    crate::model::build_temporal_replay(data, spec)
+}
+
+/// True when a temporal-replay error should be mapped to HTTP 404.
+pub fn temporal_replay_error_is_not_found(error: &TemporalReplayError) -> bool {
     error.is_not_found()
 }
 

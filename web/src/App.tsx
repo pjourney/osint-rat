@@ -106,6 +106,7 @@ const INSPECTOR_VIEWS: ReadonlySet<AppView> = new Set([
   "dossier360",
   "pathfinding",
   "compare",
+  "temporalReplay",
   "snapshots",
   "playbooks",
   "proposals",

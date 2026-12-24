@@ -88,6 +88,8 @@ import type {
   PathfindingView,
   CompareEntitiesSpec,
   CompareEntitiesView,
+  TemporalReplayQuery,
+  TemporalReplayView,
   AuditStudioView,
   BlueprintApplyReport,
   BlueprintApplyRequest,
@@ -1430,6 +1432,46 @@ export class ApiClient {
       `/v1/investigations/${encodeURIComponent(id)}/compare/entities`,
       "POST",
       spec,
+      signal,
+    );
+  }
+
+  async getTemporalReplay(
+    id: string,
+    query: TemporalReplayQuery = {},
+    signal?: AbortSignal,
+  ): Promise<TemporalReplayView> {
+    const params = new URLSearchParams();
+    if (query.max_frames !== undefined) {
+      params.set("max_frames", String(query.max_frames));
+    }
+    if (query.known_at) {
+      params.set("known_at", query.known_at);
+    }
+    if (query.from) {
+      params.set("from", query.from);
+    }
+    if (query.to) {
+      params.set("to", query.to);
+    }
+    if (query.kind) {
+      params.set("kind", query.kind);
+    }
+    if (query.min_confidence) {
+      params.set("min_confidence", query.min_confidence);
+    }
+    if (query.focus_entity_id) {
+      params.set("focus_entity_id", query.focus_entity_id);
+    }
+    if (query.marking_ceiling) {
+      params.set("marking_ceiling", query.marking_ceiling);
+    }
+    if (query.max_marking) {
+      params.set("max_marking", query.max_marking);
+    }
+    const suffix = params.toString();
+    return this.getJson<TemporalReplayView>(
+      `/v1/investigations/${encodeURIComponent(id)}/temporal/replay${suffix ? `?${suffix}` : ""}`,
       signal,
     );
   }

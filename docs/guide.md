@@ -410,6 +410,8 @@ In the embedded SPA, open **Pathfinder** (`g 1`, Left Rail, or Command Palette) 
 
 In the embedded SPA, open **Compare** (`g 4`, Left Rail, or Command Palette) for the Entity Comparison & Side-by-Side Diff Matrix Studio. Add 2–4 visible entities (or use top-degree chips), then inspect pairwise Jaccard overlap, shortest-hop distance, composite similarity verdicts, aligned property diffs (`All Keys` / `Differences Only` / `Shared Only`), shared neighbors, and shared evidence (`POST …/compare/entities`). **Run Pathfinder** opens Pathfinder for a pair; shared neighbors pivot into Dossier 360. Honour the global TLP ceiling plus `as_of` / `known_at`. Export the already-redacted brief as JSON, CSV, or Markdown. The studio is read-only.
 
+In the embedded SPA, open **Replay** (`g 5`, Left Rail, or Command Palette) for the Temporal Replay & Graph Evolution Studio. Scrub or play discrete TLP-redacted keyframes (`GET …/temporal/replay`) to see which entities, relationships, property assertions, evidence, and ACH hypotheses entered, changed, or were superseded. The transport bar offers play/pause at 0.5× / 1× / 2×, step, jump, a keyframe scrubber, and an activity sparkline. Bookmark frames in memory, compare any two frames, filter by `max_frames` / `known_at` / kind / `min_confidence`, and pivot a node into Entity Inspector or Dossier 360. Export the already-redacted timeline as JSON or CSV. The studio is read-only.
+
 In the embedded SPA, open **Lineage** (`g y`, Left Rail, or Command Palette) for the Data Lineage & Source Reliability Studio. The Provenance DAG traces `Source/Collector -> Evidence -> Claims`, the Admiralty tab shows the 6×6 `A–F × 1–6` matrix and source concentration, and Vulnerability triage flags Single-Source and AI-Only claims before release (`GET …/lineage/studio`). Focus Selected Entity follows the split-pane selection. Export the report as JSON or CSV. The studio is read-only and honours the global TLP ceiling plus `as_of` / `known_at`.
 
 In the embedded SPA, open **Saved Views** (`g w`, Left Rail, or Command Palette) for the Saved Views, Analytical Workspaces & Investigation Bookmarks Studio. The library lists V14 views and Graph Canvas lenses with TLP-safe live match counts, provenance mix, and validation status. **Preview Matches** evaluates the selected view read-only under the active ceiling (`GET …/views/studio`, `POST …/views/{id}/preview`). Create/Edit requires an explicit confirm and writes a hash-chained audit row. Export the visible library as JSON or CSV. Existing OQL Studio saved-view CRUD is unchanged.
@@ -1057,6 +1059,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g 2` | Investigation Blueprints & Guided Onboarding Studio |
 | `g 3` | Audit Chain Explorer Studio |
 | `g 4` | Entity Comparison & Side-by-Side Diff Matrix Studio |
+| `g 5` | Temporal Replay & Graph Evolution Studio |
 | `g x` | STIX 2.1 Indicator Studio |
 | `g f` | Cases & Archives Studio |
 | `g w` | Saved Views & Workspaces Studio |

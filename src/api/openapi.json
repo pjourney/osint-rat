@@ -525,6 +525,30 @@
         }
       }
     },
+    "/v1/investigations/{id}/temporal/replay": {
+      "get": {
+        "summary": "Temporal Replay & Graph Evolution Studio (read-only)",
+        "description": "Applies marking_ceiling (alias max_marking) redaction before extracting candidate keyframe timestamps so above-ceiling records never leak into clocks, counts, or deltas. Optional known_at freezes epistemic time while as_of walks keyframes. Returns TemporalReplayView with frames, metrics, node/edge snapshots, and deltas. max_frames default 24, allowed 2..=48. Out-of-range max_frames, from > to, invalid RFC3339, or min_confidence outside 0.0..=1.0 returns 400. Invalid UUID, missing, or above-ceiling focus_entity_id, unknown investigation, or investigation marking above the ceiling returns 404 without revealing hidden objects. Never writes SQLite.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_frames", "in": "query", "schema": { "type": "integer", "minimum": 2, "maximum": 48, "default": 24 } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "from", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "to", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "kind", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated entity kinds" },
+          { "name": "min_confidence", "in": "query", "schema": { "type": "number", "minimum": 0, "maximum": 1 } },
+          { "name": "focus_entity_id", "in": "query", "schema": { "type": "string", "format": "uuid" } },
+          { "name": "marking_ceiling", "in": "query", "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "TemporalReplayView with keyframes, metrics, deltas, and TLP-safe node/edge snapshots" },
+          "400": { "description": "Invalid max_frames, window, timestamp, kind, or min_confidence" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation, investigation above ceiling, or focus entity missing / withheld by TLP" }
+        }
+      }
+    },
     "/v1/investigations/{id}/graph/workbench": {
       "get": {
         "summary": "Graph Canvas workbench: Search Around, structural overlays, TLP redaction, and bi-temporal snapshot",
