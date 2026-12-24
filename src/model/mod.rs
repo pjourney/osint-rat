@@ -39,6 +39,7 @@ pub mod playbook;
 pub mod redaction;
 pub mod relationship;
 pub mod resolution;
+pub mod schema;
 pub mod source;
 pub mod target;
 pub mod temporal;
@@ -147,6 +148,12 @@ pub use resolution::{
     EntityPair, EntityPairError, LABEL_WRITE_KEY, MatchEvidence, NOTES_WRITE_KEY, PropertyWrite,
     Resolution, ResolutionRejection, ResolutionStatus, ResolutionSuggestion, SuggestionRule,
     new_resolution, plan_property_writes, plan_source_writes, suggest_resolutions,
+};
+pub use schema::{
+    LinkTypeSchema, ObjectTypeSchema, OntologySchema, PropertySchema, PropertyValueType,
+    SchemaDefinitionError, SchemaMode, SchemaValidationOptions, SchemaValidationReport,
+    SchemaViolation, ViolationKind, ViolationSeverity, normalize_schema_identifier,
+    validate_investigation_schema, validate_schema_definition,
 };
 pub use source::{Source, SourceKind};
 pub use target::{Target, TargetError, TargetKind, is_subdomain_of};
