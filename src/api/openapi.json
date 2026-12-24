@@ -138,6 +138,95 @@
         }
       }
     },
+    "/v1/cases/studio": {
+      "get": {
+        "summary": "Case Portfolio, Archive Interop & Diagnostics Studio",
+        "description": "System doctor (schema 17, Format 5, FTS5 health, audit-chain integrity, locked safety posture) plus deterministically sorted portfolio rows. Optional max_marking omits above-ceiling cases and redacts counts. Invalid marking → 400. No schema or Format 5 bump.",
+        "parameters": [
+          { "name": "max_marking", "in": "query", "required": false, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "CaseStudioView" },
+          "400": { "description": "Invalid max_marking" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/archive/preview": {
+      "post": {
+        "summary": "Read-only Format 5 archive export preview (zero_writeback: true)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "max_marking": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "ArchiveExportPreview with TLP-redacted archive_json and SHA-256 digest" },
+          "400": { "description": "Invalid max_marking or malformed JSON" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/cases/archive/import/preview": {
+      "post": {
+        "summary": "Read-only Format 5 archive import dry-run (zero_writeback, never overwrites)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["archive_json"],
+                "properties": {
+                  "archive_json": { "type": "string" },
+                  "target_name": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "ArchiveImportPreview" },
+          "400": { "description": "Malformed JSON, oversized payload, or unsupported format" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
+    "/v1/cases/archive/import/commit": {
+      "post": {
+        "summary": "Confirmed Format 5 archive import into a brand-new investigation",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["archive_json", "confirm"],
+                "properties": {
+                  "archive_json": { "type": "string" },
+                  "target_name": { "type": "string" },
+                  "confirm": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "ArchiveImportCommitReport with new investigation id and audit hash" },
+          "400": { "description": "confirm != true, invalid/oversized payload, or unsupported format" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" }
+        }
+      }
+    },
     "/v1/investigations/{id}": {
       "get": {
         "summary": "Get one investigation",

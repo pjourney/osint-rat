@@ -62,6 +62,10 @@ import type {
   PivotLookupReport,
   PivotMatrixReport,
   PivotReport,
+  ArchiveExportPreview,
+  ArchiveImportCommitReport,
+  ArchiveImportPreview,
+  CaseStudioView,
   Proposal,
   ProposalStudioView,
   BatchDecideReport,
@@ -1382,6 +1386,52 @@ export class ApiClient {
     const query = params.toString();
     const path = query ? `/v1/operations/overview?${query}` : "/v1/operations/overview";
     return this.getJson<OperationsOverviewView>(path, options.signal);
+  }
+
+  async caseStudio(
+    options: { maxMarking?: Marking | ""; signal?: AbortSignal } = {},
+  ): Promise<CaseStudioView> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    const query = params.toString();
+    const path = query ? `/v1/cases/studio?${query}` : "/v1/cases/studio";
+    return this.getJson<CaseStudioView>(path, options.signal);
+  }
+
+  async previewArchiveExport(
+    id: string,
+    input: { max_marking?: Marking } = {},
+  ): Promise<ArchiveExportPreview> {
+    return this.sendJson<ArchiveExportPreview>(
+      `/v1/investigations/${encodeURIComponent(id)}/archive/preview`,
+      "POST",
+      input,
+    );
+  }
+
+  async previewArchiveImport(input: {
+    archive_json: string;
+    target_name?: string;
+  }): Promise<ArchiveImportPreview> {
+    return this.sendJson<ArchiveImportPreview>(
+      "/v1/cases/archive/import/preview",
+      "POST",
+      input,
+    );
+  }
+
+  async commitArchiveImport(input: {
+    archive_json: string;
+    target_name?: string;
+    confirm: boolean;
+  }): Promise<ArchiveImportCommitReport> {
+    return this.sendJson<ArchiveImportCommitReport>(
+      "/v1/cases/archive/import/commit",
+      "POST",
+      input,
+    );
   }
 
   async searchAround(

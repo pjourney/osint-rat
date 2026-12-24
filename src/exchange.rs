@@ -44,12 +44,22 @@ pub struct ArchiveManifest {
 
 impl ArchiveManifest {
     fn wrap(data: InvestigationData, redaction: Option<RedactionManifest>) -> Self {
+        Self::from_data(data, redaction, now().to_rfc3339())
+    }
+
+    /// Builds a Format 5 manifest. `exported_at` is caller-supplied so studio previews can
+    /// hash a canonical payload without a wall-clock field changing the digest.
+    pub fn from_data(
+        data: InvestigationData,
+        redaction: Option<RedactionManifest>,
+        exported_at: String,
+    ) -> Self {
         let audit_entry_count = data.audit.len() as u64;
         let audit_chain_head = data.audit.last().map(|entry| entry.hash.clone());
         Self {
             format: "os-int-investigation".into(),
             format_version: FORMAT_VERSION,
-            exported_at: now().to_rfc3339(),
+            exported_at,
             audit_chain_head: if audit_entry_count == 0 {
                 None
             } else {
@@ -60,6 +70,42 @@ impl ArchiveManifest {
             data,
         }
     }
+}
+
+/// Parses and validates a portable investigation archive from JSON text.
+///
+/// Rejects malformed JSON, unsupported `format_version`, a missing/unknown `format`
+/// identifier, and unsafe artifact / snapshot paths. Does not touch SQLite.
+pub fn parse_archive_json(text: &str) -> Result<ArchiveManifest> {
+    let manifest: ArchiveManifest =
+        serde_json::from_str(text).wrap_err("investigation archive is not valid JSON")?;
+    if manifest.format != "os-int-investigation" {
+        bail!(
+            "unsupported archive format {:?}; expected os-int-investigation",
+            manifest.format
+        );
+    }
+    if manifest.format_version > FORMAT_VERSION {
+        bail!(
+            "this archive uses format version {}, but os-int understands up to {FORMAT_VERSION}",
+            manifest.format_version
+        );
+    }
+    if manifest.format_version == 0 {
+        bail!("archive format_version must be at least 1");
+    }
+    validate_paths(&manifest.data)?;
+    Ok(manifest)
+}
+
+/// Serializes a manifest as pretty Format 5 JSON.
+pub fn serialize_archive_manifest(manifest: &ArchiveManifest) -> Result<String> {
+    serde_json::to_string_pretty(manifest).wrap_err("could not serialize investigation")
+}
+
+/// Canonical compact JSON used for studio SHA-256 digests (stable field order).
+pub fn canonical_archive_json(manifest: &ArchiveManifest) -> Result<String> {
+    serde_json::to_string(manifest).wrap_err("could not canonicalize investigation archive")
 }
 
 /// Writes `path/investigation.osint.json` plus a copy of the investigation files directory.
@@ -236,6 +282,69 @@ pub fn import_investigation(
     Ok(manifest.data)
 }
 
+/// Result of importing a parsed archive into a brand-new investigation.
+#[derive(Clone, Debug)]
+pub struct NewCaseArchiveImport {
+    pub data: InvestigationData,
+    pub remapped_ids: bool,
+}
+
+/// Imports a validated archive into a **new** investigation.
+///
+/// Never overwrites an existing case: if the source investigation id is already
+/// present, every record UUID is remapped. Name collisions (including an optional
+/// `target_name` override) are uniquified. Does not copy snapshot files — HTTP
+/// studio import is JSON-only.
+pub fn import_archive_as_new_case(
+    store: &mut Store,
+    mut manifest: ArchiveManifest,
+    target_name: Option<&str>,
+) -> Result<NewCaseArchiveImport> {
+    validate_paths(&manifest.data)?;
+    let source_name = manifest.data.investigation.name.clone();
+    let remapped_ids = store
+        .get_investigation(manifest.data.investigation.id)?
+        .is_some();
+    if remapped_ids {
+        reassign_ids(&mut manifest.data);
+    }
+    let desired = target_name
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(source_name.as_str());
+    if store.find_investigation(desired)?.is_some() {
+        manifest.data.investigation.name = unique_name(store, desired)?;
+    } else {
+        manifest.data.investigation.name = desired.to_string();
+    }
+    store.insert_investigation_data(&manifest.data)?;
+    Ok(NewCaseArchiveImport {
+        data: manifest.data,
+        remapped_ids,
+    })
+}
+
+/// Proposed import name and whether commit would remap ids. Read-only.
+pub fn plan_archive_import_target(
+    store: &Store,
+    manifest: &ArchiveManifest,
+    target_name: Option<&str>,
+) -> Result<(String, bool)> {
+    let remaps_ids = store
+        .get_investigation(manifest.data.investigation.id)?
+        .is_some();
+    let desired = target_name
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(manifest.data.investigation.name.as_str());
+    let proposed = if store.find_investigation(desired)?.is_some() {
+        unique_name(store, desired)?
+    } else {
+        desired.to_string()
+    };
+    Ok((proposed, remaps_ids))
+}
+
 fn locate_archive(path: &Path) -> Result<(PathBuf, PathBuf)> {
     if path.is_file() {
         let files = path.parent().unwrap_or(Path::new(".")).join("files");
@@ -267,7 +376,7 @@ fn validate_paths(data: &InvestigationData) -> Result<()> {
     Ok(())
 }
 
-fn unique_name(store: &Store, base: &str) -> Result<String> {
+pub(crate) fn unique_name(store: &Store, base: &str) -> Result<String> {
     for suffix in 2..1000 {
         let candidate = format!("{base} ({suffix})");
         if store.find_investigation(&candidate)?.is_none() {
@@ -277,7 +386,7 @@ fn unique_name(store: &Store, base: &str) -> Result<String> {
     Ok(format!("{base} ({})", Uuid::new_v4().simple()))
 }
 
-fn reassign_ids(data: &mut InvestigationData) {
+pub(crate) fn reassign_ids(data: &mut InvestigationData) {
     let new_investigation = Uuid::new_v4();
     data.investigation.id = new_investigation;
     data.investigation.name = format!("{} (imported)", data.investigation.name);

@@ -51,6 +51,7 @@ import { ResolutionStudio } from "./features/resolution";
 import { resolvePreferredCaseId } from "./lib/caseSelection";
 import { CaseTimelineStudio } from "./features/timeline";
 import { StixInteropStudio } from "./features/stix";
+import { CaseArchiveStudio } from "./features/cases";
 import {
   MissionControlView,
   type MissionControlDeepLink,
@@ -556,7 +557,7 @@ export default function App() {
                 {loadError}
               </div>
             )}
-            {!activeInvestigation && view !== "mission" && (
+            {!activeInvestigation && view !== "mission" && view !== "cases" && (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-[12px]" style={{ color: "var(--text-muted)" }}>
                 <div>No investigations found.</div>
                 <button
@@ -572,6 +573,19 @@ export default function App() {
             )}
             {view === "mission" && (
               <MissionControlView client={client} onOpenCase={openMissionCase} />
+            )}
+            {view === "cases" && (
+              <CaseArchiveStudio
+                client={client}
+                cases={cases}
+                activeCaseId={activeCaseId}
+                caseMarking={activeInvestigation?.marking}
+                onActivateCase={(id) => {
+                  setActiveCaseId(id);
+                  setSelectedEntityId(null);
+                }}
+                onCasesChanged={reloadCases}
+              />
             )}
             {activeInvestigation && view === "workspace" && (
               <OverviewView

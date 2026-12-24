@@ -2664,3 +2664,307 @@ async fn gotham_showcase_resolution_studio() {
         "{after_reject}"
     );
 }
+
+#[tokio::test]
+async fn gotham_showcase_case_archive_studio() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let token = "gotham-case-archive-token";
+    let (store, case_id) = import_showcase_store(directory.path());
+    let router = router_with_ui(
+        store,
+        token,
+        "127.0.0.1".into(),
+        Some(case_id.clone()),
+        true,
+    );
+    let base = spawn_router(router).await;
+    let client = reqwest::Client::new();
+
+    let (status, studio) = get_json(&client, &base, token, "/v1/cases/studio").await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{studio}");
+    assert_eq!(studio["doctor"]["schema_version"], 17);
+    assert_eq!(studio["doctor"]["archive_format_version"], 5);
+    assert_eq!(studio["doctor"]["safety"]["passive_only"], true);
+    assert_eq!(studio["doctor"]["safety"]["offline_local_first"], true);
+    assert_eq!(studio["doctor"]["safety"]["no_silent_ai_writeback"], true);
+    assert_eq!(studio["doctor"]["safety"]["never_auto_merge"], true);
+    assert_eq!(studio["doctor"]["all_chains_valid"], true);
+    assert!(studio["kpis"]["total_cases"].as_u64().unwrap_or(0) >= 1);
+    let cases = studio["cases"].as_array().expect("cases");
+    assert!(
+        cases
+            .iter()
+            .any(|row| row["name"] == "Gotham Showcase" && row["audit_chain_status"] == "valid")
+    );
+
+    let (status, bad_marking) =
+        get_json(&client, &base, token, "/v1/cases/studio?max_marking=secret").await;
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{bad_marking}");
+
+    let (status, preview) = post_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/archive/preview"),
+        serde_json::json!({ "max_marking": "tlp:clear" }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{preview}");
+    assert_eq!(preview["zero_writeback"], true);
+    assert_eq!(preview["format_version"], 5);
+    assert_eq!(preview["tlp_compliant"], true);
+    let digest = preview["payload_sha256"].as_str().expect("digest");
+    assert_eq!(digest.len(), 64);
+    let (status, preview_again) = post_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/archive/preview"),
+        serde_json::json!({ "max_marking": "tlp:clear" }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{preview_again}");
+    assert_eq!(preview_again["payload_sha256"], digest);
+    let archive_json = preview["archive_json"].as_str().expect("archive json");
+    assert!(archive_json.contains("\"format_version\": 5"));
+    let included = preview["included"]["entities"].as_u64().unwrap_or(0);
+    let redacted_findings = preview["redacted"]["findings"].as_u64().unwrap_or(0);
+    let redacted_entities = preview["redacted"]["entities"].as_u64().unwrap_or(0);
+    assert!(
+        redacted_findings >= 1 || redacted_entities >= 1,
+        "tlp:clear preview must redact above-ceiling records: {preview}"
+    );
+    assert!(
+        !archive_json.contains("Possible shared operator across PoPs"),
+        "tlp:clear archive must not leak the amber finding title"
+    );
+    assert!(
+        !archive_json.contains("Alex Rivera"),
+        "tlp:clear archive must not leak the amber person entity"
+    );
+    let (status, full_preview) = post_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/archive/preview"),
+        serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{full_preview}");
+    let full_entities = full_preview["included"]["entities"].as_u64().unwrap_or(0);
+    assert!(
+        included <= full_entities,
+        "tlp:clear ceiling must not expand the archive ({included} > {full_entities})"
+    );
+    let full_json = full_preview["archive_json"].as_str().expect("full archive");
+    assert!(
+        full_json.contains("Alex Rivera")
+            && full_json.contains("Possible shared operator across PoPs"),
+        "unredacted Format 5 export should retain amber records"
+    );
+
+    let (status, missing) = post_json(
+        &client,
+        &base,
+        token,
+        "/v1/investigations/00000000-0000-0000-0000-000000000099/archive/preview",
+        serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{missing}");
+
+    let (status, bad_preview_marking) = post_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/archive/preview"),
+        serde_json::json!({ "max_marking": "secret" }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        reqwest::StatusCode::BAD_REQUEST,
+        "{bad_preview_marking}"
+    );
+
+    let showcase_json =
+        std::fs::read_to_string(showcase_archive_path()).expect("showcase archive json");
+    let (status, dry_run) = post_json(
+        &client,
+        &base,
+        token,
+        "/v1/cases/archive/import/preview",
+        serde_json::json!({
+            "archive_json": showcase_json,
+            "target_name": "Gotham Showcase Import"
+        }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{dry_run}");
+    assert_eq!(dry_run["zero_writeback"], true);
+    assert_eq!(dry_run["never_overwrites_existing"], true);
+    assert_eq!(dry_run["source_format_version"], 5);
+    assert_eq!(dry_run["proposed_name"], "Gotham Showcase Import");
+    assert_eq!(dry_run["remaps_ids"], true);
+    assert!(dry_run["counts"]["entities"].as_u64().unwrap_or(0) > 0);
+    assert!(dry_run["provenance"]["collected"].as_u64().unwrap_or(0) > 0);
+
+    let (status, studio_after_preview) = get_json(&client, &base, token, "/v1/cases/studio").await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{studio_after_preview}");
+    assert_eq!(
+        studio_after_preview["doctor"]["total_investigations"],
+        studio["doctor"]["total_investigations"]
+    );
+
+    let (status, malformed) = post_json(
+        &client,
+        &base,
+        token,
+        "/v1/cases/archive/import/preview",
+        serde_json::json!({ "archive_json": "{not-json" }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{malformed}");
+
+    let (status, unsupported) = post_json(
+        &client,
+        &base,
+        token,
+        "/v1/cases/archive/import/preview",
+        serde_json::json!({
+            "archive_json": "{\"format\":\"os-int-investigation\",\"format_version\":99,\"exported_at\":\"2026-01-01T00:00:00Z\",\"data\":{}}"
+        }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{unsupported}");
+
+    let (status, unconfirmed) = post_json(
+        &client,
+        &base,
+        token,
+        "/v1/cases/archive/import/commit",
+        serde_json::json!({
+            "archive_json": showcase_json,
+            "target_name": "Gotham Showcase Import",
+            "confirm": false
+        }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{unconfirmed}");
+
+    let (status, committed) = post_json(
+        &client,
+        &base,
+        token,
+        "/v1/cases/archive/import/commit",
+        serde_json::json!({
+            "archive_json": showcase_json,
+            "target_name": "Gotham Showcase Import",
+            "confirm": true
+        }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::CREATED, "{committed}");
+    assert_eq!(committed["name"], "Gotham Showcase Import");
+    assert_eq!(committed["never_overwrites_existing"], true);
+    assert_eq!(committed["remapped_ids"], true);
+    let imported_id = committed["investigation_id"]
+        .as_str()
+        .expect("imported id")
+        .to_string();
+    assert_ne!(imported_id, case_id);
+
+    let (status, imported_case) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{imported_id}"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{imported_case}");
+
+    let (status, audit) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{imported_id}/audit"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{audit}");
+    assert!(
+        audit["audit"]
+            .as_array()
+            .expect("audit")
+            .iter()
+            .any(|entry| entry["kind"] == "archive_import_commit"),
+        "{audit}"
+    );
+
+    let (status, original) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{original}");
+    assert_eq!(original["investigation"]["name"], "Gotham Showcase");
+
+    let (status, original_entities) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/entities"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{original_entities}");
+    let (status, imported_entities) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{imported_id}/entities"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{imported_entities}");
+    let original_provenance: Vec<String> = original_entities["entities"]
+        .as_array()
+        .expect("original entities")
+        .iter()
+        .map(|item| {
+            format!(
+                "{}:{}",
+                item["value"].as_str().unwrap_or(""),
+                item["provenance"].as_str().unwrap_or("")
+            )
+        })
+        .collect();
+    let imported_provenance: Vec<String> = imported_entities["entities"]
+        .as_array()
+        .expect("imported entities")
+        .iter()
+        .map(|item| {
+            format!(
+                "{}:{}",
+                item["value"].as_str().unwrap_or(""),
+                item["provenance"].as_str().unwrap_or("")
+            )
+        })
+        .collect();
+    assert_eq!(
+        imported_provenance.len(),
+        original_provenance.len(),
+        "import must keep entity count"
+    );
+    for pair in &original_provenance {
+        assert!(
+            imported_provenance.contains(pair),
+            "provenance must survive import for {pair}: {imported_entities}"
+        );
+    }
+    assert!(
+        imported_provenance
+            .iter()
+            .any(|pair| pair.ends_with(":agent") || pair.ends_with(":collected")),
+        "imported case must retain COL/AI provenance labels: {imported_entities}"
+    );
+}

@@ -491,6 +491,8 @@ Sidecars that print Evidence Batch JSON are `[[collectors.external]]`. Optional 
 
 **STIX 2.1 Indicator Studio (embedded UI)** — Rail **STIX Studio** (`g x`) opens export preview with a TLP ceiling, indicator table (Inspect / Open in Graph), JSON bundle download, and RFC 4180 CSV. The import tab dry-runs a local bundle (`zero_writeback: true`), shows EXT candidates, preserved TLP, potential duplicates (never auto-merged), and skipped types, then commits only after **Commit to Investigation (EXT Provenance)**.
 
+**Cases & Archives Studio (embedded UI)** — Rail **Cases & Archives** (`g f`) opens the portfolio doctor (schema V17 / Format 5, FTS5, audit-chain health), searchable case table with **Activate Case** and inline **Create New Case**, TLP-redacted Format 5 export preview + download, and archive import that dry-runs first (`zero_writeback: true`) then commits only into a **new** case after **Confirm Import into New Case**. Import never overwrites an existing investigation.
+
 ```bash
 os-int ingest tests/fixtures/ingest/stix-bundle.json --format stix --investigation "Example Corp"
 os-int ingest tests/fixtures/ingest/misp-event.json --format misp
@@ -1021,6 +1023,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g b` | Briefing Studio |
 | `g v` | Governance / Watchlists / Audit |
 | `g x` | STIX 2.1 Indicator Studio |
+| `g f` | Cases & Archives Studio |
 | `?` | Toggle keyboard shortcuts reference |
 | `Esc` | Close shortcuts modal, or clear pending `g` chord |
 | `⌘K` / `Ctrl+K` | Command palette |

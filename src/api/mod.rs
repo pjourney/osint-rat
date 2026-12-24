@@ -22,7 +22,8 @@ use crate::config::{ApiConfig, DEFAULT_API_BIND};
 use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
-    AchMatrix, AgentAction, Alert, AlertStatus, AuditKind, CaseTimelineAxis, CaseTimelineOptions,
+    AchMatrix, AgentAction, Alert, AlertStatus, ArchiveExportPreview, ArchiveImportCommitReport,
+    ArchiveImportPreview, AuditKind, CaseStudioView, CaseTimelineAxis, CaseTimelineOptions,
     CoOccurrenceOptions, CollectorSnapshotFilter, Confidence, CorroborationReport,
     CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions, DEFAULT_BUCKET_SECS,
     DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
@@ -55,13 +56,15 @@ use crate::model::{
     validate_schema_definition, validate_stix21_bundle,
 };
 use crate::query::{
-    GraphAsOfView, GraphTemporalDiffView, SearchAroundView, batch_decide_proposals, bridges_view,
-    build_custody_release_payload, build_dossier_export, case_timeline_view, centrality_view,
-    co_occurrence_view, common_neighbors_view, communities_view, components_view,
-    custody_audit_view, custody_release_preview_view, custody_signature_verify_view, cycles_view,
-    decide_proposal, delta_error_is_not_found, dossier_preview_view, effective_view_marking,
-    ego_diff_view, entity_merge_view, entity_merge_views, evaluate_watches_view, geo_studio_view,
-    geo_view, graph_as_of_view, graph_temporal_diff_view, link_predict_error_is_not_found,
+    GraphAsOfView, GraphTemporalDiffView, SearchAroundView, archive_export_preview_view,
+    archive_import_commit_view, archive_import_preview_view, archive_studio_error_is_bad_request,
+    batch_decide_proposals, bridges_view, build_custody_release_payload, build_dossier_export,
+    case_studio_view, case_timeline_view, centrality_view, co_occurrence_view,
+    common_neighbors_view, communities_view, components_view, custody_audit_view,
+    custody_release_preview_view, custody_signature_verify_view, cycles_view, decide_proposal,
+    delta_error_is_not_found, dossier_preview_view, effective_view_marking, ego_diff_view,
+    entity_merge_view, entity_merge_views, evaluate_watches_view, geo_studio_view, geo_view,
+    graph_as_of_view, graph_temporal_diff_view, link_predict_error_is_not_found,
     list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
     object_explorer_view_for_ref, operations_overview_view, parse_entity_seed,
     pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
@@ -208,6 +211,19 @@ pub fn router_with_ui(
         .route("/v1/pivot/matrix", get(pivot_matrix_handler))
         .route("/v1/search", get(global_search_handler))
         .route("/v1/operations/overview", get(operations_overview_handler))
+        .route("/v1/cases/studio", get(cases_studio_handler))
+        .route(
+            "/v1/cases/archive/import/preview",
+            post(cases_archive_import_preview_handler),
+        )
+        .route(
+            "/v1/cases/archive/import/commit",
+            post(cases_archive_import_commit_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/archive/preview",
+            post(archive_export_preview_handler),
+        )
         .route(
             "/v1/investigations/{id}/objects",
             get(list_investigation_objects),
@@ -1190,6 +1206,106 @@ async fn operations_overview_handler(
             }
         })?;
     Ok(Json(serde_json::json!(overview)))
+}
+
+#[derive(Debug, Deserialize)]
+struct CasesStudioQuery {
+    max_marking: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ArchiveExportPreviewBody {
+    #[serde(default)]
+    max_marking: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ArchiveImportBody {
+    archive_json: String,
+    #[serde(default)]
+    target_name: Option<String>,
+    #[serde(default)]
+    confirm: Option<bool>,
+}
+
+fn map_archive_studio_error(error: color_eyre::eyre::Report) -> ApiError {
+    let message = error.to_string();
+    if archive_studio_error_is_bad_request(&message) {
+        ApiError::bad_request(error)
+    } else if message.contains("no investigation") {
+        ApiError::not_found(error)
+    } else if message.contains("cannot modify") || message.contains("reader") {
+        ApiError::forbidden(error)
+    } else {
+        ApiError::internal(error)
+    }
+}
+
+async fn cases_studio_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Query(query): Query<CasesStudioQuery>,
+) -> ApiResult<Json<CaseStudioView>> {
+    authorize(&headers, &state.token)?;
+    let ceiling = parse_export_ceiling(query.max_marking.as_deref())?;
+    let store = state.store.lock().await;
+    let view = case_studio_view(&store, ceiling).map_err(ApiError::internal)?;
+    Ok(Json(view))
+}
+
+async fn archive_export_preview_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<ArchiveExportPreviewBody>, JsonRejection>,
+) -> ApiResult<Json<ArchiveExportPreview>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let ceiling = parse_export_ceiling(body.max_marking.as_deref())?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let preview = archive_export_preview_view(&store, investigation.id, ceiling)
+        .map_err(ApiError::internal)?;
+    Ok(Json(preview))
+}
+
+async fn cases_archive_import_preview_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    body: Result<Json<ArchiveImportBody>, JsonRejection>,
+) -> ApiResult<Json<ArchiveImportPreview>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let store = state.store.lock().await;
+    let preview =
+        archive_import_preview_view(&store, &body.archive_json, body.target_name.as_deref())
+            .map_err(map_archive_studio_error)?;
+    Ok(Json(preview))
+}
+
+async fn cases_archive_import_commit_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    body: Result<Json<ArchiveImportBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<ArchiveImportCommitReport>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    if body.confirm != Some(true) {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "archive import commit requires confirm: true after a dry-run preview"
+        )));
+    }
+    let mut store = state.store.lock().await;
+    let report = archive_import_commit_view(
+        &mut store,
+        &body.archive_json,
+        body.target_name.as_deref(),
+        true,
+    )
+    .map_err(map_archive_studio_error)?;
+    Ok((StatusCode::CREATED, Json(report)))
 }
 
 async fn global_search_handler(
