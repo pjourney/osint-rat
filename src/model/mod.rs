@@ -39,6 +39,7 @@ pub mod ids;
 pub mod ingest;
 pub mod investigation;
 pub mod job;
+pub mod lineage;
 pub mod link_predict;
 pub mod marking;
 pub mod motifs;
@@ -212,6 +213,12 @@ pub use ingest::{
 };
 pub use investigation::{Investigation, InvestigationSummary};
 pub use job::{JobRecord, JobStatus};
+pub use lineage::{
+    AdmiraltyCell, CorroborationRiskRow, LineageDag, LineageEdge, LineageNode,
+    LineageProvenanceMix, LineageStudioError, LineageStudioKpis, LineageStudioOptions,
+    LineageStudioView, MAX_LINEAGE_DAG_NODES, SourceReliabilityProfile, build_lineage_studio,
+    lineage_json_for_leak_check,
+};
 pub use link_predict::{
     DEFAULT_MIN_COMMON_NEIGHBORS, DEFAULT_PREDICT_LIMIT, LinkPredictError, LinkPredictOptions,
     LinkPredictRankBy, LinkPredictionReport, MAX_MIN_COMMON_NEIGHBORS, MAX_PREDICT_LIMIT,

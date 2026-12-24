@@ -400,6 +400,8 @@ When a saved view has a default marking ceiling and the caller also passes `--ma
 
 In the embedded SPA, press `\` (or Command Palette **Toggle Split Pane**) to open a secondary studio beside the current workbench. Layout presets from `GET …/workbench/layouts` recommend Graph + Object Explorer, Graph + Timeline, Geo Map + Pattern of Life, and other analytical splits from TLP-redacted case signals. Drag the divider or use Arrow keys to resize; Swap / Close sit on the pane headers. URL query params `view`, `split`, `ratio`, and `entity` restore a multi-pane workspace. Both panes share the selected entity, TLP ceiling, and `as_of` / `known_at` context when **Sync Selection** is on.
 
+In the embedded SPA, open **Lineage** (`g y`, Left Rail, or Command Palette) for the Data Lineage & Source Reliability Studio. The Provenance DAG traces `Source/Collector -> Evidence -> Claims`, the Admiralty tab shows the 6×6 `A–F × 1–6` matrix and source concentration, and Vulnerability triage flags Single-Source and AI-Only claims before release (`GET …/lineage/studio`). Focus Selected Entity follows the split-pane selection. Export the report as JSON or CSV. The studio is read-only and honours the global TLP ceiling plus `as_of` / `known_at`.
+
 In the embedded SPA, open **Saved Views** (`g w`, Left Rail, or Command Palette) for the Saved Views, Analytical Workspaces & Investigation Bookmarks Studio. The library lists V14 views and Graph Canvas lenses with TLP-safe live match counts, provenance mix, and validation status. **Preview Matches** evaluates the selected view read-only under the active ceiling (`GET …/views/studio`, `POST …/views/{id}/preview`). Create/Edit requires an explicit confirm and writes a hash-chained audit row. Export the visible library as JSON or CSV. Existing OQL Studio saved-view CRUD is unchanged.
 
 In the embedded SPA, open **OQL Studio** (`g q`, Left Rail, or Command Palette). The Interactive OQL Query & Live Graph-Highlight Studio composes queries with starter templates and field/operator chips, applies optional TLP ceiling + `as_of`, runs against `POST …/oql`, manages V14 Saved Views (name + description), exports deterministic CSV/JSON, and deep-links matches into Graph Workbench (**Inspect** / **Open in Graph** / **Highlight All in Graph**). Execution is strictly passive — no network probes, no shell, no silent AI writeback. Recent query history is session-scoped React state only (never `localStorage`). Graph-lens SavedView envelopes remain owned by Graph Workbench and are filtered out of the OQL rail.
@@ -1036,6 +1038,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g b` | Briefing Studio |
 | `g h` | Investigator Notebook Studio |
 | `g v` | Governance / Watchlists / Audit |
+| `g y` | Data Lineage & Source Reliability Studio |
 | `g x` | STIX 2.1 Indicator Studio |
 | `g f` | Cases & Archives Studio |
 | `g w` | Saved Views & Workspaces Studio |

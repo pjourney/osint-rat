@@ -83,6 +83,7 @@ import type {
   SavedViewsResponse,
   ViewsStudioPreview,
   ViewsStudioView,
+  LineageStudioView,
   WorkbenchLayoutsView,
   SchemaValidationReport,
   GlobalSearchPage,
@@ -1285,6 +1286,36 @@ export class ApiClient {
     const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<WorkbenchLayoutsView>(
       `/v1/investigations/${encodeURIComponent(id)}/workbench/layouts${suffix}`,
+    );
+  }
+
+  async getLineageStudio(
+    id: string,
+    options: {
+      maxMarking?: Marking;
+      asOf?: string;
+      knownAt?: string;
+      entityId?: string;
+    } = {},
+    signal?: AbortSignal,
+  ): Promise<LineageStudioView> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    if (options.entityId) {
+      params.set("entity_id", options.entityId);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<LineageStudioView>(
+      `/v1/investigations/${encodeURIComponent(id)}/lineage/studio${suffix}`,
+      signal,
     );
   }
 

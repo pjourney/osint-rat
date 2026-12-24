@@ -23,6 +23,7 @@ import { GeoMapStudio } from "../geo";
 import { GovernanceStudio } from "../governance";
 import { GraphWorkbench, type OverlayFlags } from "../graph";
 import { IntelWorkbench } from "../intel";
+import { LineageStudio } from "../lineage";
 import { NotebookStudio } from "../notebook";
 import { MissionControlView, type MissionControlDeepLink } from "../operations";
 import { PortfolioStudio } from "../portfolio";
@@ -417,6 +418,27 @@ export function StudioCanvas(props: StudioCanvasProps) {
           caseMarking={caseMarking}
           entities={bundle.entities}
           onSelectEntity={props.onSelectEntity}
+        />
+      )}
+      {investigation && view === "lineage" && (
+        <LineageStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          asOf={props.asOf ?? ""}
+          knownAt={props.knownAt ?? ""}
+          selectedEntityId={selectedEntityId}
+          onSelectEntity={props.onSelectEntity}
+          onOpenObjectExplorer={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("ontology");
+          }}
+          onOpenInGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+            props.onSearchAround(entityId);
+            props.onFitGraph();
+          }}
         />
       )}
       {investigation && view === "notebook" && (
