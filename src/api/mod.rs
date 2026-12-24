@@ -395,6 +395,15 @@ struct MaxMarkingQuery {
     max_marking: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct ExportQuery {
+    max_marking: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+    /// `archive` (default), `stix`, `graphml`, `csv_nodes`, `csv_edges`, or `html`.
+    format: Option<String>,
+}
+
 fn parse_max_marking_query(query: &MaxMarkingQuery) -> ApiResult<Option<Marking>> {
     match query.max_marking.as_deref() {
         None => Ok(None),
@@ -404,14 +413,50 @@ fn parse_max_marking_query(query: &MaxMarkingQuery) -> ApiResult<Option<Marking>
     }
 }
 
+fn parse_export_ceiling(max_marking: Option<&str>) -> ApiResult<Option<Marking>> {
+    match max_marking {
+        None => Ok(None),
+        Some(raw) => Marking::parse(raw)
+            .map(Some)
+            .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
+}
+
+fn parse_export_as_of_query(
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+) -> ApiResult<Option<TemporalQuery>> {
+    let Some(as_of) = as_of else {
+        if known_at.is_some() {
+            return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+                "known_at requires as_of"
+            )));
+        }
+        return Ok(None);
+    };
+    let valid_at = parse_rfc3339_query(as_of, "as_of")?;
+    let known_at = match known_at {
+        None => None,
+        Some(raw) => Some(parse_rfc3339_query(raw, "known_at")?),
+    };
+    Ok(Some(TemporalQuery::new(valid_at, known_at)))
+}
+
 async fn export_investigation_handler(
     headers: HeaderMap,
     State(state): State<ApiState>,
     Path(id): Path<String>,
-    Query(query): Query<MaxMarkingQuery>,
-) -> ApiResult<Json<serde_json::Value>> {
+    Query(query): Query<ExportQuery>,
+) -> ApiResult<Response> {
     authorize(&headers, &state.token)?;
-    let ceiling = parse_max_marking_query(&query)?;
+    let ceiling = parse_export_ceiling(query.max_marking.as_deref())?;
+    let as_of = parse_export_as_of_query(query.as_of.as_deref(), query.known_at.as_deref())?;
+    let format_raw = query
+        .format
+        .as_deref()
+        .unwrap_or("archive")
+        .trim()
+        .to_ascii_lowercase();
     let store = state.store.lock().await;
     let investigation = store
         .require_investigation(&id)
@@ -419,31 +464,63 @@ async fn export_investigation_handler(
     let data = store
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
-    let (data, redaction) = match ceiling {
-        Some(marking) => {
-            let (redacted, manifest) = redact_investigation(&data, marking);
-            (redacted, Some(manifest))
+    match format_raw.as_str() {
+        "archive" | "osint" | "" => {
+            if as_of.is_some() {
+                return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+                    "as_of is not supported for archive export"
+                )));
+            }
+            let (data, redaction) = match ceiling {
+                Some(marking) => {
+                    let (redacted, manifest) = redact_investigation(&data, marking);
+                    (redacted, Some(manifest))
+                }
+                None => (data, None),
+            };
+            let audit_entry_count = data.audit.len() as u64;
+            let audit_chain_head = data.audit.last().map(|entry| entry.hash.clone());
+            let manifest = crate::exchange::ArchiveManifest {
+                format: "os-int-investigation".into(),
+                format_version: crate::exchange::FORMAT_VERSION,
+                exported_at: crate::model::now().to_rfc3339(),
+                audit_chain_head: if audit_entry_count == 0 {
+                    None
+                } else {
+                    audit_chain_head
+                },
+                audit_entry_count: Some(audit_entry_count),
+                redaction,
+                data,
+            };
+            let body =
+                serde_json::to_value(manifest).map_err(|error| ApiError::internal(error.into()))?;
+            Ok((
+                StatusCode::OK,
+                [("content-type", "application/json")],
+                Json(body),
+            )
+                .into_response())
         }
-        None => (data, None),
-    };
-    let audit_entry_count = data.audit.len() as u64;
-    let audit_chain_head = data.audit.last().map(|entry| entry.hash.clone());
-    let manifest = crate::exchange::ArchiveManifest {
-        format: "os-int-investigation".into(),
-        format_version: crate::exchange::FORMAT_VERSION,
-        exported_at: crate::model::now().to_rfc3339(),
-        audit_chain_head: if audit_entry_count == 0 {
-            None
-        } else {
-            audit_chain_head
-        },
-        audit_entry_count: Some(audit_entry_count),
-        redaction,
-        data,
-    };
-    Ok(Json(
-        serde_json::to_value(manifest).map_err(|error| ApiError::internal(error.into()))?,
-    ))
+        other => {
+            let Some(format) = crate::export::ExportFormat::parse(other) else {
+                return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+                    "unknown export format {other:?}; use archive, stix, graphml, csv_nodes, csv_edges, or html"
+                )));
+            };
+            let options = crate::export::ExportOptions {
+                max_marking: ceiling,
+                as_of,
+            };
+            let (body, _) = crate::export::export_investigation(&data, &options, format);
+            Ok((
+                StatusCode::OK,
+                [("content-type", format.content_type())],
+                body,
+            )
+                .into_response())
+        }
+    }
 }
 
 async fn report_investigation_handler(
@@ -2386,6 +2463,43 @@ mod tests {
         assert!(markdown.contains("## Redaction Notice"));
         assert!(markdown.contains("TLP:GREEN"));
         assert!(!markdown.contains("example.com"));
+        let stix = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/export?format=stix&max_marking=tlp-green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("stix");
+        assert_eq!(stix.status(), reqwest::StatusCode::OK);
+        assert!(
+            stix.headers()
+                .get("content-type")
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|value| value.contains("stix+json"))
+        );
+        let stix_body = stix.text().await.expect("stix text");
+        assert!(stix_body.contains("\"type\": \"bundle\""));
+        assert!(!stix_body.contains("example.com"));
+        let html = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/export?format=html&max_marking=tlp-green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("html");
+        assert_eq!(html.status(), reqwest::StatusCode::OK);
+        let html_body = html.text().await.expect("html text");
+        assert!(html_body.contains("Redaction notice"));
+        assert!(!html_body.contains("example.com"));
+        let bad_format = client
+            .get(format!("{base}/v1/investigations/{id}/export?format=pdf"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad format");
+        assert_eq!(bad_format.status(), reqwest::StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
