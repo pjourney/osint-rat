@@ -729,6 +729,11 @@ export default function App() {
                   setSelectedEntityId(entityId);
                   setView("ontology");
                 }}
+                onOpenInGraph={(entityId) => {
+                  setSelectedEntityId(entityId);
+                  setView("graph");
+                  setSearchAroundRequest({ entityId });
+                }}
               />
             )}
             {activeInvestigation && view === "dossier" && (
