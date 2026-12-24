@@ -36,13 +36,14 @@ use crate::model::{
     Relationship, ResolutionRejection, SavedView, SchemaValidationOptions, SnapshotDelta,
     SnapshotDeltaOptions, TemporalAxis, TemporalQuery, Timestamp, WatchCondition,
     WatchEvaluationReport, WatchRule, WatchSeverity, Workspace, ach_matrix,
-    analyze_corroboration_as_of, diff_graph_as_of, redact_investigation, snapshot_as_of,
+    analyze_corroboration_as_of, redact_investigation, snapshot_as_of,
     validate_investigation_schema, validate_schema_definition,
 };
 use crate::query::{
-    SearchAroundView, bridges_view, centrality_view, co_occurrence_view, common_neighbors_view,
-    communities_view, components_view, cycles_view, decide_proposal, delta_error_is_not_found,
-    effective_view_marking, ego_diff_view, evaluate_watches_view, geo_view,
+    GraphAsOfView, GraphTemporalDiffView, SearchAroundView, bridges_view, centrality_view,
+    co_occurrence_view, common_neighbors_view, communities_view, components_view, cycles_view,
+    decide_proposal, delta_error_is_not_found, effective_view_marking, ego_diff_view,
+    evaluate_watches_view, geo_view, graph_as_of_view, graph_temporal_diff_view,
     link_predict_error_is_not_found, list_collector_snapshots_view, list_objects,
     motif_error_is_not_found, motifs_view, object_explorer_view_for_ref, parse_entity_seed,
     pattern_of_life_view, pivot_lookup_view, pivot_overlaps_view, propose_actions,
@@ -259,6 +260,10 @@ pub fn router_with_ui(
         .route(
             "/v1/investigations/{id}/graph/diff",
             get(graph_diff_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/graph/as-of",
+            get(graph_as_of_handler),
         )
         .route(
             "/v1/investigations/{id}/graph/motifs",
@@ -1044,6 +1049,17 @@ struct GraphDiffQuery {
     from: String,
     to: String,
     known_at: Option<String>,
+    /// `valid` / `valid_time` (default) or `known` / `transaction_time`.
+    axis: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GraphAsOfQuery {
+    /// Valid-time as-of (RFC3339). Alias of `as_of` for Workbench clients.
+    valid_at: Option<String>,
+    /// Accepted alias for [`Self::valid_at`].
+    as_of: Option<String>,
+    known_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1420,7 +1436,7 @@ async fn graph_diff_handler(
     State(state): State<ApiState>,
     Path(id): Path<String>,
     Query(query): Query<GraphDiffQuery>,
-) -> ApiResult<Json<crate::model::TemporalGraphDiff>> {
+) -> ApiResult<Json<GraphTemporalDiffView>> {
     authorize(&headers, &state.token)?;
     let store = state.store.lock().await;
     let investigation = store
@@ -1429,14 +1445,56 @@ async fn graph_diff_handler(
     let data = store
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
+    let axis = match query.axis.as_deref() {
+        Some(raw) => TemporalAxis::parse(raw)
+            .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.to_string())))?,
+        None => TemporalAxis::ValidTime,
+    };
     let known_at = query
         .known_at
         .as_deref()
         .map(|value| parse_rfc3339_query(value, "known_at"))
         .transpose()?;
-    let from = TemporalQuery::new(parse_rfc3339_query(&query.from, "from")?, known_at);
-    let to = TemporalQuery::new(parse_rfc3339_query(&query.to, "to")?, known_at);
-    Ok(Json(diff_graph_as_of(&data, from, to)))
+    let from = parse_rfc3339_query(&query.from, "from")?;
+    let to = parse_rfc3339_query(&query.to, "to")?;
+    Ok(Json(graph_temporal_diff_view(
+        &data, from, to, axis, known_at,
+    )))
+}
+
+async fn graph_as_of_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<GraphAsOfQuery>,
+) -> ApiResult<Json<GraphAsOfView>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let valid_raw = query
+        .valid_at
+        .as_deref()
+        .or(query.as_of.as_deref())
+        .ok_or_else(|| {
+            ApiError::bad_request(color_eyre::eyre::eyre!(
+                "valid_at (or as_of) query parameter is required"
+            ))
+        })?;
+    let valid_at = parse_rfc3339_query(valid_raw, "valid_at")?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    Ok(Json(graph_as_of_view(
+        &data,
+        TemporalQuery::new(valid_at, known_at),
+    )))
 }
 
 async fn graph_motifs_handler(
@@ -3811,31 +3869,123 @@ mod tests {
         assert_eq!(missing.status(), reqwest::StatusCode::BAD_REQUEST);
         let ok = client
             .get(format!(
-                "{base}/v1/investigations/{id}/graph/diff?from=2024-01-01T00:00:00Z&to=2024-12-01T00:00:00Z"
+                "{base}/v1/investigations/{id}/graph/diff?from=2024-01-01T00:00:00Z&to=2024-12-01T00:00:00Z&axis=valid"
             ))
             .header("Authorization", "Bearer secret-token")
             .send()
             .await
             .expect("ok");
         assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let diff_body: serde_json::Value =
+            serde_json::from_slice(&ok.bytes().await.expect("bytes")).expect("json");
+        assert!(diff_body["added_relationships"].is_array(), "{diff_body}");
+        assert!(diff_body["removed_relationships"].is_array(), "{diff_body}");
+        assert!(diff_body["added_entities"].is_array(), "{diff_body}");
+        assert!(diff_body["removed_entities"].is_array(), "{diff_body}");
+        assert!(diff_body["unchanged_entities"].is_number(), "{diff_body}");
+        assert!(
+            diff_body["unchanged_relationships"].is_number(),
+            "{diff_body}"
+        );
+        assert_eq!(diff_body["axis"], "valid_time");
+        let removed = diff_body["removed_relationships"]
+            .as_array()
+            .expect("removed relationships");
+        assert!(
+            removed
+                .iter()
+                .any(|value| value.as_str() == Some(&relationship_id.to_string())),
+            "bounded relationship should drop after valid_to: {diff_body}"
+        );
+        let from_rels = diff_body["from_snapshot"]["relationships"]
+            .as_array()
+            .expect("from snapshot relationships");
+        let to_rels = diff_body["to_snapshot"]["relationships"]
+            .as_array()
+            .expect("to snapshot relationships");
+        assert!(
+            from_rels
+                .iter()
+                .any(|row| row["id"] == relationship_id.to_string())
+        );
+        assert!(
+            !to_rels
+                .iter()
+                .any(|row| row["id"] == relationship_id.to_string())
+        );
+        let unknown_diff = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000000/graph/diff?from=2024-01-01T00:00:00Z&to=2024-12-01T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("unknown diff");
+        assert_eq!(unknown_diff.status(), reqwest::StatusCode::NOT_FOUND);
+        let as_of_missing = client
+            .get(format!("{base}/v1/investigations/{id}/graph/as-of"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("as-of missing");
+        assert_eq!(as_of_missing.status(), reqwest::StatusCode::BAD_REQUEST);
         let as_of_bad = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/as-of?valid_at=yesterday"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("as-of bad");
+        assert_eq!(as_of_bad.status(), reqwest::StatusCode::BAD_REQUEST);
+        let as_of_ok = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/as-of?valid_at=2024-03-01T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("as-of ok");
+        assert_eq!(as_of_ok.status(), reqwest::StatusCode::OK);
+        let as_of_body: serde_json::Value =
+            serde_json::from_slice(&as_of_ok.bytes().await.expect("bytes")).expect("json");
+        assert!(as_of_body["entities"].is_array(), "{as_of_body}");
+        assert!(as_of_body["relationships"].is_array(), "{as_of_body}");
+        assert!(
+            as_of_body["relationships"]
+                .as_array()
+                .expect("relationships")
+                .iter()
+                .any(|row| row["id"] == relationship_id.to_string()),
+            "as-of mid window should keep bounded relationship: {as_of_body}"
+        );
+        let as_of_unknown = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000000/graph/as-of?valid_at=2024-03-01T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("as-of unknown");
+        assert_eq!(as_of_unknown.status(), reqwest::StatusCode::NOT_FOUND);
+        let bridges_as_of_bad = client
             .get(format!(
                 "{base}/v1/investigations/{id}/graph/bridges?as_of=yesterday"
             ))
             .header("Authorization", "Bearer secret-token")
             .send()
             .await
-            .expect("as_of bad");
-        assert_eq!(as_of_bad.status(), reqwest::StatusCode::BAD_REQUEST);
-        let as_of_ok = client
+            .expect("bridges as_of bad");
+        assert_eq!(bridges_as_of_bad.status(), reqwest::StatusCode::BAD_REQUEST);
+        let bridges_as_of_ok = client
             .get(format!(
                 "{base}/v1/investigations/{id}/graph/bridges?as_of=2024-03-01T00:00:00Z"
             ))
             .header("Authorization", "Bearer secret-token")
             .send()
             .await
-            .expect("as_of ok");
-        assert_eq!(as_of_ok.status(), reqwest::StatusCode::OK);
+            .expect("bridges as_of ok");
+        assert_eq!(bridges_as_of_ok.status(), reqwest::StatusCode::OK);
     }
 
     #[tokio::test]

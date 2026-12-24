@@ -9,26 +9,27 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::model::{
-    AgentAction, BridgesReport, CentralityReport, CentralitySort, CoOccurrenceOptions,
-    CoOccurrenceReport, CollectorSnapshot, CollectorSnapshotFilter, CommonNeighborsReport,
-    CommunityReport, ComponentsReport, Confidence, CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS,
-    DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES, DeltaError, EgoDiffOptions, EgoDiffReport, EntityKind,
-    InvestigationData, LinkPredictError, LinkPredictOptions, LinkPredictionReport, Marking,
-    MatchEvidence, MotifError, MotifsOptions, MotifsReport, ObjectExplorerPivotSummary,
-    ObjectExplorerView, ObjectView, OqlEvalContext, OqlMatch, PageKind, PageRankParams,
-    PathDirection, PatternOfLifeOptions, PatternOfLifeReport, PivotLookupReport, PivotOptions,
-    PivotReport, PropertyConflict, Proposal, ProposalStatus, Provenance, RefKind,
-    SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport, SnapshotDelta,
-    SnapshotDeltaOptions, TemporalQuery, Timestamp, WatchCondition, WatchEvaluationReport,
-    Workspace, build_object_explorer_for_entity, case_overlaps, centrality_report,
-    co_occurrence_report, common_neighbors, connected_components, cross_case_overlaps,
-    detect_communities, detect_cycles, detect_motifs, detect_property_conflicts, diff_snapshot,
-    ego_diff, evaluate_oql, find_bridges_and_articulations, list_collector_snapshots, parse_oql,
-    pattern_of_life_report, pivot_lookup, predict_missing_links, redact_investigation,
-    search_around, shortest_paths, snapshot_as_of, stricter_marking, suggest_resolutions,
-    summarize_pivot_for_case,
+    AgentAction, BridgesReport, CentralityReport, CentralitySort, ChangedProperty,
+    CoOccurrenceOptions, CoOccurrenceReport, CollectorSnapshot, CollectorSnapshotFilter,
+    CommonNeighborsReport, CommunityReport, ComponentsReport, Confidence, CyclesOptions,
+    CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES, DeltaError,
+    EgoDiffOptions, EgoDiffReport, Entity, EntityKind, InvestigationData, LinkPredictError,
+    LinkPredictOptions, LinkPredictionReport, Marking, MatchEvidence, MotifError, MotifsOptions,
+    MotifsReport, ObjectExplorerPivotSummary, ObjectExplorerView, ObjectView, OqlEvalContext,
+    OqlMatch, PageKind, PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport,
+    PivotLookupReport, PivotOptions, PivotReport, PropertyConflict, Proposal, ProposalStatus,
+    Provenance, RefKind, Relationship, SearchAroundQuery, SearchAroundResult, SearchItemKind,
+    ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery,
+    Timestamp, WatchCondition, WatchEvaluationReport, Workspace, build_object_explorer_for_entity,
+    case_overlaps, centrality_report, co_occurrence_report, common_neighbors, connected_components,
+    cross_case_overlaps, detect_communities, detect_cycles, detect_motifs,
+    detect_property_conflicts, diff_graph_as_of, diff_snapshot, ego_diff, evaluate_oql,
+    find_bridges_and_articulations, list_collector_snapshots, parse_oql, pattern_of_life_report,
+    pivot_lookup, predict_missing_links, redact_investigation, search_around, shortest_paths,
+    snapshot_as_of, stricter_marking, suggest_resolutions, summarize_pivot_for_case,
 };
 use crate::storage::{NewFinding, NewPage, PLAYBOOK_AGENT_NAME, SearchOptions, SearchPage, Store};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ObjectSummary {
@@ -891,6 +892,168 @@ fn enrich_ego_diff(workspace: &Workspace, report: EgoDiffReport) -> EgoDiffRepor
         counts: report.counts,
         max_marking: report.max_marking,
     }
+}
+
+/// Renderable bi-temporal graph snapshot for as-of scrubbing.
+#[derive(Clone, Debug, Serialize)]
+pub struct GraphAsOfView {
+    pub valid_at: Timestamp,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known_at: Option<Timestamp>,
+    pub entities: Vec<Entity>,
+    pub relationships: Vec<Relationship>,
+    pub entity_count: usize,
+    pub relationship_count: usize,
+}
+
+/// Compact entity/relationship payload nested inside a temporal graph diff.
+#[derive(Clone, Debug, Serialize)]
+pub struct GraphAsOfSnapshot {
+    pub entities: Vec<Entity>,
+    pub relationships: Vec<Relationship>,
+}
+
+/// Case-wide bi-temporal graph diff with sorted deltas and renderable snapshots.
+#[derive(Clone, Debug, Serialize)]
+pub struct GraphTemporalDiffView {
+    pub from: Timestamp,
+    pub to: Timestamp,
+    pub axis: TemporalAxis,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known_at: Option<Timestamp>,
+    pub added_entities: Vec<Uuid>,
+    pub removed_entities: Vec<Uuid>,
+    pub added_relationships: Vec<Uuid>,
+    pub removed_relationships: Vec<Uuid>,
+    pub unchanged_entities: usize,
+    pub unchanged_relationships: usize,
+    pub added_assertions: Vec<Uuid>,
+    pub removed_assertions: Vec<Uuid>,
+    pub changed_properties: Vec<ChangedProperty>,
+    pub from_snapshot: GraphAsOfSnapshot,
+    pub to_snapshot: GraphAsOfSnapshot,
+}
+
+/// Builds a deterministic as-of graph snapshot for the Graph Workbench scrubber.
+pub fn graph_as_of_view(data: &InvestigationData, query: TemporalQuery) -> GraphAsOfView {
+    let snap = snapshot_as_of(data, query);
+    let (entities, relationships) = sorted_graph_snapshot(data, &snap, query.known_at);
+    let entity_count = entities.len();
+    let relationship_count = relationships.len();
+    GraphAsOfView {
+        valid_at: query.valid_at,
+        known_at: query.known_at,
+        entities,
+        relationships,
+        entity_count,
+        relationship_count,
+    }
+}
+
+/// Diffs two bi-temporal graph snapshots with entity/relationship deltas for rendering.
+pub fn graph_temporal_diff_view(
+    data: &InvestigationData,
+    from_stamp: Timestamp,
+    to_stamp: Timestamp,
+    axis: TemporalAxis,
+    known_at: Option<Timestamp>,
+) -> GraphTemporalDiffView {
+    let from_query = temporal_axis_query(axis, from_stamp, known_at);
+    let to_query = temporal_axis_query(axis, to_stamp, known_at);
+    let from_snap = snapshot_as_of(data, from_query);
+    let to_snap = snapshot_as_of(data, to_query);
+    let from_entities = graph_entity_ids(&from_snap, data, from_query.known_at);
+    let to_entities = graph_entity_ids(&to_snap, data, to_query.known_at);
+    let from_rels: BTreeSet<Uuid> = from_snap.relationships.iter().map(|item| item.id).collect();
+    let to_rels: BTreeSet<Uuid> = to_snap.relationships.iter().map(|item| item.id).collect();
+    let added_entities: Vec<Uuid> = to_entities.difference(&from_entities).copied().collect();
+    let removed_entities: Vec<Uuid> = from_entities.difference(&to_entities).copied().collect();
+    let unchanged_entities = from_entities.intersection(&to_entities).count();
+    let added_relationships: Vec<Uuid> = to_rels.difference(&from_rels).copied().collect();
+    let removed_relationships: Vec<Uuid> = from_rels.difference(&to_rels).copied().collect();
+    let unchanged_relationships = from_rels.intersection(&to_rels).count();
+    let property_diff = diff_graph_as_of(data, from_query, to_query);
+    let (from_entities_list, from_relationships_list) =
+        sorted_graph_snapshot(data, &from_snap, from_query.known_at);
+    let (to_entities_list, to_relationships_list) =
+        sorted_graph_snapshot(data, &to_snap, to_query.known_at);
+    GraphTemporalDiffView {
+        from: from_stamp,
+        to: to_stamp,
+        axis,
+        known_at: match axis {
+            TemporalAxis::ValidTime => known_at,
+            TemporalAxis::TransactionTime => None,
+        },
+        added_entities,
+        removed_entities,
+        added_relationships,
+        removed_relationships,
+        unchanged_entities,
+        unchanged_relationships,
+        added_assertions: property_diff.added_assertions,
+        removed_assertions: property_diff.removed_assertions,
+        changed_properties: property_diff.changed_properties,
+        from_snapshot: GraphAsOfSnapshot {
+            entities: from_entities_list,
+            relationships: from_relationships_list,
+        },
+        to_snapshot: GraphAsOfSnapshot {
+            entities: to_entities_list,
+            relationships: to_relationships_list,
+        },
+    }
+}
+
+fn temporal_axis_query(
+    axis: TemporalAxis,
+    stamp: Timestamp,
+    known_at: Option<Timestamp>,
+) -> TemporalQuery {
+    match axis {
+        TemporalAxis::ValidTime => TemporalQuery::new(stamp, known_at),
+        TemporalAxis::TransactionTime => TemporalQuery::new(stamp, Some(stamp)),
+    }
+}
+
+fn graph_entity_ids(
+    snap: &InvestigationData,
+    full: &InvestigationData,
+    known_at: Option<Timestamp>,
+) -> BTreeSet<Uuid> {
+    let mut ids = BTreeSet::new();
+    for relationship in &snap.relationships {
+        ids.insert(relationship.from_id);
+        ids.insert(relationship.to_id);
+    }
+    for entity in &full.entities {
+        let include = match known_at {
+            Some(ceiling) => entity.created_at <= ceiling,
+            None => true,
+        };
+        if include {
+            ids.insert(entity.id);
+        }
+    }
+    ids
+}
+
+fn sorted_graph_snapshot(
+    full: &InvestigationData,
+    snap: &InvestigationData,
+    known_at: Option<Timestamp>,
+) -> (Vec<Entity>, Vec<Relationship>) {
+    let entity_ids = graph_entity_ids(snap, full, known_at);
+    let mut entities: Vec<Entity> = full
+        .entities
+        .iter()
+        .filter(|entity| entity_ids.contains(&entity.id))
+        .cloned()
+        .collect();
+    entities.sort_by(|left, right| left.id.cmp(&right.id).then(left.seq.cmp(&right.seq)));
+    let mut relationships = snap.relationships.clone();
+    relationships.sort_by(|left, right| left.id.cmp(&right.id).then(left.seq.cmp(&right.seq)));
+    (entities, relationships)
 }
 
 /// Enriched centrality row (metadata mirrors [`ObjectSummary`] fields).

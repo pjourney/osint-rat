@@ -595,6 +595,7 @@ export default function App() {
                 caseId={activeInvestigation.id}
                 entities={bundle.entities}
                 relationships={bundle.relationships}
+                events={bundle.events}
                 selectedEntityId={selectedEntityId}
                 onSelectEntity={setSelectedEntityId}
                 pathSourceId={pathSourceId}

@@ -586,6 +586,41 @@ export type PathDirection = "undirected" | "directed";
 
 export type TemporalAxis = "valid_time" | "transaction_time";
 
+/** Query tokens accepted by `/graph/diff?axis=` (also `known` → transaction_time). */
+export type TemporalAxisQuery = TemporalAxis | "valid" | "known" | "transaction";
+
+export interface GraphAsOfView {
+  valid_at: string;
+  known_at?: string | null;
+  entities: Entity[];
+  relationships: Relationship[];
+  entity_count: number;
+  relationship_count: number;
+}
+
+export interface GraphAsOfSnapshot {
+  entities: Entity[];
+  relationships: Relationship[];
+}
+
+export interface GraphTemporalDiffView {
+  from: string;
+  to: string;
+  axis: TemporalAxis;
+  known_at?: string | null;
+  added_entities: string[];
+  removed_entities: string[];
+  added_relationships: string[];
+  removed_relationships: string[];
+  unchanged_entities: number;
+  unchanged_relationships: number;
+  added_assertions: string[];
+  removed_assertions: string[];
+  changed_properties: Array<{ entity_id: string; key: string }>;
+  from_snapshot: GraphAsOfSnapshot;
+  to_snapshot: GraphAsOfSnapshot;
+}
+
 export interface PathStep {
   from_id: string;
   to_id: string;

@@ -11,3 +11,10 @@ export {
   toggleOverlay,
 } from "./state";
 export type { OverlayFlags } from "./state";
+export {
+  extractTimelineAnchors,
+  mergeTemporalGraph,
+  formatTemporalDeltaPill,
+  computeTemporalDeltaSummary,
+} from "./temporalDiff";
+export type { TemporalDeltaStatus, TemporalWorkbenchMode } from "./temporalDiff";

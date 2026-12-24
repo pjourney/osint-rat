@@ -304,6 +304,35 @@ function createClient(overrides: Partial<ApiClient> = {}): ApiClient {
       analytical_lead_only: true as const,
       never_auto_link: true as const,
     })),
+    graphAsOf: vi.fn(async () => ({
+      valid_at: "2024-01-01T00:00:00Z",
+      entities: [entities[0]!, entities[1]!],
+      relationships: [relationships[0]!],
+      entity_count: 2,
+      relationship_count: 1,
+    })),
+    graphDiff: vi.fn(async () => ({
+      from: "2024-01-01T00:00:00Z",
+      to: "2024-12-01T00:00:00Z",
+      axis: "valid_time" as const,
+      added_entities: ["e3"],
+      removed_entities: [],
+      added_relationships: ["r2"],
+      removed_relationships: [],
+      unchanged_entities: 2,
+      unchanged_relationships: 1,
+      added_assertions: [],
+      removed_assertions: [],
+      changed_properties: [],
+      from_snapshot: {
+        entities: [entities[0]!, entities[1]!],
+        relationships: [relationships[0]!],
+      },
+      to_snapshot: {
+        entities,
+        relationships,
+      },
+    })),
     ...overrides,
   } as unknown as ApiClient;
 }
@@ -570,5 +599,87 @@ describe("GraphWorkbench", () => {
 
     await user.click(screen.getByTestId("path-run"));
     expect(await screen.findByTestId("graph-banner")).toHaveTextContent("disconnected");
+  });
+
+  it("toggles Time Travel strip, loads as-of snapshot, and resets to live", async () => {
+    const user = userEvent.setup();
+    const client = createClient();
+    render(
+      <GraphWorkbench
+        client={client}
+        caseId="c1"
+        entities={entities}
+        relationships={relationships}
+        selectedEntityId={null}
+        onSelectEntity={noop}
+        pathSourceId={null}
+        pathTargetId={null}
+        onPathSource={noop}
+        onPathTarget={noop}
+        egoDiffRequest={null}
+        onEgoDiffRequestConsumed={noop}
+        searchAroundRequest={null}
+        onSearchAroundRequestConsumed={noop}
+        externalOverlayToggle={null}
+        onExternalOverlayToggleConsumed={noop}
+        fitRequestToken={0}
+      />,
+    );
+
+    expect(screen.queryByTestId("time-travel-strip")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("time-travel-toggle"));
+    expect(await screen.findByTestId("time-travel-strip")).toBeInTheDocument();
+    expect(screen.getByTestId("time-travel-scrubber")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(client.graphAsOf).toHaveBeenCalled();
+    });
+    expect(screen.getByTestId("graph-node-1")).toHaveAttribute("data-temporal-status", "unchanged");
+    await user.click(screen.getByTestId("time-travel-reset"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("time-travel-strip")).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId("graph-count-readout").textContent).toContain("3n");
+  });
+
+  it("renders as-of diff delta pill and legend", async () => {
+    const user = userEvent.setup();
+    const client = createClient();
+    render(
+      <GraphWorkbench
+        client={client}
+        caseId="c1"
+        entities={entities}
+        relationships={relationships}
+        selectedEntityId={null}
+        onSelectEntity={noop}
+        pathSourceId={null}
+        pathTargetId={null}
+        onPathSource={noop}
+        onPathTarget={noop}
+        egoDiffRequest={null}
+        onEgoDiffRequestConsumed={noop}
+        searchAroundRequest={null}
+        onSearchAroundRequestConsumed={noop}
+        externalOverlayToggle={null}
+        onExternalOverlayToggleConsumed={noop}
+        fitRequestToken={0}
+      />,
+    );
+
+    await user.click(screen.getByTestId("time-travel-toggle"));
+    await user.click(await screen.findByTestId("time-travel-mode-diff"));
+    await waitFor(() => {
+      expect(client.graphDiff).toHaveBeenCalledWith(
+        "c1",
+        expect.any(String),
+        expect.any(String),
+        expect.objectContaining({ axis: "valid" }),
+      );
+    });
+    expect(await screen.findByTestId("time-travel-delta-pill")).toHaveTextContent(
+      "+1 / −0 nodes · +1 / −0 edges",
+    );
+    expect(screen.getByTestId("time-travel-legend")).toBeInTheDocument();
+    expect(screen.getByTestId("graph-node-3")).toHaveAttribute("data-temporal-status", "added");
   });
 });
