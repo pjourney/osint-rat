@@ -52,6 +52,7 @@ import { resolvePreferredCaseId } from "./lib/caseSelection";
 import { CaseTimelineStudio } from "./features/timeline";
 import { StixInteropStudio } from "./features/stix";
 import { CaseArchiveStudio } from "./features/cases";
+import { ViewsStudio } from "./features/views";
 import {
   MissionControlView,
   type MissionControlDeepLink,
@@ -109,6 +110,8 @@ export default function App() {
   const [oqlHighlightRequest, setOqlHighlightRequest] = useState<{
     entityIds: string[];
   } | null>(null);
+  const [oqlPrefillQuery, setOqlPrefillQuery] = useState<string | null>(null);
+  const [oqlPrefillToken, setOqlPrefillToken] = useState(0);
   const [egoDiffRequest, setEgoDiffRequest] = useState<{ entityId: string } | null>(null);
   const [externalOverlayToggle, setExternalOverlayToggle] = useState<keyof OverlayFlags | null>(null);
   const [fitRequestToken, setFitRequestToken] = useState(0);
@@ -764,6 +767,8 @@ export default function App() {
                 client={client}
                 caseId={activeInvestigation.id}
                 entities={bundle.entities}
+                initialQuery={oqlPrefillQuery}
+                initialQueryToken={oqlPrefillToken}
                 onSelectEntity={setSelectedEntityId}
                 onOpenInGraph={(entityId) => {
                   setSelectedEntityId(entityId);
@@ -891,6 +896,37 @@ export default function App() {
                   setSelectedEntityId(entityId);
                   setView("graph");
                   setSearchAroundRequest({ entityId });
+                }}
+              />
+            )}
+            {activeInvestigation && view === "views" && (
+              <ViewsStudio
+                client={client}
+                caseId={activeInvestigation.id}
+                caseMarking={activeInvestigation.marking}
+                onSelectEntity={setSelectedEntityId}
+                onOpenInGraph={(entityId) => {
+                  setSelectedEntityId(entityId);
+                  setView("graph");
+                  setSearchAroundRequest({ entityId });
+                  setFitRequestToken((value) => value + 1);
+                }}
+                onHighlightInGraph={(entityIds) => {
+                  if (entityIds.length === 0) {
+                    return;
+                  }
+                  setSelectedEntityId(entityIds[0] ?? null);
+                  setView("graph");
+                  setOqlHighlightRequest({ entityIds });
+                  setFitRequestToken((value) => value + 1);
+                }}
+                onOpenInOql={(query) => {
+                  setOqlPrefillQuery(query);
+                  setOqlPrefillToken((value) => value + 1);
+                  setView("oql");
+                }}
+                onOpenTimeline={() => {
+                  setView("timeline");
                 }}
               />
             )}

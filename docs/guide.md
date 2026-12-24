@@ -396,6 +396,8 @@ os-int view delete domains --case "Example Corp"
 
 When a saved view has a default marking ceiling and the caller also passes `--max-marking`, the **stricter** (lower) ceiling wins.
 
+In the embedded SPA, open **Saved Views** (`g w`, Left Rail, or Command Palette) for the Saved Views, Analytical Workspaces & Investigation Bookmarks Studio. The library lists V14 views and Graph Canvas lenses with TLP-safe live match counts, provenance mix, and validation status. **Preview Matches** evaluates the selected view read-only under the active ceiling (`GET …/views/studio`, `POST …/views/{id}/preview`). Create/Edit requires an explicit confirm and writes a hash-chained audit row. Export the visible library as JSON or CSV. Existing OQL Studio saved-view CRUD is unchanged.
+
 In the embedded SPA, open **OQL Studio** (`g q`, Left Rail, or Command Palette). The Interactive OQL Query & Live Graph-Highlight Studio composes queries with starter templates and field/operator chips, applies optional TLP ceiling + `as_of`, runs against `POST …/oql`, manages V14 Saved Views (name + description), exports deterministic CSV/JSON, and deep-links matches into Graph Workbench (**Inspect** / **Open in Graph** / **Highlight All in Graph**). Execution is strictly passive — no network probes, no shell, no silent AI writeback. Recent query history is session-scoped React state only (never `localStorage`). Graph-lens SavedView envelopes remain owned by Graph Workbench and are filtered out of the OQL rail.
 
 In the terminal workbench, press `o` (or palette **OQL query**) to open the interactive OQL bar. Type a query and press Enter; parse/validation errors stay inline without closing the bar. Tab cycles query → matches → saved views; Enter on a match focuses Graph. Press `p` for the cross-case pivot panel on the selected entity (or case-wide overlaps); above-ceiling cases never appear under the active marking ceiling.
@@ -1025,6 +1027,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g v` | Governance / Watchlists / Audit |
 | `g x` | STIX 2.1 Indicator Studio |
 | `g f` | Cases & Archives Studio |
+| `g w` | Saved Views & Workspaces Studio |
 | `?` | Toggle keyboard shortcuts reference |
 | `Esc` | Close shortcuts modal, or clear pending `g` chord |
 | `⌘K` / `Ctrl+K` | Command palette |

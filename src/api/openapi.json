@@ -975,6 +975,24 @@
         }
       }
     },
+    "/v1/investigations/{id}/views/studio": {
+      "get": {
+        "summary": "Saved Views & Workspaces Studio (read-only KPIs, TLP-safe evaluation)",
+        "description": "Applies max_marking redaction before evaluating saved OQL. Omits views whose default_max_marking exceeds the ceiling. Never writes SQLite.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } },
+          { "name": "kind", "in": "query", "schema": { "type": "string", "enum": ["oql", "graph_lens", "workspace"] } },
+          { "name": "q", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "ViewsStudioView with KPIs, enriched rows, and locked safety posture" },
+          "400": { "description": "Invalid max_marking or kind" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
     "/v1/investigations/{id}/views/{name}/run": {
       "get": {
         "summary": "Run a saved OQL view",
@@ -998,7 +1016,38 @@
         }
       }
     },
+    "/v1/investigations/{id}/views/{name}/preview": {
+      "post": {
+        "summary": "Read-only live preview of a saved view under the active TLP ceiling",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "name", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Matched entities, relationships, provenance, Admiralty grades, redaction counts" },
+          "400": { "description": "Invalid max_marking or as_of" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or view withheld by TLP" }
+        }
+      }
+    },
     "/v1/investigations/{id}/views/{name}": {
+      "patch": {
+        "summary": "Update a saved view name, description, query, or default marking",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "name", "in": "path", "required": true, "schema": { "type": "string" }, "description": "View UUID or case-insensitive name" }
+        ],
+        "responses": {
+          "200": { "description": "Updated saved view" },
+          "400": { "description": "Invalid OQL, empty patch, or duplicate name" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
+          "404": { "description": "Unknown investigation or view" }
+        }
+      },
       "delete": {
         "summary": "Delete a saved OQL view",
         "parameters": [

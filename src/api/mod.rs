@@ -47,16 +47,17 @@ use crate::model::{
     SchemaValidationOptions, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
     StixImportCommitReport, StixImportPreviewReport, StixPreviewOptions, StixPreviewReport,
     StructuredIngestFormat, StructuredIngestOptions, TemporalAxis, TemporalQuery, TimelineOrder,
-    Timestamp, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity, WorkbenchAxis,
-    WorkbenchRedactionSummary, Workspace, ach_matrix, analyze_corroboration_as_of,
-    build_ingest_batch, build_stix_import_batch, build_stix_preview, bundle_payload_text,
-    lock_stix_import_provenance, materialize_geo_studio_as_of, parse_geo_studio_radius_km,
-    parse_ingest_provenance, parse_min_confidence, parse_provenance_csv,
-    parse_resolution_studio_entity_kind, parse_resolution_studio_min_score, parse_timeline_limit,
-    parse_tracks_csv, parse_workbench_hops, parse_workbench_kinds, parse_workbench_path_pair,
-    parse_workbench_predicates, parse_workbench_provenances, plan_stix_import,
-    plan_structured_ingest, redact_investigation, snapshot_as_of, validate_investigation_schema,
-    validate_schema_definition, validate_stix21_bundle,
+    Timestamp, ViewsStudioOptions, ViewsStudioPreview, ViewsStudioView, WatchCondition,
+    WatchEvaluationReport, WatchRule, WatchSeverity, WorkbenchAxis, WorkbenchRedactionSummary,
+    Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
+    build_stix_import_batch, build_stix_preview, bundle_payload_text, lock_stix_import_provenance,
+    materialize_geo_studio_as_of, parse_geo_studio_radius_km, parse_ingest_provenance,
+    parse_min_confidence, parse_provenance_csv, parse_resolution_studio_entity_kind,
+    parse_resolution_studio_min_score, parse_timeline_limit, parse_tracks_csv,
+    parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
+    parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
+    plan_stix_import, plan_structured_ingest, redact_investigation, snapshot_as_of,
+    validate_investigation_schema, validate_schema_definition, validate_stix21_bundle,
 };
 use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, archive_export_preview_view,
@@ -74,7 +75,8 @@ use crate::query::{
     pivot_overlaps_view, proposal_studio_view, propose_actions, resolution_studio_view,
     resolution_suggestion_views, run_oql_view, schema_conformance_view, search_all_cases_view,
     search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
-    unmerge_entities_result,
+    unmerge_entities_result, views_studio_error_is_not_found, views_studio_preview,
+    views_studio_view,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -376,12 +378,20 @@ pub fn router_with_ui(
             get(list_views_handler).post(save_view_handler),
         )
         .route(
+            "/v1/investigations/{id}/views/studio",
+            get(views_studio_handler),
+        )
+        .route(
             "/v1/investigations/{id}/views/{name}/run",
             get(run_view_handler),
         )
         .route(
+            "/v1/investigations/{id}/views/{name}/preview",
+            post(preview_view_handler),
+        )
+        .route(
             "/v1/investigations/{id}/views/{name}",
-            delete(delete_view_handler),
+            delete(delete_view_handler).patch(update_view_handler),
         )
         .route(
             "/v1/investigations/{id}/schema",
@@ -3015,6 +3025,182 @@ async fn delete_view_handler(
     Ok(Json(view))
 }
 
+#[derive(Debug, Deserialize)]
+struct ViewsStudioQuery {
+    max_marking: Option<String>,
+    kind: Option<String>,
+    q: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+}
+
+async fn views_studio_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<ViewsStudioQuery>,
+) -> ApiResult<Json<ViewsStudioView>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let max_marking = parse_optional_ceiling_marking(query.max_marking.as_deref())?;
+    let kind = parse_views_studio_kind(query.kind.as_deref())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let as_of = query
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    if known_at.is_some() && as_of.is_none() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "known_at requires as_of"
+        )));
+    }
+    let options = ViewsStudioOptions {
+        max_marking,
+        kind,
+        q: query.q,
+        as_of,
+        known_at,
+    };
+    Ok(Json(views_studio_view(&data, &options)))
+}
+
+#[derive(Debug, Deserialize)]
+struct PreviewViewQuery {
+    as_of: Option<String>,
+    known_at: Option<String>,
+    max_marking: Option<String>,
+}
+
+async fn preview_view_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, name)): Path<(String, String)>,
+    Query(query): Query<PreviewViewQuery>,
+) -> ApiResult<Json<ViewsStudioPreview>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let view = store
+        .resolve_saved_view(investigation.id, &name)
+        .map_err(ApiError::internal)?
+        .ok_or_else(|| {
+            ApiError::not_found(color_eyre::eyre::eyre!(
+                "saved view {name:?} does not exist"
+            ))
+        })?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let as_of = query
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    if known_at.is_some() && as_of.is_none() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "known_at requires as_of"
+        )));
+    }
+    let max_marking = parse_optional_ceiling_marking(query.max_marking.as_deref())?;
+    let preview =
+        views_studio_preview(&data, &view, max_marking, as_of, known_at).map_err(|error| {
+            if views_studio_error_is_not_found(&error) {
+                ApiError::not_found(error)
+            } else {
+                ApiError::bad_request(error)
+            }
+        })?;
+    Ok(Json(preview))
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateViewBody {
+    name: Option<String>,
+    description: Option<String>,
+    query: Option<String>,
+    default_max_marking: Option<String>,
+}
+
+async fn update_view_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, name)): Path<(String, String)>,
+    body: Result<Json<UpdateViewBody>, JsonRejection>,
+) -> ApiResult<Json<SavedView>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let default_max_marking = match body.default_max_marking.as_deref() {
+        None => None,
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty()
+                || trimmed.eq_ignore_ascii_case("null")
+                || trimmed.eq_ignore_ascii_case("none")
+                || trimmed.eq_ignore_ascii_case("clear")
+            {
+                Some(None)
+            } else {
+                Some(Some(Marking::parse(trimmed).map_err(|error| {
+                    ApiError::bad_request(color_eyre::eyre::eyre!(error))
+                })?))
+            }
+        }
+    };
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let view = store
+        .update_saved_view(
+            investigation.id,
+            &name,
+            body.name.as_deref(),
+            body.description.as_deref(),
+            body.query.as_deref(),
+            default_max_marking,
+        )
+        .map_err(|error| {
+            let message = error.to_string();
+            if message.contains("does not exist") {
+                ApiError::not_found(error)
+            } else if message.contains("cannot modify") || message.contains("reader") {
+                ApiError::forbidden(error)
+            } else {
+                ApiError::bad_request(error)
+            }
+        })?;
+    Ok(Json(view))
+}
+
+fn parse_optional_ceiling_marking(raw: Option<&str>) -> ApiResult<Option<Marking>> {
+    match raw {
+        None => Ok(None),
+        Some(value) if value.trim().is_empty() => Ok(None),
+        Some(value) => Marking::parse(value)
+            .map(Some)
+            .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
+}
+
 async fn get_schema_handler(
     headers: HeaderMap,
     State(state): State<ApiState>,
@@ -5373,8 +5559,8 @@ pub fn require_loopback(bind: SocketAddr) -> Result<()> {
 mod tests {
     use super::*;
     use crate::model::{
-        Confidence, EntityKind, EvidenceBatch, Identity, NewSource, Provenance, Role, SourceKind,
-        relation,
+        AuditKind, Confidence, EntityKind, EvidenceBatch, Identity, Marking, NewSource, Provenance,
+        Role, SourceKind, relation, verify_audit_chain,
     };
     use crate::storage::{ApplyContext, Store};
     use chrono::TimeZone;
@@ -8339,6 +8525,198 @@ mod tests {
             .await
             .expect("delete");
         assert_eq!(delete.status(), reqwest::StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn views_studio_preview_patch_tlp_and_audit_chain() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Views Studio", "")
+            .expect("case");
+        store
+            .set_marking(investigation.id, Marking::Unmarked)
+            .expect("mark unmarked");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let key = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let clear = batch.entity(EntityKind::Domain, "clear.example", Some(key));
+        let red = batch.entity(EntityKind::Domain, "red.example", Some(key));
+        batch.annotate(&clear, "marking", "tlp:clear");
+        batch.annotate(&red, "marking", "tlp:red");
+        store.apply_batch(context, &batch).expect("apply");
+        store
+            .save_view(
+                investigation.id,
+                "domains",
+                "all domains",
+                "kind = domain",
+                None,
+            )
+            .expect("save");
+        store
+            .save_view(
+                investigation.id,
+                "secret-red",
+                "withheld",
+                "kind = domain",
+                Some(Marking::TlpRed),
+            )
+            .expect("save red view");
+        store
+            .connection()
+            .execute(
+                "INSERT INTO saved_views (
+                    id, investigation_id, name, description, query, default_max_marking,
+                    created_at, updated_at
+                ) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?6)",
+                rusqlite::params![
+                    uuid::Uuid::new_v4().to_string(),
+                    investigation.id.to_string(),
+                    "broken",
+                    "",
+                    "kind = domian",
+                    chrono::Utc::now().to_rfc3339(),
+                ],
+            )
+            .expect("insert malformed");
+
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/views/studio"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let studio = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/views/studio?max_marking=tlp:clear"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("studio");
+        assert_eq!(studio.status(), reqwest::StatusCode::OK);
+        let studio_bytes = studio.bytes().await.expect("bytes");
+        let studio_text = String::from_utf8_lossy(&studio_bytes);
+        assert!(!studio_text.contains("red.example"));
+        assert!(!studio_text.contains("secret-red"));
+        let studio_body: serde_json::Value = serde_json::from_slice(&studio_bytes).expect("json");
+        assert_eq!(studio_body["passive_only"], true);
+        assert_eq!(studio_body["zero_writeback"], true);
+        assert_eq!(studio_body["tlp_enforced"], true);
+        assert_eq!(studio_body["kpis"]["tlp_redacted_views"], 1);
+        let names: Vec<String> = studio_body["views"]
+            .as_array()
+            .expect("views")
+            .iter()
+            .map(|row| row["name"].as_str().unwrap_or_default().to_string())
+            .collect();
+        assert!(names.contains(&"broken".to_string()));
+        assert!(names.contains(&"domains".to_string()));
+        let broken = studio_body["views"]
+            .as_array()
+            .expect("views")
+            .iter()
+            .find(|row| row["name"] == "broken")
+            .expect("broken");
+        assert_eq!(broken["validation_status"], "error");
+        let domains = studio_body["views"]
+            .as_array()
+            .expect("views")
+            .iter()
+            .find(|row| row["name"] == "domains")
+            .expect("domains");
+        assert_eq!(domains["match_count"], 1);
+
+        let preview = client
+            .post(format!(
+                "{base}/v1/investigations/{id}/views/domains/preview?max_marking=tlp:clear"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("preview");
+        assert_eq!(preview.status(), reqwest::StatusCode::OK);
+        let preview_bytes = preview.bytes().await.expect("bytes");
+        let preview_text = String::from_utf8_lossy(&preview_bytes);
+        assert!(!preview_text.contains("red.example"));
+        let preview_body: serde_json::Value = serde_json::from_slice(&preview_bytes).expect("json");
+        assert_eq!(preview_body["match_count"], 1);
+        assert_eq!(preview_body["zero_writeback"], true);
+
+        let withheld = client
+            .post(format!(
+                "{base}/v1/investigations/{id}/views/secret-red/preview?max_marking=tlp:clear"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("withheld");
+        assert_eq!(withheld.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let patch = client
+            .patch(format!("{base}/v1/investigations/{id}/views/domains"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"description":"patched domains","query":"kind = domain LIMIT 10"}"#)
+            .send()
+            .await
+            .expect("patch");
+        assert_eq!(patch.status(), reqwest::StatusCode::OK);
+
+        let listed = client
+            .get(format!("{base}/v1/investigations/{id}/views"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("list");
+        assert_eq!(listed.status(), reqwest::StatusCode::OK);
+
+        let delete = client
+            .delete(format!("{base}/v1/investigations/{id}/views/domains"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("delete");
+        assert_eq!(delete.status(), reqwest::StatusCode::OK);
+
+        let audit = client
+            .get(format!("{base}/v1/investigations/{id}/audit"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("audit");
+        assert_eq!(audit.status(), reqwest::StatusCode::OK);
+        let audit_body: serde_json::Value =
+            serde_json::from_slice(&audit.bytes().await.expect("bytes")).expect("json");
+        let kinds: Vec<String> = audit_body["audit"]
+            .as_array()
+            .expect("audit")
+            .iter()
+            .filter_map(|entry| entry["kind"].as_str().map(ToString::to_string))
+            .collect();
+        assert!(kinds.iter().any(|kind| kind == "saved_view_created"));
+        assert!(kinds.iter().any(|kind| kind == "saved_view_updated"));
+        assert!(kinds.iter().any(|kind| kind == "saved_view_deleted"));
+        let verify = client
+            .get(format!("{base}/v1/investigations/{id}/audit/verify"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("verify");
+        assert_eq!(verify.status(), reqwest::StatusCode::OK);
+        let verify_body: serde_json::Value =
+            serde_json::from_slice(&verify.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(verify_body["valid"], true);
+        let _ = AuditKind::SavedViewUpdated;
+        let _ = verify_audit_chain;
     }
 
     #[tokio::test]

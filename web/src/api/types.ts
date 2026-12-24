@@ -388,6 +388,118 @@ export interface RunViewResponse {
   matches: OqlMatch[];
 }
 
+export type ViewsStudioKind = "oql" | "graph_lens";
+
+export type ViewsStudioValidationStatus = "ok" | "warning" | "error";
+
+export interface ViewsStudioProvenanceMix {
+  COL: number;
+  EXT: number;
+  ANL: number;
+  AI: number;
+}
+
+export interface ViewsStudioKpis {
+  total_saved_views: number;
+  oql_query_views: number;
+  graph_lens_views: number;
+  total_evaluated_matches: number;
+  views_with_errors: number;
+  views_with_warnings: number;
+  tlp_redacted_views: number;
+  tlp_redacted_entities: number;
+  tlp_redaction_total: number;
+}
+
+export interface ViewsStudioSampleMatch {
+  entity_id: string;
+  label: string;
+  kind: string;
+  provenance: string;
+}
+
+export interface SavedViewStudioRow {
+  id: string;
+  name: string;
+  description: string;
+  query: string;
+  kind: ViewsStudioKind;
+  marking?: Marking | null;
+  default_max_marking?: Marking | null;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+  match_count: number;
+  sample_matches: ViewsStudioSampleMatch[];
+  provenance_mix: ViewsStudioProvenanceMix;
+  validation_status: ViewsStudioValidationStatus;
+  validation_message?: string | null;
+  exceeds_max_marking: boolean;
+}
+
+export interface ViewsStudioView {
+  investigation_id: string;
+  max_marking?: Marking | null;
+  kpis: ViewsStudioKpis;
+  views: SavedViewStudioRow[];
+  redaction_counts: {
+    entities: number;
+    relationships: number;
+    sources: number;
+    findings: number;
+  };
+  safety: {
+    passive_only: boolean;
+    zero_writeback: boolean;
+    tlp_enforced: boolean;
+  };
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
+}
+
+export interface ViewsStudioPreviewMatch {
+  entity_id: string;
+  reference: string;
+  kind: string;
+  value: string;
+  label: string;
+  degree: number;
+  provenance: string;
+  marking: Marking;
+  admiralty?: string | null;
+  created_at: string;
+}
+
+export interface ViewsStudioPreviewRelationship {
+  id: string;
+  from_id: string;
+  to_id: string;
+  kind: string;
+  provenance: string;
+}
+
+export interface ViewsStudioPreview {
+  view: SavedView;
+  kind: ViewsStudioKind;
+  matches: ViewsStudioPreviewMatch[];
+  relationships: ViewsStudioPreviewRelationship[];
+  match_count: number;
+  provenance_mix: ViewsStudioProvenanceMix;
+  validation_status: ViewsStudioValidationStatus;
+  validation_message?: string | null;
+  max_marking?: Marking | null;
+  as_of?: string | null;
+  redaction_counts: {
+    entities: number;
+    relationships: number;
+  };
+  exceeds_max_marking: boolean;
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
+}
+
 export type TimelineTrack =
   | "observation"
   | "assertion"
@@ -748,7 +860,8 @@ export type AppView =
   | "resolution"
   | "audit"
   | "stix"
-  | "cases";
+  | "cases"
+  | "views";
 
 export interface OperationsKpis {
   visible_case_count: number;

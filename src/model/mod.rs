@@ -63,6 +63,7 @@ pub mod target;
 pub mod temporal;
 pub mod time;
 pub mod timeline;
+pub mod views_studio;
 pub mod watch;
 pub mod workspace;
 
@@ -314,6 +315,14 @@ pub use temporal::{
 };
 pub use time::parse_timestamp_untrusted;
 pub use timeline::{TimelineEvent, TimelineKind, TimelineRow, TimelineRowOrigin, overlay_timeline};
+pub use views_studio::{
+    GRAPH_LENS_ENVELOPE_PREFIX, MAX_STUDIO_SAMPLE_MATCHES, SavedViewStudioRow, ViewsStudioError,
+    ViewsStudioKind, ViewsStudioKpis, ViewsStudioOptions, ViewsStudioPreview,
+    ViewsStudioPreviewMatch, ViewsStudioPreviewRelationship, ViewsStudioProvenanceMix,
+    ViewsStudioSafetyPosture, ViewsStudioSampleMatch, ViewsStudioValidationStatus, ViewsStudioView,
+    build_views_studio, classify_saved_view, is_graph_lens_view, parse_views_studio_kind,
+    preview_saved_view,
+};
 pub use watch::{
     Alert, AlertStatus, MAX_WATCH_RULE_NAME_LEN, WatchCondition, WatchEvaluationReport, WatchRule,
     WatchSeverity, alert_fingerprint, evaluate_watches, normalize_rule_name,

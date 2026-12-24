@@ -97,8 +97,11 @@ token = ""
 | `POST` | `/v1/investigations/{id}/oql` | Evaluate OQL (`query`, optional `as_of` / `known_at` / `max_marking`). **400** on parse/validation errors |
 | `GET` | `/v1/investigations/{id}/views` | List saved OQL views (includes pinned analytical lenses whose `description` starts with `os-int:graph-lens-v1:`) |
 | `POST` | `/v1/investigations/{id}/views` | Create/update a saved view (`name`, `query`, optional `description` / `default_max_marking`). Graph/Triad **Pin Lens** stores a `GraphLensSnapshot` JSON envelope in `description` with OQL placeholder `degree >= 0` |
+| `GET` | `/v1/investigations/{id}/views/studio` | Saved Views & Workspaces Studio: KPIs, TLP-safe live match counts, kind/`q` filters. Redacts **before** evaluation. Omits views whose `default_max_marking` exceeds `max_marking`. `passive_only` / `zero_writeback` / `tlp_enforced` |
 | `GET` | `/v1/investigations/{id}/views/{name}/run` | Run a saved view (caller `max_marking` cannot widen past the view default) |
-| `DELETE` | `/v1/investigations/{id}/views/{name}` | Delete a saved view or pinned lens (**404** if missing) |
+| `POST` | `/v1/investigations/{id}/views/{name}/preview` | Read-only live evaluation (`max_marking`, optional `as_of`) with provenance, Admiralty grades, and redaction counts. **404** if the view is withheld by TLP |
+| `PATCH` | `/v1/investigations/{id}/views/{name}` | Update `name` / `description` / `query` / `default_max_marking` (UUID or name). Audits `saved_view_updated` |
+| `DELETE` | `/v1/investigations/{id}/views/{name}` | Delete a saved view or pinned lens by name or UUID (**404** if missing). Existing clients may omit `confirm` |
 | `GET` | `/v1/investigations/{id}/schema` | Per-case ontology schema page (`schema`, `configured`, optional `updated_at`). When none is set, returns an empty default schema with `configured: false` |
 | `PUT` | `/v1/investigations/{id}/schema` | Validate and persist a schema JSON body; returns saved `schema` + live `conformance` summary (**400** on invalid definition) |
 | `DELETE` | `/v1/investigations/{id}/schema` | Clear the schema (`{ "cleared": true\|false }`) |

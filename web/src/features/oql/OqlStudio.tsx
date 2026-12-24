@@ -38,6 +38,8 @@ type Props = {
   onSelectEntity: (entityId: string) => void;
   onOpenInGraph?: (entityId: string) => void;
   onHighlightInGraph?: (entityIds: string[]) => void;
+  initialQuery?: string | null;
+  initialQueryToken?: number;
 };
 
 function TelemetryTile({
@@ -73,9 +75,11 @@ export function OqlStudio({
   onSelectEntity,
   onOpenInGraph,
   onHighlightInGraph,
+  initialQuery = null,
+  initialQueryToken = 0,
 }: Props) {
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
-  const [query, setQuery] = useState(OQL_DEFAULT_QUERY);
+  const [query, setQuery] = useState(initialQuery?.trim() ? initialQuery : OQL_DEFAULT_QUERY);
   const [matches, setMatches] = useState<OqlMatch[]>([]);
   const [views, setViews] = useState<SavedView[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -111,6 +115,12 @@ export function OqlStudio({
   useEffect(() => {
     void loadViews();
   }, [loadViews]);
+
+  useEffect(() => {
+    if (initialQuery && initialQuery.trim()) {
+      setQuery(initialQuery);
+    }
+  }, [initialQuery, initialQueryToken]);
 
   const runQuery = useCallback(
     async (expression: string) => {
