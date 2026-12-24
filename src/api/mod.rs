@@ -25,10 +25,10 @@ use chrono::{DateTime, SubsecRound, Utc};
 use crate::model::{
     AchMatrix, AgentAction, Alert, AlertStatus, ArchiveExportPreview, ArchiveImportCommitReport,
     ArchiveImportPreview, AuditKind, AuditStudioOptions, AuditStudioView, BlueprintApplyReport,
-    BlueprintApplyRequest, BlueprintStudioView, CaseStudioView, CaseTimelineAxis,
-    CaseTimelineOptions, CoOccurrenceOptions, CollectorSnapshotFilter, CollectorStudioOptions,
-    CollectorStudioView, CompareEntitiesRequest, CompareEntitiesView, Confidence,
-    CorroborationReport, CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions,
+    BlueprintApplyRequest, BlueprintStudioView, BulkTriageRequest, BulkTriageView, CaseStudioView,
+    CaseTimelineAxis, CaseTimelineOptions, CoOccurrenceOptions, CollectorSnapshotFilter,
+    CollectorStudioOptions, CollectorStudioView, CompareEntitiesRequest, CompareEntitiesView,
+    Confidence, CorroborationReport, CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions,
     DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
     DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES,
     DEFAULT_MIN_COMMON_NEIGHBORS, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
@@ -59,29 +59,31 @@ use crate::model::{
     WatchEvaluationReport, WatchRule, WatchSeverity, WorkbenchAxis, WorkbenchLayoutsOptions,
     WorkbenchLayoutsView, WorkbenchRedactionSummary, Workspace, ach_matrix,
     analyze_corroboration_as_of, build_ingest_batch, build_stix_import_batch, build_stix_preview,
-    bundle_payload_text, enforce_blueprint_payload_cap, enforce_compare_payload_cap,
-    enforce_notebook_payload_cap, enforce_pathfinding_payload_cap, lock_stix_import_provenance,
-    materialize_geo_studio_as_of, parse_audit_studio_limit, parse_collector_studio_kind,
-    parse_geo_studio_radius_km, parse_ingest_provenance, parse_min_confidence,
-    parse_provenance_csv, parse_resolution_studio_entity_kind, parse_resolution_studio_min_score,
-    parse_timeline_limit, parse_tracks_csv, parse_views_studio_kind, parse_workbench_hops,
-    parse_workbench_kinds, parse_workbench_path_pair, parse_workbench_predicates,
-    parse_workbench_provenances, plan_stix_import, plan_structured_ingest, redact_investigation,
-    snapshot_as_of, validate_blueprint_apply_request, validate_compare_spec,
+    bundle_payload_text, enforce_blueprint_payload_cap, enforce_bulk_triage_payload_cap,
+    enforce_compare_payload_cap, enforce_notebook_payload_cap, enforce_pathfinding_payload_cap,
+    lock_stix_import_provenance, materialize_geo_studio_as_of, parse_audit_studio_limit,
+    parse_collector_studio_kind, parse_geo_studio_radius_km, parse_ingest_provenance,
+    parse_min_confidence, parse_provenance_csv, parse_resolution_studio_entity_kind,
+    parse_resolution_studio_min_score, parse_timeline_limit, parse_tracks_csv,
+    parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
+    parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
+    plan_stix_import, plan_structured_ingest, redact_investigation, snapshot_as_of,
+    validate_blueprint_apply_request, validate_bulk_triage_request, validate_compare_spec,
     validate_health_studio_spec, validate_investigation_schema, validate_pathfinding_spec,
     validate_schema_definition, validate_stix21_bundle, validate_temporal_replay_spec,
     validate_visual_query_spec,
 };
 use crate::query::{
-    GraphAsOfView, GraphTemporalDiffView, SearchAroundView, apply_investigation_blueprint,
-    archive_export_preview_view, archive_import_commit_view, archive_import_preview_view,
-    archive_studio_error_is_bad_request, audit_studio_error_is_not_found, audit_studio_view,
-    batch_decide_proposals, blueprint_studio_view, bridges_view, build_custody_release_payload,
-    build_dossier_export, build_notebook_export, case_studio_view, case_timeline_view,
-    centrality_view, co_occurrence_view, collector_studio_view, common_neighbors_view,
-    communities_view, compare_entities_view, compare_error_is_not_found, components_view,
-    custody_audit_view, custody_release_preview_view, custody_signature_verify_view, cycles_view,
-    decide_proposal, delta_error_is_not_found, dossier_360_error_is_not_found, dossier_360_view,
+    GraphAsOfView, GraphTemporalDiffView, SearchAroundView, apply_bulk_triage,
+    apply_investigation_blueprint, archive_export_preview_view, archive_import_commit_view,
+    archive_import_preview_view, archive_studio_error_is_bad_request,
+    audit_studio_error_is_not_found, audit_studio_view, batch_decide_proposals,
+    blueprint_studio_view, bridges_view, build_custody_release_payload, build_dossier_export,
+    build_notebook_export, case_studio_view, case_timeline_view, centrality_view,
+    co_occurrence_view, collector_studio_view, common_neighbors_view, communities_view,
+    compare_entities_view, compare_error_is_not_found, components_view, custody_audit_view,
+    custody_release_preview_view, custody_signature_verify_view, cycles_view, decide_proposal,
+    delta_error_is_not_found, dossier_360_error_is_not_found, dossier_360_view,
     dossier_preview_view, effective_view_marking, ego_diff_view, entity_merge_view,
     entity_merge_views, evaluate_watches_view, geo_studio_view, geo_view, graph_as_of_view,
     graph_temporal_diff_view, graph_workbench_view, health_studio_error_is_not_found,
@@ -629,6 +631,10 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/blueprints/apply",
             post(blueprint_apply_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/triage/batch",
+            post(bulk_triage_handler),
         )
         .route("/v1/collectors/studio", get(collector_studio_handler))
         .route(
@@ -5891,6 +5897,43 @@ async fn blueprint_apply_handler(
     let report = apply_investigation_blueprint(&mut store, investigation.id, &options)
         .map_err(ApiError::internal)?;
     Ok(Json(report))
+}
+
+async fn bulk_triage_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> ApiResult<Json<BulkTriageView>> {
+    authorize(&headers, &state.token)?;
+    enforce_bulk_triage_payload_cap(body.len())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let request: BulkTriageRequest = serde_json::from_slice(&body).map_err(|error| {
+        ApiError::bad_request(color_eyre::eyre::eyre!(
+            "malformed bulk triage JSON: {error}"
+        ))
+    })?;
+    let spec = validate_bulk_triage_request(&request).map_err(|error| {
+        if error.is_not_found() {
+            ApiError::not_found(color_eyre::eyre::eyre!(error))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!(error))
+        }
+    })?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(|_| ApiError::not_found(color_eyre::eyre::eyre!("investigation not found")))?;
+    match apply_bulk_triage(&mut store, investigation.id, &spec) {
+        Ok(view) => Ok(Json(view)),
+        Err(crate::query::BulkTriageApplyError::Plan(error)) if error.is_not_found() => {
+            Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
+        }
+        Err(crate::query::BulkTriageApplyError::Plan(error)) => {
+            Err(ApiError::bad_request(color_eyre::eyre::eyre!(error)))
+        }
+        Err(crate::query::BulkTriageApplyError::Store(error)) => Err(ApiError::internal(error)),
+    }
 }
 
 async fn collector_studio_handler(
@@ -14256,5 +14299,125 @@ mod tests {
             .await
             .expect("missing case");
         assert_eq!(missing_case.status(), reqwest::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn bulk_triage_dry_run_apply_audit_and_404s_hidden_ids() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store.create_investigation("Triage", "").expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark green");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let key = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let _visible = batch.entity(EntityKind::Domain, "visible.example", Some(key));
+        let red = batch.entity(EntityKind::Domain, "secret-red.example", Some(key));
+        batch.annotate(&red, "marking", "tlp:red");
+        store.apply_batch(context, &batch).expect("apply");
+        let loaded = store.load_investigation(investigation.id).expect("load");
+        let visible_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "visible.example")
+            .expect("visible")
+            .id;
+        let red_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "secret-red.example")
+            .expect("red")
+            .id;
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .post(format!("{base}/v1/investigations/{id}/triage/batch"))
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"entity_ids\":[\"{visible_id}\"],\"operation\":{{\"type\":\"add_tags\",\"tags\":[\"vip\"]}}}}"
+            ))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let dry = client
+            .post(format!("{base}/v1/investigations/{id}/triage/batch"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"entity_ids\":[\"{visible_id}\"],\"operation\":{{\"type\":\"add_tags\",\"tags\":[\"vip\"]}},\"marking_ceiling\":\"tlp:green\"}}"
+            ))
+            .send()
+            .await
+            .expect("dry");
+        assert_eq!(dry.status(), reqwest::StatusCode::OK);
+        let dry_bytes = dry.bytes().await.expect("dry bytes");
+        let dry_body: serde_json::Value = serde_json::from_slice(&dry_bytes).expect("dry json");
+        assert_eq!(dry_body["dry_run"], true);
+        assert_eq!(dry_body["applied"], false);
+        assert_eq!(dry_body["counts"]["changed"], 1);
+        assert!(dry_body["audit_event_id"].is_null());
+
+        let hidden = client
+            .post(format!("{base}/v1/investigations/{id}/triage/batch"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"entity_ids\":[\"{red_id}\"],\"operation\":{{\"type\":\"add_tags\",\"tags\":[\"vip\"]}},\"marking_ceiling\":\"tlp:green\"}}"
+            ))
+            .send()
+            .await
+            .expect("hidden");
+        assert_eq!(hidden.status(), reqwest::StatusCode::NOT_FOUND);
+        let hidden_text = hidden.text().await.expect("hidden text");
+        assert!(hidden_text.contains("entity does not exist in this investigation"));
+        assert!(!hidden_text.contains("secret-red.example"));
+
+        let missing_reason = client
+            .post(format!("{base}/v1/investigations/{id}/triage/batch"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"entity_ids\":[\"{visible_id}\"],\"operation\":{{\"type\":\"add_tags\",\"tags\":[\"vip\"]}},\"dry_run\":false}}"
+            ))
+            .send()
+            .await
+            .expect("reason");
+        assert_eq!(missing_reason.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let apply = client
+            .post(format!("{base}/v1/investigations/{id}/triage/batch"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"entity_ids\":[\"{visible_id}\"],\"operation\":{{\"type\":\"add_tags\",\"tags\":[\"vip\"]}},\"dry_run\":false,\"reason\":\"batch tag review\",\"marking_ceiling\":\"tlp:green\"}}"
+            ))
+            .send()
+            .await
+            .expect("apply");
+        assert_eq!(apply.status(), reqwest::StatusCode::OK);
+        let apply_bytes = apply.bytes().await.expect("apply bytes");
+        let apply_body: serde_json::Value =
+            serde_json::from_slice(&apply_bytes).expect("apply json");
+        assert_eq!(apply_body["applied"], true);
+        assert!(apply_body["audit_event_id"].as_str().is_some());
+
+        let oversized = "x".repeat(crate::model::MAX_BULK_TRIAGE_PAYLOAD_BYTES + 8);
+        let too_big = client
+            .post(format!("{base}/v1/investigations/{id}/triage/batch"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(oversized)
+            .send()
+            .await
+            .expect("oversize");
+        assert_eq!(too_big.status(), reqwest::StatusCode::BAD_REQUEST);
     }
 }

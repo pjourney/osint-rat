@@ -67,6 +67,8 @@ pub enum AuditKind {
     NotebookExport,
     /// Idempotent investigation blueprint apply (schemas, watchlists, views, hypotheses).
     BlueprintApply,
+    /// Audited multi-entity bulk triage batch (marking, tags, confidence, notes, watchlists).
+    BulkTriage,
 }
 
 impl AuditKind {
@@ -114,6 +116,7 @@ impl AuditKind {
             AuditKind::ArchiveImportCommit => "archive_import_commit",
             AuditKind::NotebookExport => "notebook_export",
             AuditKind::BlueprintApply => "blueprint_apply",
+            AuditKind::BulkTriage => "bulk_triage",
         }
     }
 
@@ -177,6 +180,7 @@ impl AuditKind {
             "blueprint_apply" | "blueprint" | "investigation_blueprint" => {
                 Ok(AuditKind::BlueprintApply)
             }
+            "bulk_triage" | "triage_batch" | "bulk_triage_batch" => Ok(AuditKind::BulkTriage),
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -225,6 +229,7 @@ impl AuditKind {
             AuditKind::ArchiveImportCommit => "archive import commit",
             AuditKind::NotebookExport => "notebook export",
             AuditKind::BlueprintApply => "blueprint apply",
+            AuditKind::BulkTriage => "bulk triage",
         }
     }
 }

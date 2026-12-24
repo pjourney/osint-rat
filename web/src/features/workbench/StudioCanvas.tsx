@@ -28,6 +28,7 @@ import { PathfindingStudio } from "../pathfinding";
 import { CompareStudio } from "../compare";
 import { TemporalReplayStudio } from "../temporalReplay";
 import { HealthStudio } from "../health";
+import { BulkTriageStudio } from "../bulkTriage";
 import { BlueprintsStudio } from "../blueprints";
 import { AuditStudio } from "../audit";
 import { LineageStudio } from "../lineage";
@@ -546,6 +547,19 @@ export function StudioCanvas(props: StudioCanvasProps) {
           onSelectEntity={props.onSelectEntity}
           onOpenDossier360={props.onOpenDossier360}
           onOpenStudio={props.onChangeView}
+        />
+      )}
+      {investigation && view === "bulkTriage" && (
+        <BulkTriageStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          entities={bundle.entities}
+          selectedEntityId={selectedEntityId}
+          onSelectEntity={props.onSelectEntity}
+          onOpenDossier360={props.onOpenDossier360}
+          onOpenStudio={props.onChangeView}
+          onRefreshCase={props.onRefreshCase}
         />
       )}
       {investigation && view === "pathfinding" && (

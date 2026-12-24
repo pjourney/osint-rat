@@ -51,6 +51,7 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "compare", label: "Open Entity Comparison Studio", hint: "side-by-side · jaccard · property diffs" },
   { id: "temporalReplay", label: "Open Temporal Replay Studio", hint: "keyframes · playback · graph evolution" },
   { id: "health", label: "Open Ontology Health Studio", hint: "scorecard · findings · coverage" },
+  { id: "bulkTriage", label: "Open Bulk Triage Studio", hint: "multi-entity · dry-run · audited apply" },
   { id: "blueprints", label: "Open Investigation Blueprints Studio", hint: "templates · dry-run · idempotent apply" },
   { id: "snapshots", label: "Open Snapshot Delta-Diffing Studio", hint: "passive collector runs" },
   {

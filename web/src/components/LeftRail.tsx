@@ -32,6 +32,7 @@ import {
   Columns2,
   History,
   Activity,
+  ListChecks,
 } from "lucide-react";
 import type { AppView } from "../api/types";
 
@@ -64,6 +65,7 @@ const ITEMS: NavItem[] = [
   { id: "compare", label: "Compare", icon: Columns2, ready: true },
   { id: "temporalReplay", label: "Replay", icon: History, ready: true },
   { id: "health", label: "Health", icon: Activity, ready: true },
+  { id: "bulkTriage", label: "Bulk Triage", icon: ListChecks, ready: true },
   { id: "blueprints", label: "Blueprints", icon: LayoutTemplate, ready: true },
   { id: "snapshots", label: "Snapshot Δ", icon: Camera, ready: true },
   { id: "playbooks", label: "Playbooks", icon: ListTree, ready: true },

@@ -62,6 +62,12 @@ use crate::model::{
     tlp_distribution, validate_batch_decide, validate_investigation_schema, verify_audit_chain,
 };
 use crate::model::{BatchDecideOutcome, BatchDecideOutcomeStatus, BatchDecideReport};
+pub use crate::model::{
+    BulkTriageCounts, BulkTriageError, BulkTriageFieldDiff, BulkTriageItemDiff,
+    BulkTriageOperation, BulkTriagePlan, BulkTriageRequest, BulkTriageSpec, BulkTriageView,
+    MAX_BULK_TRIAGE_PAYLOAD_BYTES, mark_bulk_triage_applied, plan_bulk_triage,
+    validate_bulk_triage_request,
+};
 use crate::model::{enforce_archive_payload_cap, provenance_breakdown};
 use crate::storage::{
     DEFAULT_GLOBAL_SEARCH_LIMIT, MAX_GLOBAL_SEARCH_LIMIT, NewFinding, NewPage, PLAYBOOK_AGENT_NAME,
@@ -1879,6 +1885,68 @@ pub fn health_studio_view(
 /// True when a health-studio error should be mapped to HTTP 404.
 pub fn health_studio_error_is_not_found(error: &HealthStudioError) -> bool {
     error.is_not_found()
+}
+
+/// Dry-run or audited apply of a multi-entity bulk triage batch.
+pub fn apply_bulk_triage(
+    store: &mut Store,
+    investigation_id: Uuid,
+    spec: &BulkTriageSpec,
+) -> Result<BulkTriageView, BulkTriageApplyError> {
+    let data = store
+        .load_investigation(investigation_id)
+        .map_err(BulkTriageApplyError::Store)?;
+    let plan = plan_bulk_triage(&data, spec).map_err(BulkTriageApplyError::Plan)?;
+    if spec.dry_run {
+        return Ok(plan.view);
+    }
+    let reason = spec.reason.as_deref().ok_or_else(|| {
+        BulkTriageApplyError::Plan(BulkTriageError::bad_request(
+            "reason is required when dry_run is false",
+        ))
+    })?;
+    let audit = store
+        .apply_bulk_triage_plan(investigation_id, &plan, reason)
+        .map_err(BulkTriageApplyError::Store)?;
+    Ok(mark_bulk_triage_applied(plan.view, audit.id))
+}
+
+/// Apply failure: planner 400/404 versus store internals.
+#[derive(Debug)]
+pub enum BulkTriageApplyError {
+    Plan(BulkTriageError),
+    Store(color_eyre::eyre::Report),
+}
+
+impl std::fmt::Display for BulkTriageApplyError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BulkTriageApplyError::Plan(error) => write!(formatter, "{error}"),
+            BulkTriageApplyError::Store(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for BulkTriageApplyError {}
+
+/// True when a bulk-triage error should be mapped to HTTP 404.
+pub fn bulk_triage_error_is_not_found(error: &BulkTriageError) -> bool {
+    error.is_not_found()
+}
+
+/// Validates a bulk-triage request for CLI/API callers.
+pub fn validate_bulk_triage(
+    request: &BulkTriageRequest,
+) -> Result<BulkTriageSpec, BulkTriageError> {
+    validate_bulk_triage_request(request)
+}
+
+/// Plans a bulk-triage batch without writing. Used by tests and dry-run.
+pub fn plan_bulk_triage_view(
+    data: &crate::model::InvestigationData,
+    spec: &BulkTriageSpec,
+) -> Result<BulkTriagePlan, BulkTriageError> {
+    plan_bulk_triage(data, spec)
 }
 
 /// Read-only temporal replay and graph evolution. Never writes SQLite.

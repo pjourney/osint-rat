@@ -92,6 +92,8 @@ import type {
   TemporalReplayView,
   HealthStudioQuery,
   OntologyHealthView,
+  BulkTriageRequest,
+  BulkTriageView,
   AuditStudioView,
   BlueprintApplyReport,
   BlueprintApplyRequest,
@@ -1508,6 +1510,19 @@ export class ApiClient {
     const suffix = params.toString();
     return this.getJson<OntologyHealthView>(
       `/v1/investigations/${encodeURIComponent(id)}/health/studio${suffix ? `?${suffix}` : ""}`,
+      signal,
+    );
+  }
+
+  async bulkTriageBatch(
+    id: string,
+    body: BulkTriageRequest,
+    signal?: AbortSignal,
+  ): Promise<BulkTriageView> {
+    return this.sendJson<BulkTriageView>(
+      `/v1/investigations/${encodeURIComponent(id)}/triage/batch`,
+      "POST",
+      body,
       signal,
     );
   }
