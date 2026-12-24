@@ -46,7 +46,7 @@ import type { OverlayFlags } from "./features/graph";
 import { IntelWorkbench } from "./features/intel";
 import { OqlStudio } from "./features/oql";
 import { pendingCount, ProposalQueue } from "./features/proposals";
-import { TimelineView } from "./features/timeline";
+import { CaseTimelineStudio } from "./features/timeline";
 import {
   MissionControlView,
   type MissionControlDeepLink,
@@ -598,17 +598,31 @@ export default function App() {
               />
             )}
             {activeInvestigation && view === "timeline" && (
-              <TimelineView
-                events={bundle.events}
-                findings={bundle.findings}
-                sources={bundle.sources}
+              <CaseTimelineStudio
+                client={client}
+                caseId={activeInvestigation.id}
+                caseMarking={activeInvestigation.marking}
                 entities={bundle.entities}
                 onSelectEntity={setSelectedEntityId}
+                onOpenInGraph={(entityId) => {
+                  setSelectedEntityId(entityId);
+                  setView("graph");
+                  setSearchAroundRequest({ entityId });
+                  setFitRequestToken((value) => value + 1);
+                }}
+                onHighlightInGraph={(entityIds) => {
+                  if (entityIds.length === 0) {
+                    return;
+                  }
+                  setSelectedEntityId(entityIds[0] ?? null);
+                  setView("graph");
+                  setOqlHighlightRequest({ entityIds });
+                  setFitRequestToken((value) => value + 1);
+                }}
                 onInspectGraphAsOf={(iso) => {
                   setGraphAsOf(iso);
                   setView("graph");
                 }}
-                onAddFinding={() => setAuthoringKind("finding")}
               />
             )}
             {activeInvestigation && view === "audit" && (

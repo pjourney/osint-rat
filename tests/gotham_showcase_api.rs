@@ -1002,6 +1002,22 @@ async fn gotham_showcase_ui_api_smoke_suite() {
         &dossier_html[..dossier_html.len().min(400)]
     );
 
+    let (status, timeline) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/timeline?limit=100"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{timeline}");
+    assert!(timeline["events"].as_array().is_some(), "{timeline}");
+    assert!(timeline["track_counts"].is_object(), "{timeline}");
+    assert!(timeline["buckets"].as_array().is_some(), "{timeline}");
+    assert!(
+        timeline["total_matching"].as_u64().unwrap_or(0) > 0,
+        "showcase timeline should be non-empty: {timeline}"
+    );
+
     let spa = client.get(format!("{base}/")).send().await.expect("spa");
     assert_eq!(spa.status(), reqwest::StatusCode::OK);
     let content_type = spa
@@ -1179,4 +1195,157 @@ async fn gotham_showcase_watch_alert_triage_lifecycle() {
         .await
         .expect("delete");
     assert_eq!(deleted.status(), reqwest::StatusCode::OK);
+}
+
+#[tokio::test]
+async fn gotham_showcase_case_timeline_studio_api() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let token = "gotham-timeline-token";
+    let (store, case_id) = import_showcase_store(directory.path());
+    let router = router_with_ui(
+        store,
+        token,
+        "127.0.0.1".into(),
+        Some(case_id.clone()),
+        true,
+    );
+    let base = spawn_router(router).await;
+    let client = reqwest::Client::new();
+    let case = case_id.as_str();
+
+    let (status, body) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/timeline?order=desc&limit=250"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{body}");
+    let events = body["events"].as_array().expect("events");
+    assert!(!events.is_empty(), "multi-track timeline empty: {body}");
+    assert!(body["track_counts"]["observation"].as_u64().is_some());
+    assert!(body["track_counts"]["snapshot"].as_u64().unwrap_or(0) >= 1);
+    assert!(!body["buckets"].as_array().expect("buckets").is_empty());
+    assert_eq!(body["axis"], "recorded");
+    assert_eq!(body["order"], "desc");
+
+    let (status, recorded) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/timeline?axis=recorded&tracks=snapshot&limit=50"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{recorded}");
+    assert!(
+        recorded["events"]
+            .as_array()
+            .expect("events")
+            .iter()
+            .all(|event| event["track"] == "snapshot"),
+        "{recorded}"
+    );
+
+    let (status, valid_axis) = get_json(
+        &client,
+        &base,
+        token,
+        &format!(
+            "/v1/investigations/{case}/timeline?axis=valid&tracks=observation,assertion&limit=50"
+        ),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{valid_axis}");
+    assert!(
+        valid_axis["events"]
+            .as_array()
+            .expect("events")
+            .iter()
+            .all(|event| {
+                event["timestamp_kind"] == "valid" || event["timestamp_kind"] == "recorded"
+            }),
+        "{valid_axis}"
+    );
+
+    let (status, entities) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/entities"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let entity_id = entities["entities"][0]["id"].as_str().expect("entity id");
+    let (status, focused) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/timeline?entity_id={entity_id}&limit=100"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{focused}");
+    for event in focused["events"].as_array().expect("events") {
+        let ids = event["entity_ids"].as_array().expect("entity_ids");
+        assert!(
+            ids.iter().any(|id| id.as_str() == Some(entity_id)),
+            "entity filter leaked unrelated event: {event}"
+        );
+    }
+
+    let (status, redacted) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/timeline?max_marking=tlp:clear&limit=250"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{redacted}");
+    let clear_total = redacted["total_matching"].as_u64().unwrap_or(0);
+    let full_total = body["total_matching"].as_u64().unwrap_or(0);
+    assert!(
+        clear_total <= full_total,
+        "tlp:clear ceiling must not expand timeline ({clear_total} > {full_total})"
+    );
+    for event in redacted["events"].as_array().expect("events") {
+        let marking = event["marking"].as_str().unwrap_or_default();
+        assert!(
+            marking == "tlp:clear" || marking == "unmarked",
+            "ceiling leak: {event}"
+        );
+    }
+
+    let (status, missing) = get_json(
+        &client,
+        &base,
+        token,
+        "/v1/investigations/00000000-0000-0000-0000-000000000099/timeline",
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{missing}");
+
+    // Empty store must not resolve the showcase case id (cross-store isolation).
+    let empty_store = Store::open_in_memory().expect("empty store");
+    let empty_router = router_with_ui(empty_store, token, "127.0.0.1".into(), None, true);
+    let empty_base = spawn_router(empty_router).await;
+    let (status, cross) = get_json(
+        &client,
+        &empty_base,
+        token,
+        &format!("/v1/investigations/{case}/timeline"),
+    )
+    .await;
+    assert_eq!(
+        status,
+        reqwest::StatusCode::NOT_FOUND,
+        "cross-investigation isolation failed: {cross}"
+    );
+
+    let (status, bad_axis) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/timeline?axis=sideways"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{bad_axis}");
 }

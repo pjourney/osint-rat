@@ -10,34 +10,35 @@ use uuid::Uuid;
 
 use crate::model::{
     AbsorbedEntitySnapshot, AgentAction, AuditChainHealth, BridgesReport, CaseOperationalSummary,
-    CentralityReport, CentralitySort, ChangedProperty, CoOccurrenceOptions, CoOccurrenceReport,
-    CollectorSnapshot, CollectorSnapshotFilter, CommonNeighborsReport, CommunityReport,
-    ComponentsReport, Confidence, CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions,
-    CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
-    DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, DossierComposeResult, DossierExportError,
-    DossierExportView, DossierFormat, DossierRequest, EgoDiffOptions, EgoDiffReport, Entity,
-    EntityKind, EntityMergeRecord, EntityMergeStatus, InvestigationData, LinkPredictError,
-    LinkPredictOptions, LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence,
-    MotifError, MotifsOptions, MotifsReport, ObjectExplorerPivotSummary, ObjectExplorerView,
-    ObjectView, OntologySchema, OperationsKpis, OperationsOverviewView, OqlEvalContext, OqlMatch,
-    PageKind, PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport,
-    PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport, PropertyConflict, Proposal,
-    ProposalStatus, Provenance, RecentAuditActivityItem, RedactionCounts, RedactionManifest,
-    RefKind, Relationship, ReleaseExportView, ReleasePreviewView, SchemaConformanceReport,
-    SchemaValidationOptions, SearchAroundQuery, SearchAroundResult, SearchItemKind,
-    ShortestPathsReport, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis,
-    TemporalQuery, Timestamp, UnmergeResult, WatchCondition, WatchEvaluationReport, Workspace,
-    build_dossier_export_payload, build_intelligence_dossier, build_match_query,
-    build_object_explorer_for_entity, build_schema_conformance_report,
-    case_exceeds_release_ceiling, case_overlaps, centrality_report, co_occurrence_report,
-    common_neighbors, connected_components, cross_case_matrix, cross_case_overlaps,
-    custody_audit_report_view, detect_communities, detect_cycles, detect_motifs,
-    detect_property_conflicts, diff_graph_as_of, diff_snapshot, dossier_filename, ego_diff,
-    evaluate_oql, find_bridges_and_articulations, list_collector_snapshots, marking_from_fields,
-    parse_oql, pattern_of_life_report, payload_sha256_hex, pivot_lookup, predict_missing_links,
-    redact_investigation, release_filename, release_preview_view, search_around, shortest_paths,
-    signature_verify_view, snapshot_as_of, stricter_marking, suggest_resolutions,
-    summarize_pivot_for_case, validate_investigation_schema, verify_audit_chain,
+    CaseTimelineOptions, CaseTimelineReport, CentralityReport, CentralitySort, ChangedProperty,
+    CoOccurrenceOptions, CoOccurrenceReport, CollectorSnapshot, CollectorSnapshotFilter,
+    CommonNeighborsReport, CommunityReport, ComponentsReport, Confidence, CustodyAuditReportView,
+    CustodyReleaseFormat, CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS,
+    DEFAULT_MIN_CASES, DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, DossierComposeResult,
+    DossierExportError, DossierExportView, DossierFormat, DossierRequest, EgoDiffOptions,
+    EgoDiffReport, Entity, EntityKind, EntityMergeRecord, EntityMergeStatus, InvestigationData,
+    LinkPredictError, LinkPredictOptions, LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking,
+    MatchEvidence, MotifError, MotifsOptions, MotifsReport, ObjectExplorerPivotSummary,
+    ObjectExplorerView, ObjectView, OntologySchema, OperationsKpis, OperationsOverviewView,
+    OqlEvalContext, OqlMatch, PageKind, PageRankParams, PathDirection, PatternOfLifeOptions,
+    PatternOfLifeReport, PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport,
+    PropertyConflict, Proposal, ProposalStatus, Provenance, RecentAuditActivityItem,
+    RedactionCounts, RedactionManifest, RefKind, Relationship, ReleaseExportView,
+    ReleasePreviewView, SchemaConformanceReport, SchemaValidationOptions, SearchAroundQuery,
+    SearchAroundResult, SearchItemKind, ShortestPathsReport, SignatureVerifyView, SnapshotDelta,
+    SnapshotDeltaOptions, TemporalAxis, TemporalQuery, Timestamp, UnmergeResult, WatchCondition,
+    WatchEvaluationReport, Workspace, build_case_timeline, build_dossier_export_payload,
+    build_intelligence_dossier, build_match_query, build_object_explorer_for_entity,
+    build_schema_conformance_report, case_exceeds_release_ceiling, case_overlaps,
+    centrality_report, co_occurrence_report, common_neighbors, connected_components,
+    cross_case_matrix, cross_case_overlaps, custody_audit_report_view, detect_communities,
+    detect_cycles, detect_motifs, detect_property_conflicts, diff_graph_as_of, diff_snapshot,
+    dossier_filename, ego_diff, evaluate_oql, find_bridges_and_articulations,
+    list_collector_snapshots, marking_from_fields, parse_oql, pattern_of_life_report,
+    payload_sha256_hex, pivot_lookup, predict_missing_links, redact_investigation,
+    release_filename, release_preview_view, search_around, shortest_paths, signature_verify_view,
+    snapshot_as_of, stricter_marking, suggest_resolutions, summarize_pivot_for_case,
+    validate_investigation_schema, verify_audit_chain,
 };
 use crate::storage::{
     DEFAULT_GLOBAL_SEARCH_LIMIT, MAX_GLOBAL_SEARCH_LIMIT, NewFinding, NewPage, PLAYBOOK_AGENT_NAME,
@@ -1925,6 +1926,16 @@ pub fn snapshot_delta_view(
     options: SnapshotDeltaOptions,
 ) -> Result<SnapshotDelta, DeltaError> {
     diff_snapshot(data, &options)
+}
+
+/// Unified multi-track case timeline (`GET …/timeline`). Pure; no SQLite.
+///
+/// Callers must apply `as_of` / `known_at` and marking-ceiling redaction before invoking.
+pub fn case_timeline_view(
+    data: &InvestigationData,
+    options: &CaseTimelineOptions,
+) -> CaseTimelineReport {
+    build_case_timeline(data, options)
 }
 
 /// Deterministic geospatial intelligence view (`GET …/geo`). Pure; no SQLite.

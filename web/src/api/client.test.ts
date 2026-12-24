@@ -852,6 +852,28 @@ describe("ApiClient", () => {
 
   it("calls snapshots list and diff with query contracts", async () => {
     const fetchImpl = vi.fn(async (url: string) => {
+      if (String(url).includes("/timeline")) {
+        return new Response(
+          JSON.stringify({
+            events: [],
+            total_matching: 0,
+            truncated: false,
+            limit: 100,
+            axis: "valid",
+            order: "asc",
+            track_counts: {
+              observation: 0,
+              assertion: 0,
+              relationship: 0,
+              snapshot: 0,
+              watch_trigger: 0,
+              audit: 0,
+            },
+            buckets: [],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
       if (String(url).includes("/snapshots/diff")) {
         return new Response(
           JSON.stringify({
@@ -915,6 +937,23 @@ describe("ApiClient", () => {
     });
     expect(listed.snapshots).toHaveLength(1);
     expect(listed.snapshots[0]?.collector).toBe("dns");
+    const timeline = await client.getCaseTimeline("case", {
+      maxMarking: "tlp:green",
+      axis: "valid",
+      tracks: "observation,audit",
+      provenance: "COL,EXT",
+      entityId: "ent-1",
+      from: "2024-01-01T00:00:00Z",
+      to: "2024-12-01T00:00:00Z",
+      limit: 100,
+      order: "asc",
+    });
+    expect(timeline.axis).toBe("valid");
+    expect(timeline.events).toEqual([]);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/timeline?max_marking=tlp%3Agreen&axis=valid&tracks=observation%2Caudit&provenance=COL%2CEXT&entity_id=ent-1&from=2024-01-01T00%3A00%3A00Z&to=2024-12-01T00%3A00%3A00Z&limit=100&order=asc",
+      expect.objectContaining({ method: "GET" }),
+    );
     const delta = await client.diffSnapshots("case", {
       from: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
       to: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",

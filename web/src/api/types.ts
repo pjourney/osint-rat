@@ -388,6 +388,67 @@ export interface RunViewResponse {
   matches: OqlMatch[];
 }
 
+export type TimelineTrack =
+  | "observation"
+  | "assertion"
+  | "relationship"
+  | "snapshot"
+  | "watch_trigger"
+  | "audit";
+
+export type TimelineAxis = "recorded" | "valid";
+
+export type TimelineOrder = "desc" | "asc";
+
+export type TimelineTimestampKind = "recorded" | "valid";
+
+export type TimelineProvenanceBadge = "COL" | "EXT" | "ANL" | "AI";
+
+export interface CaseTimelineEvent {
+  id: string;
+  track: TimelineTrack;
+  timestamp: string;
+  recorded_at: string;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  timestamp_kind: TimelineTimestampKind;
+  title: string;
+  summary: string;
+  provenance?: string | null;
+  marking: string;
+  entity_ids: string[];
+  source_id?: string | null;
+  metadata: Record<string, string>;
+}
+
+export interface TimelineTrackCounts {
+  observation: number;
+  assertion: number;
+  relationship: number;
+  snapshot: number;
+  watch_trigger: number;
+  audit: number;
+}
+
+export interface TimelineHistogramBucket {
+  start: string;
+  end: string;
+  label: string;
+  count: number;
+  track_counts: TimelineTrackCounts;
+}
+
+export interface CaseTimelineReport {
+  events: CaseTimelineEvent[];
+  total_matching: number;
+  truncated: boolean;
+  limit: number;
+  axis: TimelineAxis;
+  order: TimelineOrder;
+  track_counts: TimelineTrackCounts;
+  buckets: TimelineHistogramBucket[];
+}
+
 export interface ActiveSpan {
   first: string;
   last: string;
