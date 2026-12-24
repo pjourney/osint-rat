@@ -755,7 +755,7 @@ fn find_triangles(
         }
         let _ = index;
     }
-    triangles.sort_by(|left, right| left.entity_ids.cmp(&right.entity_ids));
+    triangles.sort_by_key(|left| left.entity_ids);
     triangles.truncate(max_motifs);
     triangles
 }
