@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use rand_core::OsRng;
+use getrandom::{SysRng, rand_core::UnwrapErr};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -283,7 +283,7 @@ pub fn generate_keypair(
     {
         fs::create_dir_all(parent)?;
     }
-    let signing_key = SigningKey::generate(&mut OsRng);
+    let signing_key = SigningKey::generate(&mut UnwrapErr(SysRng));
     let verifying_key = signing_key.verifying_key();
     let public_bytes = verifying_key.to_bytes();
     let public_key_hex = hex::encode(public_bytes);
