@@ -224,6 +224,41 @@ async fn gotham_showcase_ui_api_smoke_suite() {
             .is_empty(),
         "link predictions"
     );
+    assert_eq!(predict["analytical_lead_only"], true, "{predict}");
+    assert_eq!(predict["never_auto_link"], true, "{predict}");
+    assert_eq!(predict["never_writes_store"], true, "{predict}");
+    assert!(
+        predict["predictions"][0]["preferential_attachment"]
+            .as_f64()
+            .is_some(),
+        "preferential_attachment metric: {predict}"
+    );
+
+    let (status, predict_ceiling) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/graph/predict?max_marking=tlp:clear&limit=10"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{predict_ceiling}");
+    assert!(
+        predict_ceiling["predictions"].is_array(),
+        "{predict_ceiling}"
+    );
+
+    let (status, predict_bad_marking) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/graph/predict?max_marking=not-a-marking"),
+    )
+    .await;
+    assert_eq!(
+        status,
+        reqwest::StatusCode::BAD_REQUEST,
+        "{predict_bad_marking}"
+    );
 
     let (status, as_of) = get_json(
         &client,

@@ -265,6 +265,28 @@
         }
       }
     },
+    "/v1/investigations/{id}/graph/predict": {
+      "get": {
+        "summary": "Deterministic missing-edge link prediction (Adamic–Adar / Jaccard / preferential attachment). Analytical ANL leads only — never auto-links, never writes the store.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "entity_id", "in": "query", "schema": { "type": "string" }, "description": "Optional focus entity (UUID, short ref, or label)" },
+          { "name": "min_common", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 1 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 20 } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" }, "description": "TLP ceiling; redacts before analysis" }
+        ],
+        "responses": {
+          "200": {
+            "description": "LinkPredictionReport with analytical_lead_only, never_auto_link, and never_writes_store always true"
+          },
+          "400": { "description": "Invalid limit / min_common / as_of / known_at / max_marking" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or entity" }
+        }
+      }
+    },
     "/v1/investigations/{id}/graph/components": {
       "get": {
         "summary": "Weakly connected components",

@@ -290,6 +290,7 @@ function createClient(overrides: Partial<ApiClient> = {}): ApiClient {
           adamic_adar: 1.442695,
           jaccard: 0.5,
           common_neighbors: 1,
+          preferential_attachment: 4,
           shared_neighbor_ids: ["e1"],
           shared_neighbor_labels: ["Example"],
           provenance: "ANL" as const,
@@ -303,6 +304,7 @@ function createClient(overrides: Partial<ApiClient> = {}): ApiClient {
       candidate_count: 1,
       analytical_lead_only: true as const,
       never_auto_link: true as const,
+      never_writes_store: true as const,
     })),
     graphAsOf: vi.fn(async () => ({
       valid_at: "2024-01-01T00:00:00Z",

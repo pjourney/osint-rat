@@ -749,6 +749,18 @@ export default function App() {
                   setView("graph");
                   setSearchAroundRequest({ entityId });
                 }}
+                onHighlightInGraph={(entityIds) => {
+                  if (entityIds.length === 0) {
+                    return;
+                  }
+                  setSelectedEntityId(entityIds[0] ?? null);
+                  setView("graph");
+                  setOqlHighlightRequest({ entityIds });
+                  setFitRequestToken((value) => value + 1);
+                }}
+                onOpenHypotheses={() => {
+                  setView("ach");
+                }}
               />
             )}
             {activeInvestigation && view === "dossier" && (

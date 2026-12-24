@@ -139,6 +139,20 @@ function createClient(overrides: Partial<ApiClient> = {}): ApiClient {
     coOccurrence: vi.fn(async () => cooccur),
     pivotOverlaps: vi.fn(async () => pivot),
     pivotMatrix: vi.fn(async () => ({ cases: [], pairs: [], bridges: [] })),
+    graphPredict: vi.fn(async () => ({
+      predictions: [],
+      entity_id: null,
+      min_common_neighbors: 1,
+      limit: 20,
+      rank_by: "adamic_adar" as const,
+      candidate_count: 0,
+      analytical_lead_only: true as const,
+      never_auto_link: true as const,
+      never_writes_store: true as const,
+    })),
+    createHypothesis: vi.fn(async () => {
+      throw new Error("unexpected createHypothesis");
+    }),
     ...overrides,
   } as unknown as ApiClient;
 }
@@ -215,6 +229,59 @@ describe("IntelWorkbench", () => {
 
     await user.click(screen.getByTestId("pivot-local-e1"));
     expect(onSelectEntity).toHaveBeenCalledWith("e1");
+  });
+
+  it("hosts Link Prediction studio on Link Discovery tab", async () => {
+    const user = userEvent.setup();
+    const graphPredict = vi.fn(async () => ({
+      predictions: [
+        {
+          from_id: "e1",
+          to_id: "e2",
+          from_label: "Example",
+          to_label: "192.0.2.1",
+          from_kind: "domain",
+          to_kind: "ip",
+          adamic_adar: 1.8,
+          jaccard: 0.5,
+          common_neighbors: 2,
+          preferential_attachment: 6,
+          shared_neighbor_ids: ["e9"],
+          shared_neighbor_labels: ["Pivot"],
+          provenance: "ANL" as const,
+          rationale: "2 shared neighbors: Pivot",
+        },
+      ],
+      entity_id: null,
+      min_common_neighbors: 1,
+      limit: 20,
+      rank_by: "adamic_adar" as const,
+      candidate_count: 1,
+      analytical_lead_only: true as const,
+      never_auto_link: true as const,
+      never_writes_store: true as const,
+    }));
+    const onHighlightInGraph = vi.fn();
+    render(
+      <IntelWorkbench
+        client={createClient({ graphPredict })}
+        caseId="c1"
+        entities={entities}
+        onSelectEntity={vi.fn()}
+        onHighlightInGraph={onHighlightInGraph}
+      />,
+    );
+
+    await user.click(screen.getByTestId("intel-tab-predict"));
+    await waitFor(() => {
+      expect(screen.getByTestId("intel-predict-pane")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("link-prediction-studio")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId("predict-card-e1:e2")).toBeInTheDocument();
+    });
+    await user.click(screen.getByTestId("predict-highlight-e1:e2"));
+    expect(onHighlightInGraph).toHaveBeenCalledWith(["e1", "e2", "e9"]);
   });
 
   it("opens bridge matrix tab and forwards occurrence jumps", async () => {
