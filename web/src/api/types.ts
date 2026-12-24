@@ -968,7 +968,8 @@ export type AppView =
   | "notebook"
   | "lineage"
   | "queryBuilder"
-  | "dossier360";
+  | "dossier360"
+  | "pathfinding";
 
 export type PortfolioSortKey = "risk" | "entities" | "alerts" | "proposals" | "name";
 
@@ -3386,6 +3387,90 @@ export interface Dossier360View {
   merges: Dossier360MergeHit[];
   citation: Dossier360Citation;
   visible_entities: Dossier360Neighbor[];
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
+}
+
+export type PathWeightMode = "hops" | "confidence" | "provenance_weighted";
+
+export interface PathfindingEntity {
+  id: string;
+  kind: string;
+  label: string;
+  value: string;
+  marking: Marking;
+  provenance: string;
+  provenance_badge: string;
+}
+
+export interface PathfindingEdge {
+  relationship_id: string;
+  from_id: string;
+  to_id: string;
+  predicate: string;
+  confidence: string;
+  provenance: string;
+  provenance_badge: string;
+  reversed: boolean;
+  weight: number;
+}
+
+export interface PathfindingPath {
+  rank: number;
+  hop_count: number;
+  total_weight: number;
+  min_confidence: string;
+  worst_provenance: string;
+  has_ai_dependency: boolean;
+  nodes: PathfindingEntity[];
+  edges: PathfindingEdge[];
+}
+
+export interface PathfindingChokepoint {
+  entity: PathfindingEntity;
+  path_count: number;
+  path_coverage_ratio: number;
+  is_mandatory_chokepoint: boolean;
+}
+
+export interface PathfindingSpec {
+  source_entity_id: string;
+  target_entity_id: string;
+  max_hops?: number;
+  max_paths?: number;
+  direction?: PathDirection;
+  weight_mode?: PathWeightMode;
+  allowed_predicates?: string[];
+  exclude_entity_ids?: string[];
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
+  as_of?: string;
+  known_at?: string;
+}
+
+export interface PathfindingView {
+  case_id: string;
+  case_name: string;
+  effective_marking: Marking;
+  marking_ceiling?: Marking | null;
+  as_of?: string | null;
+  known_at?: string | null;
+  source: PathfindingEntity;
+  target: PathfindingEntity;
+  direction: PathDirection;
+  weight_mode: PathWeightMode;
+  max_hops: number;
+  max_paths: number;
+  allowed_predicates: string[];
+  exclude_entity_ids: string[];
+  paths: PathfindingPath[];
+  chokepoints: PathfindingChokepoint[];
+  min_edge_cut: number;
+  min_vertex_cut: number;
+  mandatory_cut_vertices: PathfindingEntity[];
+  visible_entities: PathfindingEntity[];
+  available_predicates: string[];
   passive_only: boolean;
   zero_writeback: boolean;
   tlp_enforced: boolean;

@@ -104,6 +104,7 @@ const INSPECTOR_VIEWS: ReadonlySet<AppView> = new Set([
   "notebook",
   "lineage",
   "dossier360",
+  "pathfinding",
   "snapshots",
   "playbooks",
   "proposals",
@@ -710,6 +711,19 @@ export default function App() {
         onEgoDiff={(entityId) => {
           setEgoDiffRequest({ entityId });
         }}
+        onFindPaths={(entityId) => {
+          setPathSourceId(entityId);
+          setSelectedEntityId(entityId);
+          setSplit((current) =>
+            pane === "secondary" ? setSecondaryView(current, "pathfinding") : setPrimaryView(current, "pathfinding"),
+          );
+        }}
+        onOpenDossier360={(entityId) => {
+          setSelectedEntityId(entityId);
+          setSplit((current) =>
+            pane === "secondary" ? setSecondaryView(current, "dossier360") : setPrimaryView(current, "dossier360"),
+          );
+        }}
       />
     );
   };
@@ -864,6 +878,11 @@ export default function App() {
             onOpenDossier360={(entityId) => {
               setSelectedEntityId(entityId);
               setView("dossier360");
+            }}
+            onFindPaths={(entityId) => {
+              setSelectedEntityId(entityId);
+              setPathSourceId(entityId);
+              setView("pathfinding");
             }}
           />
         </div>

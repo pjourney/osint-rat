@@ -155,6 +155,7 @@ describe("Dossier360Studio", () => {
         onSelectEntity={onSelectEntity}
         onOpenInGraph={vi.fn()}
         onOpenLineage={vi.fn()}
+        onFindPaths={vi.fn()}
       />,
     );
     await waitFor(() => {

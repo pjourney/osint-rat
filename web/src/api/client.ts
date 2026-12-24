@@ -84,6 +84,8 @@ import type {
   ViewsStudioPreview,
   ViewsStudioView,
   Dossier360View,
+  PathfindingSpec,
+  PathfindingView,
   LineageStudioView,
   VisualQueryResultView,
   VisualQuerySpec,
@@ -1328,6 +1330,19 @@ export class ApiClient {
     const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<Dossier360View>(
       `/v1/investigations/${encodeURIComponent(id)}/entities/${encodeURIComponent(entityId)}/dossier-360${suffix}`,
+      signal,
+    );
+  }
+
+  async analyzePathfinding(
+    id: string,
+    spec: PathfindingSpec,
+    signal?: AbortSignal,
+  ): Promise<PathfindingView> {
+    return this.sendJson<PathfindingView>(
+      `/v1/investigations/${encodeURIComponent(id)}/pathfinding/analyze`,
+      "POST",
+      spec,
       signal,
     );
   }

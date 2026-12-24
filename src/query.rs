@@ -27,11 +27,12 @@ use crate::model::{
     MotifError, MotifsOptions, MotifsReport, NotebookDocumentInput, NotebookPreviewView,
     NotebookRequest, ObjectExplorerPivotSummary, ObjectExplorerView, ObjectView, OntologySchema,
     OperationsKpis, OperationsOverviewView, OqlEvalContext, OqlMatch, PageKind, PageRankParams,
-    PathDirection, PatternOfLifeOptions, PatternOfLifeReport, PivotLookupReport, PivotMatrixReport,
-    PivotOptions, PivotReport, PortfolioMatrixView, PortfolioSort, PortfolioVisibleCase,
-    PropertyConflict, Proposal, ProposalStatus, ProposalStudioOptions, ProposalStudioView,
-    Provenance, RecentAuditActivityItem, RedactionCounts, RedactionManifest, RefKind, Relationship,
-    ReleaseExportView, ReleasePreviewView, ResolutionStudioOptions, ResolutionStudioView,
+    PathDirection, PathfindingError, PathfindingSpec, PathfindingView, PatternOfLifeOptions,
+    PatternOfLifeReport, PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport,
+    PortfolioMatrixView, PortfolioSort, PortfolioVisibleCase, PropertyConflict, Proposal,
+    ProposalStatus, ProposalStudioOptions, ProposalStudioView, Provenance, RecentAuditActivityItem,
+    RedactionCounts, RedactionManifest, RefKind, Relationship, ReleaseExportView,
+    ReleasePreviewView, ResolutionStudioOptions, ResolutionStudioView,
     STUDIO_ARCHIVE_FORMAT_VERSION, SavedView, SchemaConformanceReport, SchemaValidationOptions,
     SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
     SidecarManifestValidationReport, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
@@ -1822,6 +1823,22 @@ pub fn dossier_360_view(
 
 /// True when a dossier 360 error should be mapped to HTTP 404.
 pub fn dossier_360_error_is_not_found(error: &Dossier360Error) -> bool {
+    error.is_not_found()
+}
+
+/// Read-only K-shortest paths and flow chokepoint analysis. Never writes SQLite.
+///
+/// Applies optional `as_of` / `known_at` then marking-ceiling redaction before
+/// resolving endpoints or walking edges.
+pub fn pathfinding_view(
+    data: &InvestigationData,
+    spec: &PathfindingSpec,
+) -> Result<PathfindingView, PathfindingError> {
+    crate::model::analyze_pathfinding(data, spec)
+}
+
+/// True when a pathfinding error should be mapped to HTTP 404.
+pub fn pathfinding_error_is_not_found(error: &PathfindingError) -> bool {
     error.is_not_found()
 }
 
