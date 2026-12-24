@@ -311,6 +311,8 @@ pub fn render_snapshot_delta_markdown(delta: &SnapshotDelta) -> String {
     lines.push(String::new());
     lines.push("## Counts".to_string());
     lines.push(String::new());
+    lines.push("| Metric | Count |".to_string());
+    lines.push("| --- | ---: |".to_string());
     lines.push(format!(
         "| appeared entities | {} |",
         delta.counts.appeared_entities
@@ -692,7 +694,9 @@ impl SideView {
             if assertion.source_id != Some(source_id) {
                 continue;
             }
-            if data.is_absorbed(assertion.entity_id) || !assertion.is_active() {
+            // Include superseded rows: a later head run may supersede a base assertion, but
+            // source-run diffs must still see the base value for drift (`base_values` → `head_values`).
+            if data.is_absorbed(assertion.entity_id) {
                 continue;
             }
             let key = (assertion.entity_id, assertion.key.clone());
@@ -918,16 +922,20 @@ fn build_delta(
     sort_relationships(&mut appeared_relationships);
     sort_relationships(&mut disappeared_relationships);
 
-    let base_assertion_ids: BTreeSet<Uuid> = base.assertions.keys().copied().collect();
-    let head_assertion_ids: BTreeSet<Uuid> = head.assertions.keys().copied().collect();
-    let mut added_assertions: Vec<DeltaAssertion> = head_assertion_ids
-        .difference(&base_assertion_ids)
-        .filter_map(|id| head.assertions.get(id))
+    // Diff by semantic fact (entity_id, key, value), not assertion UUID, so a later
+    // collector run that re-asserts the same value does not look like remove+add drift.
+    let base_facts = assertion_facts(&base.assertions);
+    let head_facts = assertion_facts(&head.assertions);
+    let mut added_assertions: Vec<DeltaAssertion> = head_facts
+        .keys()
+        .filter(|fact| !base_facts.contains_key(*fact))
+        .filter_map(|fact| head_facts.get(fact))
         .map(delta_assertion)
         .collect();
-    let mut removed_assertions: Vec<DeltaAssertion> = base_assertion_ids
-        .difference(&head_assertion_ids)
-        .filter_map(|id| base.assertions.get(id))
+    let mut removed_assertions: Vec<DeltaAssertion> = base_facts
+        .keys()
+        .filter(|fact| !head_facts.contains_key(*fact))
+        .filter_map(|fact| base_facts.get(fact))
         .map(delta_assertion)
         .collect();
     sort_assertions(&mut added_assertions);
@@ -1035,6 +1043,30 @@ fn delta_assertion(assertion: &PropertyAssertion) -> DeltaAssertion {
         source_id: assertion.source_id,
         admiralty: assertion.admiralty,
     }
+}
+
+/// Semantic assertion identity for add/remove diffs (stable across re-observation UUIDs).
+type AssertionFact = (Uuid, String, String);
+
+fn assertion_facts(
+    assertions: &BTreeMap<Uuid, PropertyAssertion>,
+) -> BTreeMap<AssertionFact, PropertyAssertion> {
+    let mut facts: BTreeMap<AssertionFact, PropertyAssertion> = BTreeMap::new();
+    for assertion in assertions.values() {
+        let fact = (
+            assertion.entity_id,
+            assertion.key.clone(),
+            assertion.value.clone(),
+        );
+        // Deterministic representative: lowest assertion id wins.
+        match facts.get(&fact) {
+            Some(existing) if existing.id <= assertion.id => {}
+            _ => {
+                facts.insert(fact, assertion.clone());
+            }
+        }
+    }
+    facts
 }
 
 fn sort_entities(items: &mut [DeltaEntity]) {
@@ -1806,5 +1838,159 @@ mod tests {
         )
         .expect_err("unknown");
         assert!(error.is_not_found());
+    }
+
+    #[test]
+    fn source_run_keeps_superseded_base_assertion_for_value_drift() {
+        let mut data = empty_data();
+        let base_id = Uuid::from_u128(10);
+        let head_id = Uuid::from_u128(11);
+        data.sources = vec![
+            source(10, "dns", stamp(2024, 1, 1), Marking::Unmarked),
+            source(11, "dns", stamp(2024, 2, 1), Marking::Unmarked),
+        ];
+        let domain = entity(
+            100,
+            EntityKind::Domain,
+            "example.com",
+            stamp(2024, 1, 1),
+            vec![base_id, head_id],
+            Marking::Unmarked,
+        );
+        data.entities = vec![domain.clone()];
+        let mut base_assertion = assertion(
+            300,
+            domain.id,
+            "ttl",
+            "300",
+            Some(base_id),
+            stamp(2024, 1, 1),
+            None,
+            None,
+        );
+        base_assertion.superseded_at = Some(stamp(2024, 2, 1));
+        base_assertion.superseded_by = Some(Uuid::from_u128(301));
+        let head_assertion = assertion(
+            301,
+            domain.id,
+            "ttl",
+            "60",
+            Some(head_id),
+            stamp(2024, 2, 1),
+            None,
+            None,
+        );
+        data.property_assertions = vec![base_assertion, head_assertion];
+        let delta = diff_snapshot(
+            &data,
+            &SnapshotDeltaOptions {
+                from: None,
+                to: None,
+                base_source: Some(base_id),
+                head_source: Some(head_id),
+                collector: None,
+                latest: false,
+                max_marking: None,
+            },
+        )
+        .expect("diff");
+        assert_eq!(delta.changed_assertions.len(), 1);
+        assert_eq!(delta.changed_assertions[0].key, "ttl");
+        assert_eq!(delta.changed_assertions[0].base_values, vec!["300"]);
+        assert_eq!(delta.changed_assertions[0].head_values, vec!["60"]);
+        assert_eq!(delta.changed_entities.len(), 1);
+        assert_eq!(delta.changed_entities[0].changed_keys, vec!["ttl"]);
+    }
+
+    #[test]
+    fn source_run_same_fact_new_uuid_is_not_assertion_drift() {
+        let mut data = empty_data();
+        let base_id = Uuid::from_u128(10);
+        let head_id = Uuid::from_u128(11);
+        data.sources = vec![
+            source(10, "rdap", stamp(2024, 1, 1), Marking::Unmarked),
+            source(11, "rdap", stamp(2024, 2, 1), Marking::Unmarked),
+        ];
+        let domain = entity(
+            100,
+            EntityKind::Domain,
+            "example.com",
+            stamp(2024, 1, 1),
+            vec![base_id, head_id],
+            Marking::Unmarked,
+        );
+        data.entities = vec![domain.clone()];
+        // Same semantic fact, distinct assertion UUIDs across runs.
+        data.property_assertions = vec![
+            assertion(
+                400,
+                domain.id,
+                "registrar",
+                "Example Registrar",
+                Some(base_id),
+                stamp(2024, 1, 1),
+                None,
+                None,
+            ),
+            assertion(
+                401,
+                domain.id,
+                "registrar",
+                "Example Registrar",
+                Some(head_id),
+                stamp(2024, 2, 1),
+                None,
+                None,
+            ),
+        ];
+        let delta = diff_snapshot(
+            &data,
+            &SnapshotDeltaOptions {
+                from: None,
+                to: None,
+                base_source: Some(base_id),
+                head_source: Some(head_id),
+                collector: None,
+                latest: false,
+                max_marking: None,
+            },
+        )
+        .expect("diff");
+        assert_eq!(delta.counts.added_assertions, 0);
+        assert_eq!(delta.counts.removed_assertions, 0);
+        assert_eq!(delta.counts.changed_assertions, 0);
+        assert!(delta.added_assertions.is_empty());
+        assert!(delta.removed_assertions.is_empty());
+        assert!(delta.changed_assertions.is_empty());
+        assert!(delta.changed_entities.is_empty());
+    }
+
+    #[test]
+    fn markdown_counts_table_has_header_and_separator() {
+        let data = empty_data();
+        let delta = SnapshotDelta {
+            mode: SnapshotDeltaMode::TimeWindow,
+            investigation_id: data.investigation.id,
+            collector: None,
+            max_marking: None,
+            from: Some(stamp(2024, 1, 1)),
+            to: Some(stamp(2024, 6, 1)),
+            known_at: None,
+            base_source_id: None,
+            head_source_id: None,
+            counts: SnapshotDeltaCounts::default(),
+            appeared_entities: Vec::new(),
+            disappeared_entities: Vec::new(),
+            changed_entities: Vec::new(),
+            appeared_relationships: Vec::new(),
+            disappeared_relationships: Vec::new(),
+            added_assertions: Vec::new(),
+            removed_assertions: Vec::new(),
+            changed_assertions: Vec::new(),
+        };
+        let markdown = render_snapshot_delta_markdown(&delta);
+        assert!(markdown.contains("| Metric | Count |"));
+        assert!(markdown.contains("| --- | ---: |"));
+        assert!(markdown.contains("| appeared entities | 0 |"));
     }
 }
