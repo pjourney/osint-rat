@@ -428,6 +428,20 @@
         }
       }
     },
+    "/v1/investigations/{id}/geo": {
+      "get": {
+        "summary": "Geospatial intelligence view (points + relationship arcs)",
+        "description": "Read-only. Extracts validated coordinates from entity/event fields (lat/lon, latitude/longitude, geo_lat/geo_lon, or coordinates/coords/geo/latlon strings). Absorbed entities are excluded. No schema bump.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Deterministic GeoView (points, arcs, bounds, counts)" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
     "/v1/investigations/{id}/snapshots": {
       "get": {
         "summary": "List passive collector run snapshots for a case",

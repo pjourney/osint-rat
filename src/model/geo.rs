@@ -1,11 +1,16 @@
-//! Coordinates, GeoJSON, and nearby matching. Parsing never panics on untrusted input.
+//! Coordinates, GeoJSON, geospatial intelligence views, and nearby matching.
+//! Parsing never panics on untrusted input.
 
+use std::collections::HashMap;
 use std::net::IpAddr;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-use super::common::{Fields, Provenance};
+use super::common::{Fields, Provenance, Timestamp};
 use super::entity::{Entity, EntityKind};
+use super::event::Event;
+use super::relationship::Relationship;
 use super::workspace::InvestigationData;
 
 pub const MIN_LATITUDE: f64 = -90.0;
@@ -13,7 +18,13 @@ pub const MAX_LATITUDE: f64 = 90.0;
 pub const MIN_LONGITUDE: f64 = -180.0;
 pub const MAX_LONGITUDE: f64 = 180.0;
 
+/// Mean Earth radius used by [`haversine_km`] (WGS-84 spherical approximation).
+pub const EARTH_RADIUS_KM: f64 = 6371.0;
+
 /// A validated WGS-84 point. Longitude is first in GeoJSON coordinates.
+///
+/// Field names stay `latitude` / `longitude` for existing collectors and GeoJSON;
+/// [`GeoFeature`] / [`GeoArc`] expose `lat` / `lon` on the intelligence view.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GeoPoint {
     pub latitude: f64,
@@ -21,6 +32,7 @@ pub struct GeoPoint {
 }
 
 impl GeoPoint {
+    /// Strict constructor. Rejects `NaN`, infinities, and out-of-range coordinates.
     pub fn new(latitude: f64, longitude: f64) -> Option<Self> {
         if !is_valid_latitude(latitude) || !is_valid_longitude(longitude) {
             return None;
@@ -29,6 +41,14 @@ impl GeoPoint {
             latitude,
             longitude,
         })
+    }
+
+    pub fn lat(self) -> f64 {
+        self.latitude
+    }
+
+    pub fn lon(self) -> f64 {
+        self.longitude
     }
 
     pub fn coordinates(self) -> [f64; 2] {
@@ -123,11 +143,267 @@ fn is_non_number(raw: &str) -> bool {
     )
 }
 
-/// Reads a validated point from an entity property bag.
+/// Reads a validated point from an entity or event property bag.
+///
+/// Supports explicit pairs `(lat, lon)`, `(latitude, longitude)`, `(geo_lat, geo_lon)`
+/// and single string keys `coordinates` / `coords` / `geo` / `latlon` in `"lat, lon"` form.
+/// Invalid or unparseable values are skipped without panicking.
 pub fn point_from_fields(fields: &Fields) -> Option<GeoPoint> {
-    let latitude = fields.get("latitude").and_then(parse_latitude)?;
-    let longitude = fields.get("longitude").and_then(parse_longitude)?;
+    const PAIR_KEYS: &[(&str, &str)] = &[
+        ("lat", "lon"),
+        ("latitude", "longitude"),
+        ("geo_lat", "geo_lon"),
+    ];
+    for (lat_key, lon_key) in PAIR_KEYS {
+        if let Some(point) = point_from_pair(fields, lat_key, lon_key) {
+            return Some(point);
+        }
+    }
+    const STRING_KEYS: &[&str] = &["coordinates", "coords", "geo", "latlon"];
+    for key in STRING_KEYS {
+        if let Some(raw) = fields.get(key)
+            && let Some(point) = parse_lat_lon_pair(raw)
+        {
+            return Some(point);
+        }
+    }
+    None
+}
+
+fn point_from_pair(fields: &Fields, lat_key: &str, lon_key: &str) -> Option<GeoPoint> {
+    let latitude = fields.get(lat_key).and_then(parse_latitude)?;
+    let longitude = fields.get(lon_key).and_then(parse_longitude)?;
     GeoPoint::new(latitude, longitude)
+}
+
+/// Parses `"lat, lon"` (comma-separated). Extra segments or invalid numbers → `None`.
+pub fn parse_lat_lon_pair(raw: &str) -> Option<GeoPoint> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut parts = trimmed.split(',');
+    let lat_raw = parts.next()?.trim();
+    let lon_raw = parts.next()?.trim();
+    if parts.next().is_some() {
+        return None;
+    }
+    let latitude = parse_latitude(lat_raw)?;
+    let longitude = parse_longitude(lon_raw)?;
+    GeoPoint::new(latitude, longitude)
+}
+
+/// Great-circle distance in kilometres (spherical Earth). Rounded to three decimals.
+pub fn haversine_km(a: GeoPoint, b: GeoPoint) -> f64 {
+    let lat1 = a.latitude.to_radians();
+    let lat2 = b.latitude.to_radians();
+    let d_lat = (b.latitude - a.latitude).to_radians();
+    let d_lon = (b.longitude - a.longitude).to_radians();
+    let chord = (d_lat / 2.0).sin().powi(2) + lat1.cos() * lat2.cos() * (d_lon / 2.0).sin().powi(2);
+    let distance = 2.0 * EARTH_RADIUS_KM * chord.sqrt().asin();
+    (distance * 1000.0).round() / 1000.0
+}
+
+/// Whether a geospatial feature came from an entity or a first-class event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GeoRecordKind {
+    Entity,
+    Event,
+}
+
+impl GeoRecordKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            GeoRecordKind::Entity => "entity",
+            GeoRecordKind::Event => "event",
+        }
+    }
+}
+
+/// One geolocated entity or event for the offline map workbench.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GeoFeature {
+    pub id: Uuid,
+    pub record_kind: GeoRecordKind,
+    pub entity_kind: String,
+    pub label: String,
+    pub short_ref: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub provenance: Provenance,
+    pub timestamp: Timestamp,
+    pub source_count: usize,
+}
+
+/// Great-circle relationship arc between two geolocated entities.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GeoArc {
+    pub relationship_id: Uuid,
+    pub kind: String,
+    pub from_id: Uuid,
+    pub to_id: Uuid,
+    pub from_lat: f64,
+    pub from_lon: f64,
+    pub to_lat: f64,
+    pub to_lon: f64,
+    pub distance_km: f64,
+    pub provenance: Provenance,
+}
+
+/// Axis-aligned bounding box over geolocated features.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GeoBounds {
+    pub min_lat: f64,
+    pub max_lat: f64,
+    pub min_lon: f64,
+    pub max_lon: f64,
+}
+
+/// Deterministic geospatial intelligence view for one investigation snapshot.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GeoView {
+    pub points: Vec<GeoFeature>,
+    pub arcs: Vec<GeoArc>,
+    pub geolocated_entities: usize,
+    pub geolocated_events: usize,
+    pub geolocated_arcs: usize,
+    pub total_entities: usize,
+    pub bounds: Option<GeoBounds>,
+}
+
+/// Builds a sorted, absorbed-entity-aware geospatial view. Pure; no SQLite.
+pub fn build_geo_view(data: &InvestigationData) -> GeoView {
+    let mut points: Vec<GeoFeature> = Vec::new();
+    let mut entity_points: HashMap<Uuid, GeoPoint> = HashMap::new();
+    let mut total_entities: usize = 0;
+    for entity in &data.entities {
+        if data.is_absorbed(entity.id) {
+            continue;
+        }
+        total_entities += 1;
+        if let Some(point) = point_from_fields(&entity.fields) {
+            entity_points.insert(entity.id, point);
+            points.push(feature_from_entity(entity, point));
+        }
+    }
+    for event in &data.events {
+        if let Some(point) = point_from_fields(&event.fields) {
+            points.push(feature_from_event(event, point));
+        }
+    }
+    points.sort_by(|left, right| {
+        left.id
+            .cmp(&right.id)
+            .then_with(|| left.timestamp.cmp(&right.timestamp))
+            .then_with(|| left.record_kind.cmp(&right.record_kind))
+    });
+    let mut arcs: Vec<GeoArc> = Vec::new();
+    for relationship in &data.relationships {
+        if let Some(arc) = arc_from_relationship(relationship, &entity_points) {
+            arcs.push(arc);
+        }
+    }
+    arcs.sort_by(|left, right| {
+        left.relationship_id
+            .cmp(&right.relationship_id)
+            .then_with(|| left.from_id.cmp(&right.from_id))
+            .then_with(|| left.to_id.cmp(&right.to_id))
+            .then_with(|| left.distance_km.total_cmp(&right.distance_km))
+    });
+    let geolocated_entities = points
+        .iter()
+        .filter(|feature| feature.record_kind == GeoRecordKind::Entity)
+        .count();
+    let geolocated_events = points
+        .iter()
+        .filter(|feature| feature.record_kind == GeoRecordKind::Event)
+        .count();
+    let bounds = bounds_from_points(&points);
+    GeoView {
+        geolocated_arcs: arcs.len(),
+        geolocated_entities,
+        geolocated_events,
+        total_entities,
+        points,
+        arcs,
+        bounds,
+    }
+}
+
+fn feature_from_entity(entity: &Entity, point: GeoPoint) -> GeoFeature {
+    GeoFeature {
+        id: entity.id,
+        record_kind: GeoRecordKind::Entity,
+        entity_kind: entity.kind.as_str().to_string(),
+        label: entity.display_name().to_string(),
+        short_ref: entity.short_ref().to_string(),
+        lat: point.latitude,
+        lon: point.longitude,
+        provenance: entity.provenance,
+        timestamp: entity.created_at,
+        source_count: entity.source_ids.len(),
+    }
+}
+
+fn feature_from_event(event: &Event, point: GeoPoint) -> GeoFeature {
+    GeoFeature {
+        id: event.id,
+        record_kind: GeoRecordKind::Event,
+        entity_kind: event.kind.as_str().to_string(),
+        label: event.title.clone(),
+        short_ref: event.short_ref().to_string(),
+        lat: point.latitude,
+        lon: point.longitude,
+        provenance: event.provenance,
+        timestamp: event.started_at,
+        source_count: usize::from(event.source_id.is_some()),
+    }
+}
+
+fn arc_from_relationship(
+    relationship: &Relationship,
+    entity_points: &HashMap<Uuid, GeoPoint>,
+) -> Option<GeoArc> {
+    let from = *entity_points.get(&relationship.from_id)?;
+    let to = *entity_points.get(&relationship.to_id)?;
+    Some(GeoArc {
+        relationship_id: relationship.id,
+        kind: relationship.kind.clone(),
+        from_id: relationship.from_id,
+        to_id: relationship.to_id,
+        from_lat: from.latitude,
+        from_lon: from.longitude,
+        to_lat: to.latitude,
+        to_lon: to.longitude,
+        distance_km: haversine_km(from, to),
+        provenance: relationship.provenance,
+    })
+}
+
+fn bounds_from_points(points: &[GeoFeature]) -> Option<GeoBounds> {
+    let first = points.first()?;
+    let mut bounds = GeoBounds {
+        min_lat: first.lat,
+        max_lat: first.lat,
+        min_lon: first.lon,
+        max_lon: first.lon,
+    };
+    for point in points.iter().skip(1) {
+        if point.lat < bounds.min_lat {
+            bounds.min_lat = point.lat;
+        }
+        if point.lat > bounds.max_lat {
+            bounds.max_lat = point.lat;
+        }
+        if point.lon < bounds.min_lon {
+            bounds.min_lon = point.lon;
+        }
+        if point.lon > bounds.max_lon {
+            bounds.max_lon = point.lon;
+        }
+    }
+    Some(bounds)
 }
 
 /// Approximate country centroid used only when a collector recorded a country but no
@@ -475,7 +751,10 @@ const CENTROIDS: &[(&str, f64, f64)] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Entity, EntityKind, Investigation, InvestigationData, Provenance, now};
+    use crate::model::{
+        Confidence, Entity, EntityKind, Event, Investigation, InvestigationData, Provenance,
+        Relationship, TimelineKind, now,
+    };
     use uuid::Uuid;
 
     #[test]
@@ -490,6 +769,229 @@ mod tests {
         assert_eq!(parse_longitude("-122.4"), Some(-122.4));
         assert!(GeoPoint::new(f64::NAN, 0.0).is_none());
         assert!(GeoPoint::new(0.0, f64::INFINITY).is_none());
+        assert!(GeoPoint::new(f64::NEG_INFINITY, 0.0).is_none());
+        assert!(GeoPoint::new(90.1, 0.0).is_none());
+        assert!(GeoPoint::new(-90.1, 0.0).is_none());
+        assert!(GeoPoint::new(0.0, 180.1).is_none());
+        assert!(GeoPoint::new(0.0, -180.1).is_none());
+        assert_eq!(
+            GeoPoint::new(90.0, 180.0),
+            Some(GeoPoint {
+                latitude: 90.0,
+                longitude: 180.0
+            })
+        );
+        assert_eq!(
+            GeoPoint::new(-90.0, -180.0),
+            Some(GeoPoint {
+                latitude: -90.0,
+                longitude: -180.0
+            })
+        );
+        assert_eq!(
+            GeoPoint::new(0.0, 0.0),
+            Some(GeoPoint {
+                latitude: 0.0,
+                longitude: 0.0
+            })
+        );
+    }
+
+    #[test]
+    fn extracts_coordinate_pairs_and_rejects_malformed_strings() {
+        let mut fields = Fields::new();
+        fields.set("lat", "40.7128");
+        fields.set("lon", "-74.0060");
+        let nyc = point_from_fields(&fields).expect("lat/lon");
+        assert!((nyc.lat() - 40.7128).abs() < 1e-9);
+        assert!((nyc.lon() - -74.0060).abs() < 1e-9);
+
+        let mut fields = Fields::new();
+        fields.set("latitude", "51.5074");
+        fields.set("longitude", "-0.1278");
+        assert!(point_from_fields(&fields).is_some());
+
+        let mut fields = Fields::new();
+        fields.set("geo_lat", "35.6762");
+        fields.set("geo_lon", "139.6503");
+        assert!(point_from_fields(&fields).is_some());
+
+        let mut fields = Fields::new();
+        fields.set("coordinates", "40.7128, -74.0060");
+        assert!(point_from_fields(&fields).is_some());
+
+        let mut fields = Fields::new();
+        fields.set("coords", "not-a-point");
+        assert!(point_from_fields(&fields).is_none());
+
+        let mut fields = Fields::new();
+        fields.set("geo", "40.7, -74.0, 10");
+        assert!(point_from_fields(&fields).is_none());
+
+        let mut fields = Fields::new();
+        fields.set("latlon", "91, 0");
+        assert!(point_from_fields(&fields).is_none());
+
+        assert!(parse_lat_lon_pair("").is_none());
+        assert!(parse_lat_lon_pair("NaN, 0").is_none());
+    }
+
+    #[test]
+    fn haversine_matches_known_city_pair_and_zero_for_same_point() {
+        let nyc = GeoPoint::new(40.7128, -74.0060).expect("nyc");
+        let london = GeoPoint::new(51.5074, -0.1278).expect("london");
+        let distance = haversine_km(nyc, london);
+        assert!(
+            (distance - 5570.0).abs() < 30.0,
+            "expected ~5570 km, got {distance}"
+        );
+        assert_eq!(haversine_km(nyc, nyc), 0.0);
+    }
+
+    #[test]
+    fn build_geo_view_emits_points_arcs_and_skips_absorbed() {
+        let investigation_id = Uuid::new_v4();
+        let mut data = InvestigationData::empty(Investigation {
+            id: investigation_id,
+            name: "geo".into(),
+            description: String::new(),
+            tags: Vec::new(),
+            marking: crate::model::Marking::Unmarked,
+            created_at: now(),
+            updated_at: now(),
+        });
+        let nyc_id = Uuid::new_v4();
+        let london_id = Uuid::new_v4();
+        let absorbed_id = Uuid::new_v4();
+        data.entities.push(Entity {
+            id: nyc_id,
+            investigation_id,
+            seq: 1,
+            kind: EntityKind::Ip,
+            value: "192.0.2.1".into(),
+            label: "NYC edge".into(),
+            notes: String::new(),
+            provenance: Provenance::Collected,
+            fields: {
+                let mut fields = Fields::new();
+                fields.set("lat", "40.7128");
+                fields.set("lon", "-74.0060");
+                fields
+            },
+            source_ids: vec![Uuid::new_v4()],
+            created_at: now(),
+            updated_at: now(),
+        });
+        data.entities.push(Entity {
+            id: london_id,
+            investigation_id,
+            seq: 2,
+            kind: EntityKind::Ip,
+            value: "198.51.100.1".into(),
+            label: "London edge".into(),
+            notes: String::new(),
+            provenance: Provenance::External,
+            fields: {
+                let mut fields = Fields::new();
+                fields.set("coordinates", "51.5074, -0.1278");
+                fields
+            },
+            source_ids: Vec::new(),
+            created_at: now(),
+            updated_at: now(),
+        });
+        data.entities.push(Entity {
+            id: absorbed_id,
+            investigation_id,
+            seq: 3,
+            kind: EntityKind::Ip,
+            value: "203.0.113.1".into(),
+            label: "Absorbed".into(),
+            notes: String::new(),
+            provenance: Provenance::Collected,
+            fields: {
+                let mut fields = Fields::new();
+                fields.set("latitude", "35.0");
+                fields.set("longitude", "139.0");
+                fields
+            },
+            source_ids: Vec::new(),
+            created_at: now(),
+            updated_at: now(),
+        });
+        data.resolutions.push(crate::model::Resolution {
+            id: Uuid::new_v4(),
+            investigation_id,
+            seq: 1,
+            canonical_id: nyc_id,
+            constituent_ids: vec![nyc_id, absorbed_id],
+            status: crate::model::ResolutionStatus::Active,
+            reason: "same host".into(),
+            created_by: "analyst".into(),
+            created_at: now(),
+            unresolved_by: None,
+            unresolved_at: None,
+            property_writes: Vec::new(),
+            source_writes: Vec::new(),
+        });
+        data.events.push(Event {
+            id: Uuid::new_v4(),
+            investigation_id,
+            seq: 1,
+            kind: TimelineKind::Observed,
+            title: "Sighting".into(),
+            description: String::new(),
+            started_at: now(),
+            ended_at: None,
+            provenance: Provenance::Analyst,
+            source_id: Some(Uuid::new_v4()),
+            page_id: None,
+            fields: {
+                let mut fields = Fields::new();
+                fields.set("geo_lat", "48.8566");
+                fields.set("geo_lon", "2.3522");
+                fields
+            },
+            entity_ids: vec![nyc_id],
+            created_at: now(),
+        });
+        let relationship_id = Uuid::new_v4();
+        data.relationships.push(Relationship {
+            id: relationship_id,
+            investigation_id,
+            seq: 1,
+            from_id: nyc_id,
+            to_id: london_id,
+            kind: "resolves_to".into(),
+            provenance: Provenance::Collected,
+            confidence: Confidence::Medium,
+            notes: String::new(),
+            source_ids: Vec::new(),
+            created_at: now(),
+            valid_from: None,
+            valid_to: None,
+        });
+        let view = build_geo_view(&data);
+        assert_eq!(view.total_entities, 2);
+        assert_eq!(view.geolocated_entities, 2);
+        assert_eq!(view.geolocated_events, 1);
+        assert_eq!(view.geolocated_arcs, 1);
+        assert_eq!(view.points.len(), 3);
+        assert!(!view.points.iter().any(|feature| feature.id == absorbed_id));
+        assert_eq!(view.arcs[0].relationship_id, relationship_id);
+        assert!(view.arcs[0].distance_km > 5000.0);
+        assert!(view.bounds.is_some());
+        let empty = build_geo_view(&InvestigationData::empty(Investigation {
+            id: Uuid::new_v4(),
+            name: "empty".into(),
+            description: String::new(),
+            tags: Vec::new(),
+            marking: crate::model::Marking::Unmarked,
+            created_at: now(),
+            updated_at: now(),
+        }));
+        assert_eq!(empty.points.len(), 0);
+        assert!(empty.bounds.is_none());
     }
 
     #[test]

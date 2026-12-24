@@ -1122,6 +1122,11 @@ pub fn snapshot_delta_view(
     diff_snapshot(data, &options)
 }
 
+/// Deterministic geospatial intelligence view (`GET …/geo`). Pure; no SQLite.
+pub fn geo_view(data: &InvestigationData) -> crate::model::GeoView {
+    crate::model::build_geo_view(data)
+}
+
 /// Passive collector run ledger (`GET …/snapshots`).
 pub fn list_collector_snapshots_view(
     data: &InvestigationData,

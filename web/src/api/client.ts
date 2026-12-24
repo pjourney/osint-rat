@@ -63,6 +63,7 @@ import type {
   Finding,
   Confidence,
   Provenance,
+  GeoView,
 } from "./types";
 
 export class ApiError extends Error {
@@ -249,6 +250,10 @@ export class ApiClient {
     return this.getJson<EventsResponse>(
       `/v1/investigations/${encodeURIComponent(id)}/events`,
     );
+  }
+
+  async getGeo(id: string): Promise<GeoView> {
+    return this.getJson<GeoView>(`/v1/investigations/${encodeURIComponent(id)}/geo`);
   }
 
   async listAudit(id: string): Promise<AuditListResponse> {

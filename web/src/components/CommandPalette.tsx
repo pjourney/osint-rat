@@ -28,6 +28,7 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "timeline", label: "Open Chronological Timeline", hint: "events · findings" },
   { id: "audit", label: "Open Audit & Custody Log", hint: "hash chain" },
   { id: "graph", label: "Switch to Graph Workbench", hint: "link analysis" },
+  { id: "map", label: "Open Geospatial Map", hint: "offline · haversine" },
   { id: "ach", label: "Open ACH Matrix", hint: "competing hypotheses" },
   { id: "oql", label: "Open OQL Console", hint: "saved views" },
   { id: "intel", label: "Open Pattern-of-Life & Pivot", hint: "analytics" },
