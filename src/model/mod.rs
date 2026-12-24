@@ -38,6 +38,7 @@ pub mod motifs;
 pub mod note;
 pub mod object_explorer;
 pub mod ontology;
+pub mod operations;
 pub mod oql;
 pub mod page;
 pub mod pattern_of_life;
@@ -170,6 +171,10 @@ pub use ontology::{
     ACTION_TYPES, ActionType, CataloguedLink, LINK_TYPES, LinkDirection, LinkType, OBJECT_TYPES,
     ObjectType, ObjectView, action_type, inverse_of, link_group_label, link_type, local_actor,
     object_type,
+};
+pub use operations::{
+    AuditChainHealth, CaseOperationalSummary, DEFAULT_RECENT_ACTIVITY_LIMIT,
+    MAX_RECENT_ACTIVITY_LIMIT, OperationsKpis, OperationsOverviewView, RecentAuditActivityItem,
 };
 pub use oql::{
     MAX_DEPTH, MAX_HOPS, MIN_HOPS, OqlEvalContext, OqlEvalError, OqlExpr, OqlMatch, OqlOrderDir,

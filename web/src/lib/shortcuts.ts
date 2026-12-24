@@ -6,6 +6,7 @@ export const CHORD_TIMEOUT_MS = 1200;
 /** Navigation chords: press `g`, then the second key within {@link CHORD_TIMEOUT_MS}. */
 export const NAV_CHORDS: Readonly<Record<string, AppView>> = {
   o: "workspace",
+  c: "mission",
   t: "triad",
   g: "graph",
   m: "map",
@@ -76,6 +77,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     title: "Navigation Chords",
     rows: [
       { keys: "g o", description: "Overview" },
+      { keys: "g c", description: "Mission Control (Operations Portfolio)" },
       { keys: "g t", description: "Triad (Graph · Map · Timeline)" },
       { keys: "g g", description: "Graph Workbench" },
       { keys: "g m", description: "Geospatial Map" },

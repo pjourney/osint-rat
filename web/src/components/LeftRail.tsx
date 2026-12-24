@@ -3,6 +3,7 @@ import {
   BookOpenCheck,
   Boxes,
   Camera,
+  Crosshair,
   FileSearch,
   FileText,
   GitBranch,
@@ -25,6 +26,7 @@ type NavItem = {
 
 const ITEMS: NavItem[] = [
   { id: "workspace", label: "Workspace", icon: Boxes, ready: true },
+  { id: "mission", label: "Mission Control", icon: Crosshair, ready: true },
   { id: "ontology", label: "Ontology", icon: Binary, ready: true },
   { id: "triad", label: "Triad", icon: LayoutDashboard, ready: true },
   { id: "timeline", label: "Timeline", icon: Timer, ready: true },

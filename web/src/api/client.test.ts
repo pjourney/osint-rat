@@ -185,6 +185,54 @@ describe("ApiClient", () => {
     );
   });
 
+  it("calls operations overview with optional ceiling and recent_limit", async () => {
+    const fetchImpl = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          ceiling: "tlp:green",
+          kpis: {
+            visible_case_count: 1,
+            excluded_case_count: 2,
+            total_entities: 4,
+            total_relationships: 3,
+            total_pending_proposals: 0,
+            total_open_conflicts: 0,
+            total_triggered_watches: 0,
+            total_schema_violations: 0,
+            verified_audit_chain_count: 1,
+          },
+          audit_chain_health: {
+            verified_case_count: 1,
+            broken_case_count: 0,
+            total_audit_entries: 2,
+          },
+          cases: [],
+          recent_activity: [],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+    const client = new ApiClient({ token: "secret", fetchImpl: fetchImpl as unknown as typeof fetch });
+    const actual = await client.operationsOverview({
+      ceiling: "TLP:GREEN",
+      recentLimit: 10,
+    });
+    expect(actual.kpis.visible_case_count).toBe(1);
+    expect(actual.audit_chain_health.verified_case_count).toBe(1);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining("/v1/operations/overview?"),
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining("ceiling=TLP%3AGREEN"),
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining("recent_limit=10"),
+      expect.any(Object),
+    );
+  });
+
   it("calls governance watch, resolution, schema, and export contracts", async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
