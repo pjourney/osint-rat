@@ -24,16 +24,17 @@ use crate::model::{
     DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, Dossier360Error, Dossier360Options, Dossier360View,
     DossierComposeResult, DossierExportError, DossierExportView, DossierFormat, DossierRequest,
     EgoDiffOptions, EgoDiffReport, Entity, EntityKind, EntityMergeRecord, EntityMergeStatus,
-    Fields, GraphWorkbenchQuery, GraphWorkbenchStamp, GraphWorkbenchView, InvestigationData,
-    LineageStudioError, LineageStudioOptions, LineageStudioView, LinkPredictError,
-    LinkPredictOptions, LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence,
-    MotifError, MotifsOptions, MotifsReport, NotebookDocumentInput, NotebookPreviewView,
-    NotebookRequest, ObjectExplorerPivotSummary, ObjectExplorerView, ObjectView, OntologySchema,
-    OperationsKpis, OperationsOverviewView, OqlEvalContext, OqlMatch, PageKind, PageRankParams,
-    PathDirection, PathfindingError, PathfindingSpec, PathfindingView, PatternOfLifeOptions,
-    PatternOfLifeReport, PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport,
-    PortfolioMatrixView, PortfolioSort, PortfolioVisibleCase, PropertyConflict, Proposal,
-    ProposalStatus, ProposalStudioOptions, ProposalStudioView, Provenance, RecentAuditActivityItem,
+    Fields, GraphWorkbenchQuery, GraphWorkbenchStamp, GraphWorkbenchView, HealthStudioError,
+    HealthStudioSpec, InvestigationData, LineageStudioError, LineageStudioOptions,
+    LineageStudioView, LinkPredictError, LinkPredictOptions, LinkPredictionReport,
+    MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence, MotifError, MotifsOptions, MotifsReport,
+    NotebookDocumentInput, NotebookPreviewView, NotebookRequest, ObjectExplorerPivotSummary,
+    ObjectExplorerView, ObjectView, OntologyHealthView, OntologySchema, OperationsKpis,
+    OperationsOverviewView, OqlEvalContext, OqlMatch, PageKind, PageRankParams, PathDirection,
+    PathfindingError, PathfindingSpec, PathfindingView, PatternOfLifeOptions, PatternOfLifeReport,
+    PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport, PortfolioMatrixView,
+    PortfolioSort, PortfolioVisibleCase, PropertyConflict, Proposal, ProposalStatus,
+    ProposalStudioOptions, ProposalStudioView, Provenance, RecentAuditActivityItem,
     RedactionCounts, RedactionManifest, RefKind, Relationship, ReleaseExportView,
     ReleasePreviewView, ResolutionStudioOptions, ResolutionStudioView,
     STUDIO_ARCHIVE_FORMAT_VERSION, SavedView, SchemaConformanceReport, SchemaValidationOptions,
@@ -1860,6 +1861,23 @@ pub fn compare_entities_view(
 
 /// True when a compare error should be mapped to HTTP 404.
 pub fn compare_error_is_not_found(error: &CompareError) -> bool {
+    error.is_not_found()
+}
+
+/// Read-only ontology health, quality, and coverage diagnostics. Never writes SQLite.
+///
+/// Applies marking-ceiling redaction before bi-temporal filtering so hidden
+/// records cannot leak into scores, counts, or findings.
+pub fn health_studio_view(
+    data: &InvestigationData,
+    spec: &HealthStudioSpec,
+    reference_time: crate::model::Timestamp,
+) -> Result<OntologyHealthView, HealthStudioError> {
+    crate::model::build_health_studio(data, spec, reference_time)
+}
+
+/// True when a health-studio error should be mapped to HTTP 404.
+pub fn health_studio_error_is_not_found(error: &HealthStudioError) -> bool {
     error.is_not_found()
 }
 

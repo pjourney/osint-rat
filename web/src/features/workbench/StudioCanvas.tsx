@@ -27,6 +27,7 @@ import { Dossier360Studio } from "../dossier360";
 import { PathfindingStudio } from "../pathfinding";
 import { CompareStudio } from "../compare";
 import { TemporalReplayStudio } from "../temporalReplay";
+import { HealthStudio } from "../health";
 import { BlueprintsStudio } from "../blueprints";
 import { AuditStudio } from "../audit";
 import { LineageStudio } from "../lineage";
@@ -532,6 +533,19 @@ export function StudioCanvas(props: StudioCanvasProps) {
           selectedEntityId={selectedEntityId}
           onSelectEntity={props.onSelectEntity}
           onOpenDossier360={props.onOpenDossier360}
+        />
+      )}
+      {investigation && view === "health" && (
+        <HealthStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          asOf={props.asOf ?? ""}
+          knownAt={props.knownAt ?? ""}
+          selectedEntityId={selectedEntityId}
+          onSelectEntity={props.onSelectEntity}
+          onOpenDossier360={props.onOpenDossier360}
+          onOpenStudio={props.onChangeView}
         />
       )}
       {investigation && view === "pathfinding" && (

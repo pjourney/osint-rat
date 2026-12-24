@@ -525,6 +525,28 @@
         }
       }
     },
+    "/v1/investigations/{id}/health/studio": {
+      "get": {
+        "summary": "Ontology Health, Quality & Coverage Diagnostics Studio (read-only)",
+        "description": "Applies marking_ceiling (alias max_marking) redaction first, then optional as_of / known_at, and scores only post-redaction visible records. Returns OntologyHealthView with a 0-100 HealthScorecard, seven dimension sub-scores, coverage ratios, and deterministic findings. stale_days default 90, allowed 1..=3650. Unknown severity or category values, out-of-range stale_days, or invalid RFC3339 returns 400. Unknown investigation or investigation marking above the ceiling returns 404 without revealing hidden objects. Never writes SQLite.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "stale_days", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 3650, "default": 90 } },
+          { "name": "severity", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated critical,high,medium,low" },
+          { "name": "category", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated provenance,corroboration,conflicts,topology,freshness,hypotheses,nato_grading" },
+          { "name": "marking_ceiling", "in": "query", "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "OntologyHealthView with scorecard, dimensions, and TLP-safe findings" },
+          "400": { "description": "Invalid stale_days, severity, category, marking, or timestamp" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or investigation above ceiling" }
+        }
+      }
+    },
     "/v1/investigations/{id}/temporal/replay": {
       "get": {
         "summary": "Temporal Replay & Graph Evolution Studio (read-only)",
