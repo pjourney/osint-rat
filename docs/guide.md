@@ -688,6 +688,17 @@ The directory contains `investigation.osint.json` (format `os-int-investigation`
 
 `os-int ui` launches the same stack on **`127.0.0.1:8787`** with the Gotham-grade SPA selected for interactive use (`--case` pre-selects an investigation; `--no-open` skips the browser).
 
+For a case that lights **every** Gotham workbench (geo arcs, link prediction, ACH, snapshots, watches, pending proposals), import the additive showcase fixture (the Example Corp demo stays unchanged):
+
+```bash
+os-int import examples/gotham-showcase
+os-int doctor
+os-int graph predict "Gotham Showcase"
+os-int ui --case "Gotham Showcase"
+```
+
+Walkthrough and rebuild notes: [`examples/gotham-showcase/README.md`](../examples/gotham-showcase/README.md).
+
 ```bash
 os-int get "Example Corp" E-1
 os-int objects "Example Corp" --kind domain
@@ -960,6 +971,29 @@ os-int logs a warning at startup for an unknown theme, a timeout of `0`, or a cu
 | `Left` `Right` | forms | Cycle a choice (page type, and similar fields) |
 
 Inside a text field, letters insert text. They are not treated as commands until you leave the field.
+
+### Embedded UI keyboard chords
+
+In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to jump workbenches. A subtle `g …` pill appears in the top bar while the chord is pending. Press `?` (Shift+/) for the full cheatsheet; `Esc` closes the cheatsheet or clears a pending chord. Chords never fire while focus is inside an `<input>`, `<textarea>`, `<select>`, or `contenteditable`, and they ignore `Cmd` / `Ctrl` / `Alt` (except `⌘K` / `Ctrl+K` for the command palette).
+
+| Chord | Destination |
+| --- | --- |
+| `g o` | Overview |
+| `g t` | Triad (Graph · Map · Timeline) |
+| `g g` | Graph Workbench |
+| `g m` | Geospatial Map |
+| `g l` | Timeline |
+| `g e` | Ontology / Entities |
+| `g a` | ACH Matrix |
+| `g q` | OQL Console |
+| `g i` | Graph Intel / Pattern-of-Life |
+| `g p` | Proposals Queue |
+| `g s` | Snapshots Studio |
+| `g d` | Dossier Composer |
+| `g v` | Governance / Watchlists / Audit |
+| `?` | Toggle keyboard shortcuts reference |
+| `Esc` | Close shortcuts modal, or clear pending `g` chord |
+| `⌘K` / `Ctrl+K` | Command palette |
 
 ## Troubleshooting
 

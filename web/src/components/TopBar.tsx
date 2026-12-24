@@ -14,6 +14,9 @@ type Props = {
   onNewCase?: () => void;
   onAddEntity?: () => void;
   onAddFinding?: () => void;
+  /** Subtle pending g-chord indicator (e.g. `g …`). */
+  pendingChord?: string | null;
+  onOpenShortcutHelp?: () => void;
 };
 
 export function TopBar({
@@ -28,6 +31,8 @@ export function TopBar({
   onNewCase,
   onAddEntity,
   onAddFinding,
+  pendingChord = null,
+  onOpenShortcutHelp,
 }: Props) {
   const active = cases.find((item) => item.investigation.id === activeCaseId);
   return (
@@ -76,6 +81,32 @@ export function TopBar({
       {active && <MarkingPill marking={active.investigation.marking} />}
 
       <div className="ml-auto flex items-center gap-2">
+        {pendingChord && (
+          <div
+            className="mono inline-flex items-center rounded-[3px] border px-2 py-1 text-[11px]"
+            style={{
+              borderColor: "var(--accent)",
+              color: "var(--accent)",
+              background: "var(--accent-soft)",
+            }}
+            data-testid="pending-chord"
+            title="Chord mode — press the second key, or Esc to cancel"
+          >
+            {pendingChord}
+          </div>
+        )}
+        {onOpenShortcutHelp && (
+          <button
+            type="button"
+            onClick={onOpenShortcutHelp}
+            className="inline-flex items-center rounded-[3px] border px-2 py-1 text-[11px]"
+            style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}
+            title="Keyboard shortcuts (?)"
+            data-testid="open-shortcut-help"
+          >
+            ?
+          </button>
+        )}
         {onAddEntity && (
           <button
             type="button"

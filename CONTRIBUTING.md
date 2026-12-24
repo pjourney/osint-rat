@@ -60,6 +60,8 @@ To publish an external collector or playbook, copy [`examples/community/`](examp
 | An external sidecar | `[[collectors.external]]` emitting Evidence Batch JSON; example under `examples/connectors/` |
 | A community plugin (collector or playbook) | Copy [`examples/community/`](examples/community/); follow [docs/plugins.md](docs/plugins.md) |
 | The bundled demo investigation | `src/demo.rs` and [`examples/demo-case/`](examples/demo-case/); rewrite JSON with the ignored `write_checked_in_demo_archive` test |
+| The Gotham showcase fixture | `src/gotham_showcase.rs` and [`examples/gotham-showcase/`](examples/gotham-showcase/); rewrite JSON with the ignored `write_checked_in_gotham_showcase_archive` test (leave `demo-case` untouched) |
+| Embedded UI keyboard chords | `web/src/lib/shortcuts.ts`, `web/src/components/ShortcutHelpModal.tsx`, `web/src/App.tsx` |
 | Release / install docs | `.github/workflows/release.yml`, `scripts/install.sh`, [docs/install.md](docs/install.md) |
 | A built-in external tool | `src/tools/registry.rs` |
 | Process spawning, timeouts, redaction | `src/exec/` |
@@ -105,7 +107,7 @@ Live collectors can be exercised with `os-int collect`. CI must not depend on th
 - Describe the analyst-visible change in the pull request body.
 - Update [docs/guide.md](docs/guide.md) when commands, keys, collectors, or settings change.
 - Update [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) when you change a recorded decision.
-- Do not commit `target/`, databases, logs, or ad-hoc investigation snapshots. The bundled demo archive under `examples/demo-case/` is the exception and is generated from `src/demo.rs`.
+- Do not commit `target/`, databases, logs, or ad-hoc investigation snapshots. The bundled demo archive under `examples/demo-case/` and the Gotham showcase under `examples/gotham-showcase/` are the exceptions (generated from `src/demo.rs` / `src/gotham_showcase.rs`).
 
 ### Checklist
 
