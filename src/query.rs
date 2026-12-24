@@ -10,20 +10,20 @@ use uuid::Uuid;
 
 use crate::model::{
     AgentAction, BridgesReport, CentralityReport, CentralitySort, CoOccurrenceOptions,
-    CoOccurrenceReport, CommonNeighborsReport, CommunityReport, ComponentsReport, Confidence,
-    CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
-    DeltaError, EgoDiffOptions, EgoDiffReport, EntityKind, InvestigationData, Marking,
-    MatchEvidence, MotifError, MotifsOptions, MotifsReport, ObjectView, OqlEvalContext, OqlMatch,
-    PageKind, PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport,
-    PivotLookupReport, PivotOptions, PivotReport, PropertyConflict, Proposal, ProposalStatus,
-    Provenance, RefKind, SearchAroundQuery, SearchAroundResult, SearchItemKind,
+    CoOccurrenceReport, CollectorSnapshot, CollectorSnapshotFilter, CommonNeighborsReport,
+    CommunityReport, ComponentsReport, Confidence, CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS,
+    DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES, DeltaError, EgoDiffOptions, EgoDiffReport, EntityKind,
+    InvestigationData, Marking, MatchEvidence, MotifError, MotifsOptions, MotifsReport, ObjectView,
+    OqlEvalContext, OqlMatch, PageKind, PageRankParams, PathDirection, PatternOfLifeOptions,
+    PatternOfLifeReport, PivotLookupReport, PivotOptions, PivotReport, PropertyConflict, Proposal,
+    ProposalStatus, Provenance, RefKind, SearchAroundQuery, SearchAroundResult, SearchItemKind,
     ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalQuery, Timestamp,
     WatchCondition, WatchEvaluationReport, Workspace, case_overlaps, centrality_report,
     co_occurrence_report, common_neighbors, connected_components, cross_case_overlaps,
     detect_communities, detect_cycles, detect_motifs, detect_property_conflicts, diff_snapshot,
-    ego_diff, evaluate_oql, find_bridges_and_articulations, parse_oql, pattern_of_life_report,
-    pivot_lookup, redact_investigation, search_around, shortest_paths, snapshot_as_of,
-    stricter_marking, suggest_resolutions,
+    ego_diff, evaluate_oql, find_bridges_and_articulations, list_collector_snapshots, parse_oql,
+    pattern_of_life_report, pivot_lookup, redact_investigation, search_around, shortest_paths,
+    snapshot_as_of, stricter_marking, suggest_resolutions,
 };
 use crate::storage::{NewFinding, NewPage, PLAYBOOK_AGENT_NAME, SearchOptions, SearchPage, Store};
 
@@ -1120,6 +1120,14 @@ pub fn snapshot_delta_view(
     options: SnapshotDeltaOptions,
 ) -> Result<SnapshotDelta, DeltaError> {
     diff_snapshot(data, &options)
+}
+
+/// Passive collector run ledger (`GET …/snapshots`).
+pub fn list_collector_snapshots_view(
+    data: &InvestigationData,
+    filter: CollectorSnapshotFilter,
+) -> Vec<CollectorSnapshot> {
+    list_collector_snapshots(data, &filter)
 }
 
 /// Maps a [`DeltaError`] to HTTP-ish status: unknown sources → not found; else bad request.

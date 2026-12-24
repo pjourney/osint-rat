@@ -202,6 +202,250 @@ pub struct SnapshotDelta {
     pub changed_assertions: Vec<DeltaAssertionChange>,
 }
 
+/// Per-source item counts for the passive collector run ledger.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CollectorSnapshotCounts {
+    pub entities: usize,
+    pub relationships: usize,
+    pub assertions: usize,
+}
+
+/// One passive collector run in the snapshot ledger (derived from a [`Source`] row).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CollectorSnapshot {
+    pub id: Uuid,
+    pub investigation_id: Uuid,
+    pub seq: i64,
+    pub short_ref: String,
+    pub collector: String,
+    pub target: String,
+    pub title: String,
+    pub kind: String,
+    pub collected_at: Timestamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_hash: Option<String>,
+    pub provenance: Provenance,
+    /// `complete` when a content hash or snapshot blob exists; otherwise field `status` or `recorded`.
+    pub status: String,
+    pub summary: CollectorSnapshotCounts,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// Optional filters for [`list_collector_snapshots`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CollectorSnapshotFilter {
+    pub collector: Option<String>,
+    pub target: Option<String>,
+}
+
+/// Lists passive collector runs (sources with a non-empty `collector`) newest-first.
+///
+/// Pure: never probes the network. Optional `collector` is case-insensitive equality;
+/// optional `target` is a case-insensitive substring of the resolved target string.
+pub fn list_collector_snapshots(
+    data: &InvestigationData,
+    filter: &CollectorSnapshotFilter,
+) -> Vec<CollectorSnapshot> {
+    let collector_filter = filter
+        .collector
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.to_ascii_lowercase());
+    let target_filter = filter
+        .target
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.to_ascii_lowercase());
+    let mut snapshots: Vec<CollectorSnapshot> = data
+        .sources
+        .iter()
+        .filter_map(|source| {
+            let collector = source.collector.as_deref()?.trim();
+            if collector.is_empty() {
+                return None;
+            }
+            if collector_filter
+                .as_ref()
+                .is_some_and(|wanted| collector.to_ascii_lowercase() != *wanted)
+            {
+                return None;
+            }
+            let target = resolve_snapshot_target(source, &data.pages);
+            if target_filter
+                .as_ref()
+                .is_some_and(|wanted| !target.to_ascii_lowercase().contains(wanted))
+            {
+                return None;
+            }
+            Some(build_collector_snapshot(data, source, target))
+        })
+        .collect();
+    snapshots.sort_by(|left, right| {
+        right
+            .collected_at
+            .cmp(&left.collected_at)
+            .then_with(|| right.id.cmp(&left.id))
+    });
+    snapshots
+}
+
+fn build_collector_snapshot(
+    data: &InvestigationData,
+    source: &Source,
+    target: String,
+) -> CollectorSnapshot {
+    let collector = source
+        .collector
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("unknown")
+        .to_string();
+    CollectorSnapshot {
+        id: source.id,
+        investigation_id: source.investigation_id,
+        seq: source.seq,
+        short_ref: source.short_ref().to_string(),
+        collector,
+        target,
+        title: source.title.clone(),
+        kind: source.kind.as_str().to_string(),
+        collected_at: source.retrieved_at,
+        content_hash: source.content_hash.clone(),
+        provenance: source.provenance,
+        status: resolve_snapshot_status(source),
+        summary: count_source_summary(data, source.id),
+        snapshot_path: source.snapshot_path.clone(),
+        page_id: source.page_id,
+        url: source.url.clone(),
+    }
+}
+
+fn count_source_summary(data: &InvestigationData, source_id: Uuid) -> CollectorSnapshotCounts {
+    let entities = data
+        .entities
+        .iter()
+        .filter(|entity| !data.is_absorbed(entity.id) && entity.source_ids.contains(&source_id))
+        .count();
+    let relationships = data
+        .relationships
+        .iter()
+        .filter(|relationship| {
+            relationship.source_ids.contains(&source_id)
+                && !data.is_absorbed(relationship.from_id)
+                && !data.is_absorbed(relationship.to_id)
+        })
+        .count();
+    let assertions = data
+        .property_assertions
+        .iter()
+        .filter(|assertion| {
+            assertion.source_id == Some(source_id) && !data.is_absorbed(assertion.entity_id)
+        })
+        .count();
+    CollectorSnapshotCounts {
+        entities,
+        relationships,
+        assertions,
+    }
+}
+
+fn resolve_snapshot_status(source: &Source) -> String {
+    if let Some(status) = source.fields.get("status") {
+        let trimmed = status.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_ascii_lowercase();
+        }
+    }
+    if source.content_hash.is_some() || source.snapshot_path.is_some() {
+        "complete".to_string()
+    } else {
+        "recorded".to_string()
+    }
+}
+
+/// Resolves the human-facing collection target for a source row.
+pub fn resolve_snapshot_target(source: &Source, pages: &[crate::model::Page]) -> String {
+    if let Some(page_id) = source.page_id
+        && let Some(page) = pages.iter().find(|page| page.id == page_id)
+        && let Some(target) = page.target.as_deref()
+    {
+        let trimmed = target.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    for key in ["target", "domain", "query", "host", "ip", "hostname"] {
+        if let Some(value) = source.fields.get(key) {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+    }
+    if let Some(url) = source.url.as_deref() {
+        let trimmed = url.trim();
+        if !trimmed.is_empty()
+            && (source.kind.as_str() == "http"
+                || source.kind.as_str() == "web"
+                || source.collector.as_deref() == Some("http"))
+        {
+            return trimmed.to_string();
+        }
+    }
+    if let Some(from_title) = extract_target_from_title(&source.title) {
+        return from_title;
+    }
+    if let Some(url) = source.url.as_deref() {
+        let trimmed = url.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    source.title.clone()
+}
+
+fn extract_target_from_title(title: &str) -> Option<String> {
+    const PREFIXES: &[&str] = &[
+        "DNS records for ",
+        "WHOIS for ",
+        "RDAP for ",
+        "HTTP fetch of ",
+        "TLS certificate for ",
+        "Certificate transparency for ",
+        "CT for ",
+        "URLScan search for ",
+        "OTX indicator for ",
+        "IP intelligence for ",
+        "Subdomain expansion for ",
+        "Email identity for ",
+        "Username profiles for ",
+        "Repository for ",
+    ];
+    for prefix in PREFIXES {
+        if let Some(rest) = title.strip_prefix(prefix) {
+            let trimmed = rest.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    if let Some((_, after)) = title.rsplit_once(" for ") {
+        let trimmed = after.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    None
+}
+
 /// Resolves the two most recent sources for `collector` (older = base, newer = head).
 ///
 /// Ordering is `retrieved_at DESC`, then `id DESC`. Requires at least two matching runs.
@@ -1963,6 +2207,62 @@ mod tests {
         assert!(delta.removed_assertions.is_empty());
         assert!(delta.changed_assertions.is_empty());
         assert!(delta.changed_entities.is_empty());
+    }
+
+    #[test]
+    fn list_collector_snapshots_filters_and_resolves_targets() {
+        let mut data = empty_data();
+        let mut dns_old = source(10, "dns", stamp(2024, 1, 1), Marking::Unmarked);
+        dns_old.title = "DNS records for example.com".into();
+        let mut dns_new = source(11, "dns", stamp(2024, 2, 1), Marking::Unmarked);
+        dns_new.title = "DNS records for example.com".into();
+        dns_new.fields.push("status", "NXDOMAIN");
+        let mut rdap = source(12, "rdap", stamp(2024, 1, 15), Marking::Unmarked);
+        rdap.title = "RDAP for other.example".into();
+        let mut manual = source(13, "manual", stamp(2024, 3, 1), Marking::Unmarked);
+        manual.collector = None;
+        manual.title = "Analyst note".into();
+        data.sources = vec![dns_old.clone(), dns_new.clone(), rdap, manual];
+        data.entities = vec![entity(
+            100,
+            EntityKind::Domain,
+            "example.com",
+            stamp(2024, 1, 1),
+            vec![dns_old.id, dns_new.id],
+            Marking::Unmarked,
+        )];
+        let all = list_collector_snapshots(&data, &CollectorSnapshotFilter::default());
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[0].id, dns_new.id);
+        assert_eq!(all[0].target, "example.com");
+        assert_eq!(all[0].status, "nxdomain");
+        assert_eq!(all[0].summary.entities, 1);
+        assert_eq!(all[0].short_ref, "S-11");
+        let dns_only = list_collector_snapshots(
+            &data,
+            &CollectorSnapshotFilter {
+                collector: Some("DNS".into()),
+                target: None,
+            },
+        );
+        assert_eq!(dns_only.len(), 2);
+        let target_only = list_collector_snapshots(
+            &data,
+            &CollectorSnapshotFilter {
+                collector: None,
+                target: Some("OTHER".into()),
+            },
+        );
+        assert_eq!(target_only.len(), 1);
+        assert_eq!(target_only[0].collector, "rdap");
+        let empty = list_collector_snapshots(
+            &data,
+            &CollectorSnapshotFilter {
+                collector: Some("http".into()),
+                target: None,
+            },
+        );
+        assert!(empty.is_empty());
     }
 
     #[test]

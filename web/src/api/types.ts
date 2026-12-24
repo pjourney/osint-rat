@@ -495,6 +495,7 @@ export type AppView =
   | "oql"
   | "intel"
   | "dossier"
+  | "snapshots"
   | "governance"
   | "proposals"
   | "audit";
@@ -1104,3 +1105,124 @@ export type GovernanceTab =
   | "resolution"
   | "schema"
   | "release";
+
+/** Passive collector run ledger row (`GET …/snapshots`). */
+export interface CollectorSnapshotCounts {
+  entities: number;
+  relationships: number;
+  assertions: number;
+}
+
+export interface CollectorSnapshot {
+  id: string;
+  investigation_id: string;
+  seq: number;
+  short_ref: string;
+  collector: string;
+  target: string;
+  title: string;
+  kind: string;
+  collected_at: string;
+  content_hash?: string | null;
+  provenance: Provenance;
+  status: string;
+  summary: CollectorSnapshotCounts;
+  snapshot_path?: string | null;
+  page_id?: string | null;
+  url?: string | null;
+}
+
+export interface SnapshotsResponse {
+  snapshots: CollectorSnapshot[];
+}
+
+export type SnapshotDeltaMode = "time_window" | "source_run";
+
+export interface SnapshotDeltaCounts {
+  appeared_entities: number;
+  disappeared_entities: number;
+  changed_entities: number;
+  appeared_relationships: number;
+  disappeared_relationships: number;
+  added_assertions: number;
+  removed_assertions: number;
+  changed_assertions: number;
+}
+
+export interface DeltaEntity {
+  id: string;
+  kind: string | { other: string };
+  normalized_value: string;
+  label: string;
+  provenance: Provenance;
+  admiralty?: string | null;
+  source_ids?: string[];
+}
+
+export interface DeltaEntityChange {
+  id: string;
+  kind: string | { other: string };
+  normalized_value: string;
+  label: string;
+  provenance: Provenance;
+  changed_keys: string[];
+}
+
+export interface DeltaRelationship {
+  id: string;
+  kind: string;
+  from_id: string;
+  to_id: string;
+  provenance: Provenance;
+  source_ids?: string[];
+}
+
+export interface DeltaAssertion {
+  id: string;
+  entity_id: string;
+  key: string;
+  value: string;
+  provenance: Provenance;
+  source_id?: string | null;
+  admiralty?: string | null;
+}
+
+export interface DeltaAssertionChange {
+  entity_id: string;
+  key: string;
+  base_values: string[];
+  head_values: string[];
+  base_provenance?: Provenance | null;
+  head_provenance?: Provenance | null;
+  base_source_id?: string | null;
+  head_source_id?: string | null;
+  base_admiralty?: string | null;
+  head_admiralty?: string | null;
+}
+
+export interface SnapshotDelta {
+  mode: SnapshotDeltaMode;
+  investigation_id: string;
+  collector?: string | null;
+  max_marking?: Marking | null;
+  from?: string | null;
+  to?: string | null;
+  known_at?: string | null;
+  base_source_id?: string | null;
+  head_source_id?: string | null;
+  counts: SnapshotDeltaCounts;
+  appeared_entities: DeltaEntity[];
+  disappeared_entities: DeltaEntity[];
+  changed_entities: DeltaEntityChange[];
+  appeared_relationships: DeltaRelationship[];
+  disappeared_relationships: DeltaRelationship[];
+  added_assertions: DeltaAssertion[];
+  removed_assertions: DeltaAssertion[];
+  changed_assertions: DeltaAssertionChange[];
+}
+
+export type SnapshotDeltaKind = "added" | "removed" | "changed" | "unchanged";
+export type SnapshotDeltaCategory =
+  | "entities"
+  | "relationships"
+  | "assertions";

@@ -51,6 +51,8 @@ import type {
   SearchAroundView,
   SearchPage,
   ShortestPathsReport,
+  SnapshotDelta,
+  SnapshotsResponse,
   SourcesResponse,
   TemporalAxis,
   UiBootstrap,
@@ -202,6 +204,38 @@ export class ApiClient {
   async listSources(id: string): Promise<SourcesResponse> {
     return this.getJson<SourcesResponse>(
       `/v1/investigations/${encodeURIComponent(id)}/sources`,
+    );
+  }
+
+  async listSnapshots(
+    id: string,
+    options: { collector?: string; target?: string } = {},
+  ): Promise<SnapshotsResponse> {
+    const params = new URLSearchParams();
+    if (options.collector && options.collector.trim() !== "") {
+      params.set("collector", options.collector.trim());
+    }
+    if (options.target && options.target.trim() !== "") {
+      params.set("target", options.target.trim());
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<SnapshotsResponse>(
+      `/v1/investigations/${encodeURIComponent(id)}/snapshots${suffix}`,
+    );
+  }
+
+  async diffSnapshots(
+    id: string,
+    input: { from: string; to: string; maxMarking?: Marking },
+  ): Promise<SnapshotDelta> {
+    const params = new URLSearchParams();
+    params.set("from", input.from);
+    params.set("to", input.to);
+    if (input.maxMarking) {
+      params.set("max_marking", input.maxMarking);
+    }
+    return this.getJson<SnapshotDelta>(
+      `/v1/investigations/${encodeURIComponent(id)}/snapshots/diff?${params}`,
     );
   }
 
