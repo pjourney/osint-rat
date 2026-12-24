@@ -291,12 +291,14 @@ Time and place are first-class. The time lens overlays **collection log rows** (
 
 Co-occurrence (`os-int cooccur`) prints pairs that share an Event, a cited source, or a time window (default 24 hours).
 
-Geo fields (`country`, `latitude`, `longitude`, `prefix`, `geo_source`) come from RDAP, Team Cymru, an optional local geo database, or a country centroid. `geo_source` records how coordinates were derived (`collected`, `geo_db`, `country_centroid`). Built-ins never fetch a geo service. Set `collectors.geo_db_path` to a JSON records file or an MMDB. A missing file is reported and skipped.
+Cross-case pivot (`os-int pivot`) finds the same canonical entity value across investigations. `pivot lookup` lists every visible occurrence of a value; `pivot overlaps` lists keys shared by at least `--min-cases` cases (default 2). Absorbed (merged-away) entities are skipped. With `--max-marking`, every case is redacted at that TLP ceiling before keys are extracted, and cases whose own marking exceeds the ceiling are omitted entirely — above-ceiling entities never increment `case_count` or appear in overlaps.
 
 ```bash
 os-int geojson "Example Corp" -o ./example.geojson
 os-int export "Example Corp" --format geojson -o ./example.geojson
 os-int cooccur "Example Corp" --window 24
+os-int pivot lookup EXAMPLE.COM. --kind domain --json
+os-int pivot overlaps --min-cases 2 --max-marking tlp:green --json
 ```
 
 GeoJSON is a FeatureCollection of Points and envelope Polygons plus properties (`kind`, `value`, `country`, `prefix`, `geo_source`, `canonical_id`). It is not the investigation archive.
@@ -672,6 +674,8 @@ os-int [OPTIONS] [COMMAND]
 | `export <name> [-o <dir>] [--format archive\|geojson\|stix] [--max-marking TLP]` | Write a portable directory, GeoJSON, or a STIX 2.1 bundle. Optional marking ceiling strips higher TLP. Archive copy skips symbolic links |
 | `geojson <name> [-o <file>]` | Write a GeoJSON FeatureCollection |
 | `cooccur <name> [--window <hours>]` | Print pairs that share an Event, source, or time window (`--json` supported) |
+| `pivot lookup <value> [--kind …] [--max-marking …]` | Find a normalized entity value across all cases (`--json` supported). Marking ceiling never leaks above-ceiling cases or entities |
+| `pivot overlaps [--case …] [--kind …] [--min-cases N] [--limit N] [--max-marking …]` | Shared entity keys across cases (default `min_cases=2`; `--json` supported) |
 | `get <name> <ref>` | Object View JSON for `E-n` / `P-n` |
 | `objects <name> [--kind domain]` | Visible entities as JSON. Unknown `--kind` values are errors, not an empty list |
 | `entity assertions <name> <entity> [--history] [--json]` | Per-property assertions (provenance, confidence, history) |

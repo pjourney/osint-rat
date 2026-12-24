@@ -32,6 +32,8 @@ token = ""
 | `GET` | `/health` | Liveness |
 | `GET` | `/openapi.json` | OpenAPI 3.0.3 snippet |
 | `GET` | `/v1/investigations` | List cases |
+| `GET` | `/v1/pivot/lookup?value=…&kind=…&max_marking=…` | Cross-case entity lookup (normalized value; optional kind + marking ceiling). Empty value / bad kind / bad marking → **400** |
+| `GET` | `/v1/pivot/overlaps?case_id=…&kind=…&min_cases=…&limit=…&max_marking=…` | Cross-case entity overlaps (`min_cases` default 2). Unknown `case_id` → **404**; `min_cases < 2` / bad kind / bad marking → **400** |
 | `GET` | `/v1/investigations/{id}` | One case |
 | `GET` | `/v1/investigations/{id}/objects?kind=domain` | Visible entities |
 | `GET` | `/v1/investigations/{id}/objects/{ref}` | **Object View** (`E-1` or `P-1`) |
@@ -82,6 +84,8 @@ A `reader` on a shared-data-dir case receives **403** on POST.
 os-int oql 'kind = domain' --case CASE
 os-int view save domains --query 'kind = domain' --case CASE
 os-int view run domains --case CASE --json
+os-int pivot lookup example.com --kind domain --max-marking tlp:green --json
+os-int pivot overlaps --case CASE --min-cases 2 --json
 os-int objects CASE
 os-int get CASE E-1
 os-int entity assertions CASE E-1

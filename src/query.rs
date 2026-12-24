@@ -9,13 +9,14 @@ use uuid::Uuid;
 
 use crate::model::{
     AgentAction, BridgesReport, CentralityReport, CentralitySort, CommonNeighborsReport,
-    CommunityReport, ComponentsReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, EntityKind, Marking,
-    MatchEvidence, ObjectView, OqlEvalContext, OqlMatch, PageRankParams, PathDirection,
-    PropertyConflict, Proposal, RefKind, SearchAroundQuery, SearchAroundResult, SearchItemKind,
-    ShortestPathsReport, TemporalQuery, Timestamp, Workspace, centrality_report, common_neighbors,
-    connected_components, detect_communities, detect_property_conflicts, evaluate_oql,
-    find_bridges_and_articulations, parse_oql, redact_investigation, search_around, shortest_paths,
-    snapshot_as_of, stricter_marking, suggest_resolutions,
+    CommunityReport, ComponentsReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
+    EntityKind, InvestigationData, Marking, MatchEvidence, ObjectView, OqlEvalContext, OqlMatch,
+    PageRankParams, PathDirection, PivotLookupReport, PivotOptions, PivotReport, PropertyConflict,
+    Proposal, RefKind, SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
+    TemporalQuery, Timestamp, Workspace, case_overlaps, centrality_report, common_neighbors,
+    connected_components, cross_case_overlaps, detect_communities, detect_property_conflicts,
+    evaluate_oql, find_bridges_and_articulations, parse_oql, pivot_lookup, redact_investigation,
+    search_around, shortest_paths, snapshot_as_of, stricter_marking, suggest_resolutions,
 };
 use crate::storage::{SearchOptions, SearchPage, Store};
 
@@ -541,6 +542,58 @@ pub fn effective_view_marking(
     caller: Option<Marking>,
 ) -> Option<Marking> {
     stricter_marking(view_default, caller)
+}
+
+/// Loads every investigation snapshot for cross-case pivot queries.
+pub fn load_all_investigations(store: &Store) -> Result<Vec<InvestigationData>> {
+    let summaries = store.list_investigations()?;
+    let mut cases = Vec::with_capacity(summaries.len());
+    for summary in summaries {
+        cases.push(store.load_investigation(summary.investigation.id)?);
+    }
+    Ok(cases)
+}
+
+/// Cross-case entity overlaps (`os-int pivot overlaps` / `GET /v1/pivot/overlaps`).
+pub fn pivot_overlaps_view(
+    store: &Store,
+    case_id: Option<Uuid>,
+    kind: Option<&str>,
+    min_cases: Option<usize>,
+    limit: Option<usize>,
+    max_marking: Option<Marking>,
+) -> Result<PivotReport> {
+    let kind = match kind {
+        Some(raw) if !raw.trim().is_empty() => Some(parse_entity_kind_filter(raw)?),
+        _ => None,
+    };
+    let min_cases = min_cases.unwrap_or(DEFAULT_MIN_CASES);
+    let options = PivotOptions {
+        kind,
+        min_cases,
+        limit,
+        max_marking,
+    };
+    let cases = load_all_investigations(store)?;
+    match case_id {
+        Some(target) => case_overlaps(&cases, target, &options).map_err(|error| eyre!("{error}")),
+        None => cross_case_overlaps(&cases, &options).map_err(|error| eyre!("{error}")),
+    }
+}
+
+/// Cross-case entity lookup (`os-int pivot lookup` / `GET /v1/pivot/lookup`).
+pub fn pivot_lookup_view(
+    store: &Store,
+    value: &str,
+    kind: Option<&str>,
+    max_marking: Option<Marking>,
+) -> Result<PivotLookupReport> {
+    let kind = match kind {
+        Some(raw) if !raw.trim().is_empty() => Some(parse_entity_kind_filter(raw)?),
+        _ => None,
+    };
+    let cases = load_all_investigations(store)?;
+    pivot_lookup(&cases, value, kind, max_marking).map_err(|error| eyre!("{error}"))
 }
 
 fn object_summary(

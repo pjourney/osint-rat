@@ -33,6 +33,39 @@
         }
       }
     },
+    "/v1/pivot/lookup": {
+      "get": {
+        "summary": "Cross-case entity pivot lookup",
+        "parameters": [
+          { "name": "value", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Entity value to match (normalized per kind)" },
+          { "name": "kind", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Optional entity kind filter (domain, ip, …)" },
+          { "name": "max_marking", "in": "query", "required": false, "schema": { "type": "string" }, "description": "TLP ceiling; above-ceiling cases/entities are excluded with zero leakage" }
+        ],
+        "responses": {
+          "200": { "description": "PivotLookupReport (case_count + occurrences)" },
+          "400": { "description": "Empty value, invalid kind, or invalid max_marking" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
+    "/v1/pivot/overlaps": {
+      "get": {
+        "summary": "Cross-case entity pivot overlaps",
+        "parameters": [
+          { "name": "case_id", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Restrict to clusters that include this case (name, UUID, or unique prefix)" },
+          { "name": "kind", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "min_cases", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 2, "default": 2 } },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "max_marking", "in": "query", "required": false, "schema": { "type": "string" }, "description": "TLP ceiling; above-ceiling cases/entities are excluded with zero leakage" }
+        ],
+        "responses": {
+          "200": { "description": "PivotReport (shared_keys + clusters)" },
+          "400": { "description": "Invalid kind, min_cases (< 2), or max_marking" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown case_id" }
+        }
+      }
+    },
     "/v1/investigations/{id}": {
       "get": {
         "summary": "Get one investigation",
