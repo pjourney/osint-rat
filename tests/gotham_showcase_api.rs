@@ -1863,3 +1863,163 @@ async fn gotham_showcase_stix_studio_preview_import_and_isolation() {
         "cross-investigation isolation failed: {cross}"
     );
 }
+
+#[tokio::test]
+async fn gotham_showcase_geo_map_studio() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let token = "gotham-geo-studio-token";
+    let (store, case_id) = import_showcase_store(directory.path());
+    let router = router_with_ui(
+        store,
+        token,
+        "127.0.0.1".into(),
+        Some(case_id.clone()),
+        true,
+    );
+    let base = spawn_router(router).await;
+    let client = reqwest::Client::new();
+
+    let (status, studio) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/geo/studio"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{studio}");
+    assert_eq!(studio["radius_km"], 50.0);
+    assert!(
+        studio["points"].as_array().expect("points").len() >= 4,
+        "showcase mapped points: {studio}"
+    );
+    assert!(
+        !studio["clusters"].as_array().expect("clusters").is_empty(),
+        "NYC co-location cluster: {studio}"
+    );
+    assert!(
+        studio["countries"]
+            .as_array()
+            .expect("countries")
+            .iter()
+            .any(|row| row["key"] == "US"),
+        "{studio}"
+    );
+    assert_eq!(studio["geojson"]["type"], "FeatureCollection");
+
+    let (status, tight) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/geo/studio?radius_km=10"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{tight}");
+    let (status, tight_again) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/geo/studio?radius_km=10"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{tight_again}");
+    assert_eq!(tight["clusters"], tight_again["clusters"]);
+
+    let (status, redacted) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/geo/studio?max_marking=tlp:green"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{redacted}");
+    for point in redacted["points"].as_array().expect("points") {
+        let marking = point["marking"].as_str().unwrap_or_default();
+        assert!(
+            marking == "tlp:green" || marking == "tlp:clear" || marking == "unmarked",
+            "ceiling leak: {point}"
+        );
+        assert_ne!(point["label"], "London edge", "{point}");
+        assert_ne!(point["ip"], "192.0.2.20", "{point}");
+    }
+
+    let (status, as_of) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/geo/studio?as_of=2020-01-01T00:00:00Z"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{as_of}");
+    assert!(
+        as_of["points"].as_array().expect("points").len()
+            <= studio["points"].as_array().expect("points").len()
+    );
+    assert_eq!(
+        as_of["arcs"].as_array().expect("arcs").len(),
+        0,
+        "relationships valid_from after 2020 must drop: {as_of}"
+    );
+
+    let (status, known_at) = get_json(
+        &client,
+        &base,
+        token,
+        &format!(
+            "/v1/investigations/{case_id}/geo/studio?as_of=2020-01-01T00:00:00Z&known_at=2020-01-01T00:00:00Z"
+        ),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{known_at}");
+    assert_eq!(
+        known_at["points"].as_array().expect("points").len(),
+        0,
+        "known_at before assertions must not leak coordinates: {known_at}"
+    );
+    let known_blob = known_at.to_string();
+    for needle in [
+        "40.7580",
+        "192.0.2.10",
+        "192.0.2.20",
+        "London edge",
+        "NYC edge",
+    ] {
+        assert!(
+            !known_blob.contains(needle),
+            "as-of leak of {needle}: {known_at}"
+        );
+    }
+
+    let (status, bad_radius) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/geo/studio?radius_km=0.2"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{bad_radius}");
+
+    let (status, missing) = get_json(
+        &client,
+        &base,
+        token,
+        "/v1/investigations/00000000-0000-0000-0000-000000000099/geo/studio",
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{missing}");
+
+    let empty_store = Store::open_in_memory().expect("empty store");
+    let empty_router = router_with_ui(empty_store, token, "127.0.0.1".into(), None, true);
+    let empty_base = spawn_router(empty_router).await;
+    let (status, cross) = get_json(
+        &client,
+        &empty_base,
+        token,
+        &format!("/v1/investigations/{case_id}/geo/studio"),
+    )
+    .await;
+    assert_eq!(
+        status,
+        reqwest::StatusCode::NOT_FOUND,
+        "cross-investigation isolation failed: {cross}"
+    );
+}

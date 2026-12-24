@@ -972,6 +972,47 @@ describe("ApiClient", () => {
     );
   });
 
+  it("calls getGeoStudio with TLP, as_of, and radius query contracts", async () => {
+    const fetchImpl = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          radius_km: 50,
+          points: [],
+          clusters: [],
+          arcs: [],
+          countries: [],
+          asns: [],
+          cidrs: [],
+          mapped_entities: 0,
+          mapped_events: 0,
+          unmapped_entities: 0,
+          total_entities: 0,
+          geojson: { type: "FeatureCollection", features: [] },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+    const client = new ApiClient({
+      token: "secret",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const actual = await client.getGeoStudio("case-geo", {
+      maxMarking: "tlp:green",
+      asOf: "2024-09-15T14:00:00Z",
+      radiusKm: 250,
+    });
+    expect(actual.mapped_entities).toBe(0);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case-geo/geo/studio?max_marking=tlp%3Agreen&as_of=2024-09-15T14%3A00%3A00Z&radius_km=250",
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({
+          Authorization: "Bearer secret",
+        }),
+      }),
+    );
+  });
+
   it("calls getGeo for the geospatial intelligence view", async () => {
     const fetchImpl = vi.fn(async () => {
       return new Response(

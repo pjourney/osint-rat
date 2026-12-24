@@ -330,6 +330,8 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 
 GeoJSON is a FeatureCollection of Points and envelope Polygons plus properties (`kind`, `value`, `country`, `prefix`, `geo_source`, `canonical_id`). It is not the investigation archive.
 
+**Geo Map Studio (embedded UI)** — Rail **Geo Map** (`g m`) opens the offline SVG world map over `GET /v1/investigations/{id}/geo/studio`. Pins keep provenance badges (`COL` / `EXT` / `ANL` / `AI`) and TLP markings. Radius chips (`10` / `50` / `250` / `1000` km) rebuild deterministic co-location clusters. Sub-tabs cover **Map & Points**, **Co-Location Clusters**, and **Infrastructure (Country / ASN / CIDR)**. The studio honours the TLP ceiling and bi-temporal `as_of` scrubber, and exports the redacted slice as GeoJSON or RFC 4180 CSV. Inspect Entity / Open in Graph deep-link into the Object Explorer and Graph Workbench. The map never loads tiles or calls the network.
+
 ## Entity resolution
 
 Merge records that are the same real-world thing without destroying history. Unresolve is always available.
@@ -1001,7 +1003,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g c` | Mission Control (multi-case operations portfolio) |
 | `g t` | Triad (Graph · Map · Timeline) |
 | `g g` | Graph Workbench |
-| `g m` | Geospatial Map |
+| `g m` | Geo Map Studio |
 | `g l` | Timeline |
 | `g e` | Ontology / Entities |
 | `g a` | ACH Studio (ACH Matrix & Admiralty Corroboration) |

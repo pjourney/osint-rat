@@ -2054,6 +2054,78 @@ export interface GeoView {
   bounds: GeoBounds | null;
 }
 
+export interface GeoStudioPoint {
+  id: string;
+  record_kind: GeoRecordKind;
+  entity_type: string;
+  label: string;
+  short_ref: string;
+  lat: number;
+  lon: number;
+  provenance: Provenance;
+  marking: Marking;
+  confidence: Confidence;
+  country?: string | null;
+  city?: string | null;
+  asn?: string | null;
+  cidr?: string | null;
+  ip?: string | null;
+}
+
+export interface GeoStudioCluster {
+  id: string;
+  lat: number;
+  lon: number;
+  member_ids: string[];
+  member_count: number;
+  max_spread_km: number;
+  shared_countries: string[];
+  shared_asns: string[];
+}
+
+export interface GeoStudioArc {
+  relationship_id: string;
+  kind: string;
+  directed: boolean;
+  from_id: string;
+  to_id: string;
+  from_lat: number;
+  from_lon: number;
+  to_lat: number;
+  to_lon: number;
+  distance_km: number;
+  provenance: Provenance;
+  marking: Marking;
+}
+
+export interface GeoStudioRollup {
+  key: string;
+  entity_count: number;
+  mapped_count: number;
+  unmapped_count: number;
+  tlp_distribution: Record<string, number>;
+}
+
+export interface GeoStudioGeoJson {
+  type: string;
+  features: unknown[];
+}
+
+export interface GeoStudioView {
+  radius_km: number;
+  points: GeoStudioPoint[];
+  clusters: GeoStudioCluster[];
+  arcs: GeoStudioArc[];
+  countries: GeoStudioRollup[];
+  asns: GeoStudioRollup[];
+  cidrs: GeoStudioRollup[];
+  mapped_entities: number;
+  mapped_events: number;
+  unmapped_entities: number;
+  total_entities: number;
+  geojson: GeoStudioGeoJson;
+}
+
 export type DossierSection =
   | "executive_summary"
   | "key_entities"

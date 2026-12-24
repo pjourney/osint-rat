@@ -31,10 +31,10 @@ use crate::model::{
     DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, DossierComposeResult,
     DossierExportError, DossierExportView, DossierFormat, DossierRequest, DossierSection,
     EgoDiffOptions, Entity, EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields,
-    Finding, GeoView, Hypothesis, HypothesisEvidence, HypothesisStatus, IngestCommitReport,
-    IngestEntityRef, IngestEntityStatus, IngestPreviewReport, IntelligenceDossierView,
-    InvestigationData, LinkPredictOptions, LinkPredictRankBy, MAX_BUCKET_SECS,
-    MAX_CUSTODY_VERIFY_BYTES, MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS,
+    Finding, GeoStudioView, GeoView, Hypothesis, HypothesisEvidence, HypothesisStatus,
+    IngestCommitReport, IngestEntityRef, IngestEntityStatus, IngestPreviewReport,
+    IntelligenceDossierView, InvestigationData, LinkPredictOptions, LinkPredictRankBy,
+    MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES, MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS,
     MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES, MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS,
     MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions, ObjectExplorerView,
     OntologySchema, OntologySchemaPage, OntologySchemaSaveResult, PatternOfLifeOptions,
@@ -46,7 +46,8 @@ use crate::model::{
     StructuredIngestFormat, StructuredIngestOptions, TemporalAxis, TemporalQuery, TimelineOrder,
     Timestamp, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity, Workspace,
     ach_matrix, analyze_corroboration_as_of, build_ingest_batch, build_stix_import_batch,
-    build_stix_preview, bundle_payload_text, lock_stix_import_provenance, parse_ingest_provenance,
+    build_stix_preview, bundle_payload_text, lock_stix_import_provenance,
+    materialize_geo_studio_as_of, parse_geo_studio_radius_km, parse_ingest_provenance,
     parse_provenance_csv, parse_timeline_limit, parse_tracks_csv, plan_stix_import,
     plan_structured_ingest, redact_investigation, snapshot_as_of, validate_investigation_schema,
     validate_schema_definition, validate_stix21_bundle,
@@ -57,8 +58,8 @@ use crate::query::{
     co_occurrence_view, common_neighbors_view, communities_view, components_view,
     custody_audit_view, custody_release_preview_view, custody_signature_verify_view, cycles_view,
     decide_proposal, delta_error_is_not_found, dossier_preview_view, effective_view_marking,
-    ego_diff_view, entity_merge_view, entity_merge_views, evaluate_watches_view, geo_view,
-    graph_as_of_view, graph_temporal_diff_view, link_predict_error_is_not_found,
+    ego_diff_view, entity_merge_view, entity_merge_views, evaluate_watches_view, geo_studio_view,
+    geo_view, graph_as_of_view, graph_temporal_diff_view, link_predict_error_is_not_found,
     list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
     object_explorer_view_for_ref, operations_overview_view, parse_entity_seed,
     pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
@@ -303,6 +304,10 @@ pub fn router_with_ui(
         )
         .route("/v1/investigations/{id}/diff", get(snapshot_diff_handler))
         .route("/v1/investigations/{id}/geo", get(geo_handler))
+        .route(
+            "/v1/investigations/{id}/geo/studio",
+            get(geo_studio_handler),
+        )
         .route(
             "/v1/investigations/{id}/snapshots",
             get(list_snapshots_handler),
@@ -2000,6 +2005,53 @@ async fn geo_handler(
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
     Ok(Json(geo_view(&data)))
+}
+
+#[derive(Debug, Deserialize)]
+struct GeoStudioQuery {
+    max_marking: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+    radius_km: Option<String>,
+}
+
+async fn geo_studio_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<GeoStudioQuery>,
+) -> ApiResult<Json<GeoStudioView>> {
+    authorize(&headers, &state.token)?;
+    let radius_km = parse_geo_studio_radius_km(query.radius_km.as_deref())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.message)))?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let original = data.clone();
+    let mut workspace = workspace_as_of_redacted(
+        data,
+        query.as_of.as_deref(),
+        query.known_at.as_deref(),
+        query.max_marking.as_deref(),
+    )?;
+    if let Some(as_of) = query.as_of.as_deref() {
+        let valid_at = parse_rfc3339_query(as_of, "as_of")?;
+        let known_at = query
+            .known_at
+            .as_deref()
+            .map(|value| parse_rfc3339_query(value, "known_at"))
+            .transpose()?;
+        materialize_geo_studio_as_of(
+            &original,
+            &mut workspace.data,
+            TemporalQuery::new(valid_at, known_at),
+        );
+    }
+    Ok(Json(geo_studio_view(&workspace.data, radius_km)))
 }
 
 async fn snapshot_diff_handler(
@@ -8688,6 +8740,103 @@ mod tests {
             (distance - 5570.0).abs() < 30.0,
             "expected ~5570 km, got {distance}"
         );
+    }
+
+    #[tokio::test]
+    async fn geo_studio_endpoint_redacts_clusters_and_rejects_bad_radius() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store.create_investigation("Geo Studio", "").expect("case");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let source = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let nyc = batch.entity(EntityKind::Ip, "192.0.2.10", Some(source));
+        let nearby = batch.entity(EntityKind::Location, "NYC PoP", Some(source));
+        let london = batch.entity(EntityKind::Ip, "192.0.2.20", Some(source));
+        batch.annotate(&nyc, "lat", "40.7128");
+        batch.annotate(&nyc, "lon", "-74.0060");
+        batch.annotate(&nyc, "country", "US");
+        batch.annotate(&nyc, "prefix", "192.0.2.0/24");
+        batch.annotate(&nyc, "marking", "tlp:green");
+        batch.annotate(&nearby, "lat", "40.7580");
+        batch.annotate(&nearby, "lon", "-73.9855");
+        batch.annotate(&nearby, "country", "US");
+        batch.annotate(&london, "lat", "51.5074");
+        batch.annotate(&london, "lon", "-0.1278");
+        batch.annotate(&london, "country", "GB");
+        batch.annotate(&london, "marking", "tlp:amber");
+        batch.relate(&nyc, relation::RESOLVES_TO, &london, Some(source));
+        store.apply_batch(context, &batch).expect("apply");
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let populated = client
+            .get(format!("{base}/v1/investigations/{id}/geo/studio"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("studio");
+        assert_eq!(populated.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&populated.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body["radius_km"], 50.0);
+        assert_eq!(body["mapped_entities"], 3);
+        assert_eq!(body["clusters"].as_array().expect("clusters").len(), 1);
+        assert_eq!(body["arcs"].as_array().expect("arcs").len(), 1);
+        assert!(
+            body["countries"]
+                .as_array()
+                .expect("countries")
+                .iter()
+                .any(|row| row["key"] == "US")
+        );
+
+        let redacted = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/geo/studio?max_marking=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("redacted");
+        assert_eq!(redacted.status(), reqwest::StatusCode::OK);
+        let redacted_body: serde_json::Value =
+            serde_json::from_slice(&redacted.bytes().await.expect("bytes")).expect("json");
+        let labels: Vec<&str> = redacted_body["points"]
+            .as_array()
+            .expect("points")
+            .iter()
+            .filter_map(|point| point["label"].as_str())
+            .collect();
+        assert!(
+            !labels.iter().any(|label| label.contains("192.0.2.20")),
+            "amber IP leaked under tlp:green: {labels:?}"
+        );
+        assert_eq!(redacted_body["arcs"].as_array().expect("arcs").len(), 0);
+
+        let bad_radius = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/geo/studio?radius_km=0.5"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad radius");
+        assert_eq!(bad_radius.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let missing = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/geo/studio"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing");
+        assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

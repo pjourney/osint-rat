@@ -34,7 +34,7 @@ const ITEMS: NavItem[] = [
   { id: "triad", label: "Triad", icon: LayoutDashboard, ready: true },
   { id: "timeline", label: "Timeline", icon: Timer, ready: true },
   { id: "graph", label: "Graph", icon: Network, ready: true },
-  { id: "map", label: "Map", icon: Globe2, ready: true },
+  { id: "map", label: "Geo Map", icon: Globe2, ready: true },
   { id: "ach", label: "ACH Studio", icon: Scale, ready: true },
   { id: "oql", label: "OQL Studio", icon: FileSearch, ready: true },
   { id: "intel", label: "Intel", icon: GitBranch, ready: true },
