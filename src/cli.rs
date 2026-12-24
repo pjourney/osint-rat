@@ -312,6 +312,11 @@ pub enum Command {
         #[command(subcommand)]
         command: ViewCommand,
     },
+    /// Cross-case entity pivot: lookup a value or find overlaps across investigations.
+    Pivot {
+        #[command(subcommand)]
+        command: PivotCommand,
+    },
     /// Print Object View JSON for an entity (`E-n`) or page (`P-n`).
     Get {
         /// Investigation name, UUID, or unique UUID prefix.
@@ -795,6 +800,39 @@ pub enum ViewCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum PivotCommand {
+    /// Find every visible occurrence of a value across investigations.
+    Lookup {
+        /// Entity value to match (normalized per kind, e.g. `EXAMPLE.COM.` → `example.com`).
+        value: String,
+        /// Optional entity kind filter (`domain`, `ip`, …).
+        #[arg(long)]
+        kind: Option<String>,
+        /// Strip records above this TLP ceiling before scanning (`tlp-green`, `TLP:AMBER`, …).
+        #[arg(long)]
+        max_marking: Option<String>,
+    },
+    /// Find entity keys shared across two or more investigations.
+    Overlaps {
+        /// Restrict to clusters that include this case (name, UUID, or unique prefix).
+        #[arg(long = "case")]
+        case: Option<String>,
+        /// Optional entity kind filter (`domain`, `ip`, …).
+        #[arg(long)]
+        kind: Option<String>,
+        /// Minimum distinct cases (default 2).
+        #[arg(long)]
+        min_cases: Option<usize>,
+        /// Maximum clusters to return.
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Strip records above this TLP ceiling before scanning (`tlp-green`, `TLP:AMBER`, …).
+        #[arg(long)]
+        max_marking: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum HypothesisCommand {
     /// Add a competing hypothesis.
     Add {
@@ -1153,6 +1191,7 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
             max_marking.as_deref(),
         ),
         Some(Command::View { ref command }) => view_command(&cli, command),
+        Some(Command::Pivot { ref command }) => pivot_command(&cli, command),
         Some(Command::Get {
             ref investigation,
             ref reference,
@@ -3204,6 +3243,132 @@ fn view_command(cli: &Cli, command: &ViewCommand) -> Result<()> {
     }
 }
 
+fn pivot_command(cli: &Cli, command: &PivotCommand) -> Result<()> {
+    match command {
+        PivotCommand::Lookup {
+            value,
+            kind,
+            max_marking,
+        } => pivot_lookup_command(cli, value, kind.as_deref(), max_marking.as_deref()),
+        PivotCommand::Overlaps {
+            case,
+            kind,
+            min_cases,
+            limit,
+            max_marking,
+        } => pivot_overlaps_command(
+            cli,
+            case.as_deref(),
+            kind.as_deref(),
+            *min_cases,
+            *limit,
+            max_marking.as_deref(),
+        ),
+    }
+}
+
+fn pivot_lookup_command(
+    cli: &Cli,
+    value: &str,
+    kind: Option<&str>,
+    max_marking: Option<&str>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let ceiling = parse_max_marking(max_marking)?;
+    let report =
+        crate::query::pivot_lookup_view(&runtime.store, value, kind, ceiling).map_err(user_err)?;
+    if cli.json {
+        return print_json(&report);
+    }
+    println!(
+        "Pivot lookup  {:?}  kind={}  cases={}",
+        report.value,
+        report
+            .kind
+            .as_ref()
+            .map(|kind| kind.as_str())
+            .unwrap_or("*"),
+        report.case_count
+    );
+    if report.occurrences.is_empty() {
+        println!("No visible occurrences.");
+        return Ok(());
+    }
+    println!(
+        "{:<36} {:<20} {:<8} VALUE",
+        "INVESTIGATION_ID", "NAME", "ENTITY"
+    );
+    for occurrence in &report.occurrences {
+        println!(
+            "{:<36} {:<20} E-{:<6} {}",
+            occurrence.investigation_id,
+            truncate_display(&occurrence.investigation_name, 20),
+            occurrence.entity_seq,
+            occurrence.entity_value
+        );
+    }
+    Ok(())
+}
+
+fn pivot_overlaps_command(
+    cli: &Cli,
+    case: Option<&str>,
+    kind: Option<&str>,
+    min_cases: Option<usize>,
+    limit: Option<usize>,
+    max_marking: Option<&str>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let ceiling = parse_max_marking(max_marking)?;
+    let case_id = match case {
+        Some(query) => Some(runtime.store.require_investigation(query)?.id),
+        None => None,
+    };
+    let report =
+        crate::query::pivot_overlaps_view(&runtime.store, case_id, kind, min_cases, limit, ceiling)
+            .map_err(user_err)?;
+    if cli.json {
+        return print_json(&report);
+    }
+    println!(
+        "Pivot overlaps  min_cases={}  shared_keys={}  shown={}",
+        report.min_cases,
+        report.shared_keys,
+        report.clusters.len()
+    );
+    if report.clusters.is_empty() {
+        println!("No overlapping keys.");
+        return Ok(());
+    }
+    for cluster in &report.clusters {
+        println!(
+            "\n{} {}  cases={}",
+            cluster.kind.as_str(),
+            cluster.normalized_value,
+            cluster.case_count
+        );
+        for occurrence in &cluster.occurrences {
+            println!(
+                "  {}  {}  E-{}  {}",
+                occurrence.investigation_id,
+                occurrence.investigation_name,
+                occurrence.entity_seq,
+                occurrence.entity_value
+            );
+        }
+    }
+    Ok(())
+}
+
+fn truncate_display(value: &str, width: usize) -> String {
+    if value.chars().count() <= width {
+        return value.to_string();
+    }
+    let mut truncated: String = value.chars().take(width.saturating_sub(1)).collect();
+    truncated.push('…');
+    truncated
+}
+
 fn view_save_command(
     cli: &Cli,
     name: &str,
@@ -5002,6 +5167,55 @@ mod tests {
                     ..
                 }
             })
+        ));
+        let pivot_lookup = Cli::try_parse_from([
+            "os-int",
+            "pivot",
+            "lookup",
+            "EXAMPLE.COM.",
+            "--kind",
+            "domain",
+            "--max-marking",
+            "tlp-green",
+        ])
+        .expect("pivot lookup");
+        assert!(matches!(
+            pivot_lookup.command,
+            Some(Command::Pivot {
+                command: PivotCommand::Lookup {
+                    kind: Some(ref kind),
+                    max_marking: Some(ref marking),
+                    ..
+                }
+            }) if kind == "domain" && marking == "tlp-green"
+        ));
+        let pivot_overlaps = Cli::try_parse_from([
+            "os-int",
+            "pivot",
+            "overlaps",
+            "--case",
+            "Case",
+            "--kind",
+            "domain",
+            "--min-cases",
+            "3",
+            "--limit",
+            "5",
+            "--max-marking",
+            "tlp:amber",
+        ])
+        .expect("pivot overlaps");
+        assert!(matches!(
+            pivot_overlaps.command,
+            Some(Command::Pivot {
+                command: PivotCommand::Overlaps {
+                    case: Some(ref case),
+                    kind: Some(ref kind),
+                    min_cases: Some(3),
+                    limit: Some(5),
+                    max_marking: Some(ref marking),
+                }
+            }) if case == "Case" && kind == "domain" && marking == "tlp:amber"
         ));
         let search = Cli::try_parse_from([
             "os-int",

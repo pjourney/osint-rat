@@ -33,6 +33,7 @@ pub mod note;
 pub mod ontology;
 pub mod oql;
 pub mod page;
+pub mod pivot;
 pub mod playbook;
 pub mod redaction;
 pub mod relationship;
@@ -121,6 +122,10 @@ pub use oql::{
     run_oql, stricter_marking,
 };
 pub use page::{Page, PageKind};
+pub use pivot::{
+    DEFAULT_MIN_CASES, PivotCluster, PivotKey, PivotLookupReport, PivotOccurrence, PivotOptions,
+    PivotReport, case_overlaps, cross_case_overlaps, pivot_lookup,
+};
 pub use playbook::{
     Automation, MAX_COLLECT_STEPS, MAX_CONCURRENT_PLAYBOOK_JOBS, MAX_PLAYBOOK_BYTES,
     MAX_PLAYBOOK_PROPOSALS, MAX_PLAYBOOK_STEPS, MAX_TOOL_STEPS, PLAYBOOK_FORMAT,

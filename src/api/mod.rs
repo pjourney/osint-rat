@@ -26,9 +26,9 @@ use crate::model::{
 };
 use crate::query::{
     SearchAroundView, bridges_view, centrality_view, common_neighbors_view, communities_view,
-    components_view, effective_view_marking, list_objects, object_view_for_ref, propose_actions,
-    resolution_suggestion_views, run_oql_view, search_around_view, search_case_view,
-    shortest_paths_view,
+    components_view, effective_view_marking, list_objects, object_view_for_ref, pivot_lookup_view,
+    pivot_overlaps_view, propose_actions, resolution_suggestion_views, run_oql_view,
+    search_around_view, search_case_view, shortest_paths_view,
 };
 use crate::storage::{SearchPage, Store};
 
@@ -126,6 +126,8 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
         .route("/openapi.json", get(openapi))
         .route("/v1/investigations", get(list_investigations))
         .route("/v1/investigations/{id}", get(get_investigation))
+        .route("/v1/pivot/lookup", get(pivot_lookup_handler))
+        .route("/v1/pivot/overlaps", get(pivot_overlaps_handler))
         .route(
             "/v1/investigations/{id}/objects",
             get(list_investigation_objects),
@@ -249,6 +251,103 @@ async fn list_investigations(
     Ok(Json(
         serde_json::json!({ "investigations": investigations }),
     ))
+}
+
+#[derive(Debug, Deserialize)]
+struct PivotLookupQuery {
+    value: Option<String>,
+    kind: Option<String>,
+    max_marking: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PivotOverlapsQuery {
+    case_id: Option<String>,
+    kind: Option<String>,
+    min_cases: Option<usize>,
+    limit: Option<usize>,
+    max_marking: Option<String>,
+}
+
+async fn pivot_lookup_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Query(query): Query<PivotLookupQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let value = query
+        .value
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            ApiError::bad_request(color_eyre::eyre::eyre!(
+                "value query parameter is required and must not be empty"
+            ))
+        })?;
+    let ceiling = match query.max_marking.as_deref() {
+        None => None,
+        Some(raw) => Some(
+            Marking::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    let store = state.store.lock().await;
+    let report =
+        pivot_lookup_view(&store, value, query.kind.as_deref(), ceiling).map_err(|error| {
+            let message = error.to_string();
+            if message.contains("unknown entity kind") || message.contains("empty") {
+                ApiError::bad_request(error)
+            } else {
+                ApiError::internal(error)
+            }
+        })?;
+    Ok(Json(serde_json::json!(report)))
+}
+
+async fn pivot_overlaps_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Query(query): Query<PivotOverlapsQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let ceiling = match query.max_marking.as_deref() {
+        None => None,
+        Some(raw) => Some(
+            Marking::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    let store = state.store.lock().await;
+    let case_id = match query.case_id.as_deref() {
+        None => None,
+        Some(raw) => {
+            let investigation = store
+                .require_investigation(raw)
+                .map_err(ApiError::not_found)?;
+            Some(investigation.id)
+        }
+    };
+    let report = pivot_overlaps_view(
+        &store,
+        case_id,
+        query.kind.as_deref(),
+        query.min_cases,
+        query.limit,
+        ceiling,
+    )
+    .map_err(|error| {
+        let message = error.to_string();
+        if message.contains("unknown entity kind")
+            || message.contains("min_cases")
+            || message.contains("unknown investigation")
+        {
+            ApiError::bad_request(error)
+        } else {
+            ApiError::internal(error)
+        }
+    })?;
+    Ok(Json(serde_json::json!(report)))
 }
 
 async fn get_investigation(
@@ -2479,5 +2578,168 @@ mod tests {
             .await
             .expect("delete");
         assert_eq!(delete.status(), reqwest::StatusCode::OK);
+    }
+
+    fn pivot_seeded_store() -> Store {
+        let mut store = Store::open_in_memory().expect("store");
+        let case_a = store.create_investigation("Pivot A", "").expect("case a");
+        let case_b = store.create_investigation("Pivot B", "").expect("case b");
+        let mut batch_a = EvidenceBatch::new();
+        let source_a = batch_a.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        batch_a.entity(EntityKind::Domain, "shared.example", Some(source_a));
+        store
+            .apply_batch(
+                ApplyContext {
+                    investigation_id: case_a.id,
+                    page_id: None,
+                    job_id: None,
+                },
+                &batch_a,
+            )
+            .expect("apply a");
+        let mut batch_b = EvidenceBatch::new();
+        let source_b = batch_b.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        batch_b.entity(EntityKind::Domain, "shared.example", Some(source_b));
+        store
+            .apply_batch(
+                ApplyContext {
+                    investigation_id: case_b.id,
+                    page_id: None,
+                    job_id: None,
+                },
+                &batch_b,
+            )
+            .expect("apply b");
+        let entity_b = store
+            .load_investigation(case_b.id)
+            .expect("load b")
+            .entities
+            .into_iter()
+            .find(|entity| entity.value == "shared.example")
+            .expect("domain b");
+        store
+            .set_entity_marking(entity_b.id, Marking::TlpRed)
+            .expect("mark red");
+        store
+    }
+
+    #[tokio::test]
+    async fn pivot_routes_auth_validation_and_redaction() {
+        let store = pivot_seeded_store();
+        let case_a = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .find(|summary| summary.investigation.name == "Pivot A")
+            .expect("case a");
+        let case_a_id = case_a.investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!("{base}/v1/pivot/lookup?value=shared.example"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let empty_value = client
+            .get(format!("{base}/v1/pivot/lookup?value="))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("empty");
+        assert_eq!(empty_value.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_kind = client
+            .get(format!(
+                "{base}/v1/pivot/lookup?value=shared.example&kind=domian"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad kind");
+        assert_eq!(bad_kind.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_marking = client
+            .get(format!(
+                "{base}/v1/pivot/lookup?value=shared.example&max_marking=secret"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad marking");
+        assert_eq!(bad_marking.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_min_cases = client
+            .get(format!("{base}/v1/pivot/overlaps?min_cases=1"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad min_cases");
+        assert_eq!(bad_min_cases.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let missing_case = client
+            .get(format!(
+                "{base}/v1/pivot/overlaps?case_id=00000000-0000-0000-0000-000000000099"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing case");
+        assert_eq!(missing_case.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let lookup = client
+            .get(format!(
+                "{base}/v1/pivot/lookup?value=EXAMPLE.COM.&kind=domain&max_marking=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("lookup");
+        // shared.example ≠ example.com — expect zero under green ceiling for shared-ioc path
+        assert_eq!(lookup.status(), reqwest::StatusCode::OK);
+
+        let redacted = client
+            .get(format!(
+                "{base}/v1/pivot/lookup?value=shared.example&kind=domain&max_marking=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("redacted lookup");
+        assert_eq!(redacted.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&redacted.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body["case_count"], 1);
+        let json = body.to_string();
+        assert!(!json.contains("Pivot B"));
+
+        let overlaps = client
+            .get(format!(
+                "{base}/v1/pivot/overlaps?kind=domain&max_marking=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("overlaps");
+        assert_eq!(overlaps.status(), reqwest::StatusCode::OK);
+        let overlaps_body: serde_json::Value =
+            serde_json::from_slice(&overlaps.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(overlaps_body["shared_keys"], 0);
+
+        let scoped = client
+            .get(format!(
+                "{base}/v1/pivot/overlaps?case_id={case_a_id}&kind=domain"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("scoped");
+        assert_eq!(scoped.status(), reqwest::StatusCode::OK);
+        let scoped_body: serde_json::Value =
+            serde_json::from_slice(&scoped.bytes().await.expect("bytes")).expect("json");
+        // Without max_marking, shared.example appears in both cases.
+        assert_eq!(scoped_body["shared_keys"], 1);
     }
 }
