@@ -48,6 +48,7 @@ import { IntelWorkbench } from "./features/intel";
 import { OqlStudio } from "./features/oql";
 import { pendingCount, ProposalQueue } from "./features/proposals";
 import { CaseTimelineStudio } from "./features/timeline";
+import { StixInteropStudio } from "./features/stix";
 import {
   MissionControlView,
   type MissionControlDeepLink,
@@ -844,6 +845,19 @@ export default function App() {
                 caseId={activeInvestigation.id}
                 refreshToken={proposalReloadToken}
                 onChanged={refreshActiveCase}
+              />
+            )}
+            {activeInvestigation && view === "stix" && (
+              <StixInteropStudio
+                client={client}
+                caseId={activeInvestigation.id}
+                caseMarking={activeInvestigation.marking}
+                onSelectEntity={setSelectedEntityId}
+                onOpenInGraph={(entityId) => {
+                  setSelectedEntityId(entityId);
+                  setView("graph");
+                  setSearchAroundRequest({ entityId });
+                }}
               />
             )}
             {activeInvestigation && view === "governance" && (

@@ -53,6 +53,7 @@ pub mod relationship;
 pub mod resolution;
 pub mod schema;
 pub mod source;
+pub mod stix_studio;
 pub mod target;
 pub mod temporal;
 pub mod time;
@@ -259,6 +260,11 @@ pub use schema::{
     validate_schema_definition,
 };
 pub use source::{Source, SourceKind};
+pub use stix_studio::{
+    MAX_STIX_BUNDLE_BYTES, StixImportCommitReport, StixImportPreviewReport, StixPreviewOptions,
+    StixPreviewReport, StixStudioError, build_stix_import_batch, build_stix_preview,
+    bundle_payload_text, lock_stix_import_provenance, plan_stix_import, validate_stix21_bundle,
+};
 pub use target::{Target, TargetError, TargetKind, is_subdomain_of};
 pub use temporal::{
     ChangedProperty, TemporalGraphDiff, TemporalQuery, ValidityWindow, ValidityWindowError,

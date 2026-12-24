@@ -485,6 +485,8 @@ Sidecars that print Evidence Batch JSON are `[[collectors.external]]`. Optional 
 
 `os-int ingest` (workbench: palette **Ingest file**) parses a STIX 2.1 bundle, a MISP event, a CSV/JSON observable list, or an Evidence Batch file and applies it through the same transaction as a collector. Every imported source and finding is provenance `external`. A batch cannot claim `agent` provenance or clear collected diagnostics with `resolved_findings`. Identical re-ingest is idempotent.
 
+**STIX 2.1 Indicator Studio (embedded UI)** — Rail **STIX Studio** (`g x`) opens export preview with a TLP ceiling, indicator table (Inspect / Open in Graph), JSON bundle download, and RFC 4180 CSV. The import tab dry-runs a local bundle (`zero_writeback: true`), shows EXT candidates, preserved TLP, potential duplicates (never auto-merged), and skipped types, then commits only after **Commit to Investigation (EXT Provenance)**.
+
 ```bash
 os-int ingest tests/fixtures/ingest/stix-bundle.json --format stix --investigation "Example Corp"
 os-int ingest tests/fixtures/ingest/misp-event.json --format misp
@@ -1011,6 +1013,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g d` | Dossier Composer |
 | `g b` | Briefing Studio |
 | `g v` | Governance / Watchlists / Audit |
+| `g x` | STIX 2.1 Indicator Studio |
 | `?` | Toggle keyboard shortcuts reference |
 | `Esc` | Close shortcuts modal, or clear pending `g` chord |
 | `⌘K` / `Ctrl+K` | Command palette |

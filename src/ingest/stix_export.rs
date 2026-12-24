@@ -560,7 +560,7 @@ pub(crate) fn amber_strict_marking_id() -> String {
     )
 }
 
-pub(crate) fn marking_from_stix_id(id: &str) -> Option<Marking> {
+pub fn marking_from_stix_id(id: &str) -> Option<Marking> {
     if id == TLP_WHITE_ID {
         Some(Marking::TlpClear)
     } else if id == TLP_GREEN_ID {

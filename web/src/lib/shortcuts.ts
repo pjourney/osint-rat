@@ -21,6 +21,7 @@ export const NAV_CHORDS: Readonly<Record<string, AppView>> = {
   d: "dossier",
   b: "briefing",
   v: "governance",
+  x: "stix",
 };
 
 export type ChordPrefix = "g";
@@ -94,6 +95,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: "g d", description: "Dossier Composer" },
       { keys: "g b", description: "Briefing Studio" },
       { keys: "g v", description: "Governance / Watchlists / Audit" },
+      { keys: "g x", description: "STIX 2.1 Indicator Studio" },
     ],
   },
   {

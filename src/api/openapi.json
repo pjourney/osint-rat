@@ -2047,6 +2047,97 @@
           "404": { "description": "Unknown investigation" }
         }
       }
+    },
+    "/v1/investigations/{id}/stix/preview": {
+      "get": {
+        "summary": "STIX 2.1 export preview with TLP-ceiling redaction, type counts, and indicator rows.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "StixPreviewReport (bundle, summary, indicators)" },
+          "400": { "description": "Invalid max_marking, as_of, or known_at" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/stix/bundle": {
+      "get": {
+        "summary": "Alias of GET /stix/preview.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "StixPreviewReport" },
+          "400": { "description": "Invalid max_marking" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/stix/import/preview": {
+      "post": {
+        "summary": "Read-only STIX 2.1 import dry-run (zero_writeback: true). EXT provenance. Never auto-merges duplicates.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "bundle": { "description": "STIX 2.1 bundle object or JSON string" },
+                  "payload": { "description": "Alias of bundle" },
+                  "source_label": { "type": "string" },
+                  "provenance": { "type": "string", "description": "Must be external/EXT" },
+                  "default_marking": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "StixImportPreviewReport" },
+          "400": { "description": "Malformed JSON, non-STIX-2.1 bundle, oversized payload, or COL/AI provenance" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/stix/import/commit": {
+      "post": {
+        "summary": "Human-confirmed STIX 2.1 import. Requires confirm: true. EXT provenance, no auto-merge, SHA-256 hash-chained audit.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["confirm"],
+                "properties": {
+                  "bundle": { "description": "STIX 2.1 bundle object or JSON string" },
+                  "payload": { "description": "Alias of bundle" },
+                  "source_label": { "type": "string" },
+                  "confirm": { "type": "boolean" },
+                  "default_marking": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "StixImportCommitReport with audit_entry_id and audit_hash" },
+          "400": { "description": "Missing confirm, invalid bundle, or nothing new" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
     }
   },
   "components": {

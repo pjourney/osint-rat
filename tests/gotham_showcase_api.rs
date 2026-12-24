@@ -1574,3 +1574,292 @@ async fn gotham_showcase_playbook_studio_api() {
     .await;
     assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{cross_runs}");
 }
+
+#[tokio::test]
+async fn gotham_showcase_stix_studio_preview_import_and_isolation() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let token = "gotham-stix-token";
+    let (store, case_id) = import_showcase_store(directory.path());
+    let router = router_with_ui(
+        store,
+        token,
+        "127.0.0.1".into(),
+        Some(case_id.clone()),
+        true,
+    );
+    let base = spawn_router(router).await;
+    let client = reqwest::Client::new();
+
+    let (status, preview) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/stix/preview"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{preview}");
+    assert_eq!(preview["bundle"]["type"], "bundle");
+    assert_eq!(preview["bundle"]["spec_version"], "2.1");
+    assert_eq!(preview["summary"]["tlp_compliant"], true);
+    assert!(preview["summary"]["total_objects"].as_u64().unwrap_or(0) > 0);
+    assert!(
+        !preview["indicators"]
+            .as_array()
+            .expect("indicators")
+            .is_empty()
+    );
+
+    let (status, redacted) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/stix/preview?max_marking=tlp:clear"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{redacted}");
+    assert_eq!(redacted["summary"]["max_marking_applied"], "tlp:clear");
+    assert_eq!(redacted["summary"]["tlp_compliant"], true);
+    let full_total = preview["summary"]["total_objects"].as_u64().unwrap_or(0);
+    let clear_total = redacted["summary"]["total_objects"].as_u64().unwrap_or(0);
+    assert!(
+        clear_total <= full_total,
+        "tlp:clear ceiling must not expand the STIX bundle ({clear_total} > {full_total})"
+    );
+
+    let (status, bad_marking) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/stix/preview?max_marking=secret"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{bad_marking}");
+
+    let import_bundle = serde_json::json!({
+        "type": "bundle",
+        "id": "bundle--gotham-stix",
+        "spec_version": "2.1",
+        "objects": [
+            {
+                "type": "marking-definition",
+                "spec_version": "2.1",
+                "id": "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da",
+                "created": "2017-01-20T00:00:00.000Z",
+                "definition_type": "tlp",
+                "name": "TLP:GREEN",
+                "definition": { "tlp": "green" }
+            },
+            {
+                "type": "domain-name",
+                "spec_version": "2.1",
+                "id": "domain-name--dup",
+                "value": "northbridge.example",
+                "object_marking_refs": ["marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"]
+            },
+            {
+                "type": "domain-name",
+                "spec_version": "2.1",
+                "id": "domain-name--fresh",
+                "value": "gotham-stix-fresh.example",
+                "object_marking_refs": ["marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da"]
+            },
+            {
+                "type": "campaign",
+                "spec_version": "2.1",
+                "id": "campaign--skip",
+                "name": "skip"
+            }
+        ]
+    });
+
+    let dry_run = client
+        .post(format!(
+            "{base}/v1/investigations/{case_id}/stix/import/preview"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            serde_json::json!({
+                "bundle": import_bundle,
+                "source_label": "gotham-stix-dry-run",
+                "provenance": "external"
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .expect("stix import preview");
+    assert_eq!(dry_run.status(), reqwest::StatusCode::OK);
+    let dry_body: serde_json::Value =
+        serde_json::from_slice(&dry_run.bytes().await.expect("dry bytes")).expect("dry json");
+    assert_eq!(dry_body["zero_writeback"], true, "{dry_body}");
+    assert_eq!(dry_body["provenance"], "external", "{dry_body}");
+    assert_eq!(dry_body["never_auto_merge"], true, "{dry_body}");
+    assert!(
+        dry_body["candidates"]
+            .as_array()
+            .expect("candidates")
+            .iter()
+            .all(|item| item["provenance"] == "EXT"),
+        "{dry_body}"
+    );
+    assert!(
+        dry_body["potential_duplicates"]
+            .as_array()
+            .expect("duplicates")
+            .iter()
+            .any(|item| item["value"] == "northbridge.example"),
+        "{dry_body}"
+    );
+    assert!(
+        dry_body["skipped"]
+            .as_array()
+            .expect("skipped")
+            .iter()
+            .any(|item| item["stix_type"] == "campaign"),
+        "{dry_body}"
+    );
+
+    let (status, entities_before) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/entities"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{entities_before}");
+    let before_count = entities_before["entities"]
+        .as_array()
+        .map(|items| items.len())
+        .unwrap_or(0);
+    assert!(
+        !entities_before["entities"]
+            .as_array()
+            .expect("entities")
+            .iter()
+            .any(|item| item["value"] == "gotham-stix-fresh.example"),
+        "dry-run must not write: {entities_before}"
+    );
+
+    let malformed = client
+        .post(format!(
+            "{base}/v1/investigations/{case_id}/stix/import/preview"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(r#"{"bundle":"{not-json"}"#)
+        .send()
+        .await
+        .expect("malformed");
+    assert_eq!(malformed.status(), reqwest::StatusCode::BAD_REQUEST);
+
+    let stix1 = client
+        .post(format!(
+            "{base}/v1/investigations/{case_id}/stix/import/preview"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            serde_json::json!({
+                "bundle": { "type": "bundle", "spec_version": "2.0", "objects": [] }
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .expect("stix1");
+    assert_eq!(stix1.status(), reqwest::StatusCode::BAD_REQUEST);
+
+    let commit = client
+        .post(format!(
+            "{base}/v1/investigations/{case_id}/stix/import/commit"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            serde_json::json!({
+                "bundle": import_bundle,
+                "source_label": "gotham-stix-commit",
+                "provenance": "external",
+                "confirm": true
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .expect("commit");
+    assert_eq!(commit.status(), reqwest::StatusCode::CREATED);
+    let commit_body: serde_json::Value =
+        serde_json::from_slice(&commit.bytes().await.expect("commit bytes")).expect("commit json");
+    assert_eq!(commit_body["provenance"], "external", "{commit_body}");
+    assert_eq!(commit_body["never_auto_merge"], true, "{commit_body}");
+    assert!(
+        commit_body["audit_hash"].as_str().unwrap_or("").len() >= 32,
+        "{commit_body}"
+    );
+
+    let (status, entities_after) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/entities"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{entities_after}");
+    let after_entities = entities_after["entities"].as_array().expect("entities");
+    assert!(after_entities.len() > before_count);
+    let fresh = after_entities
+        .iter()
+        .find(|item| item["value"] == "gotham-stix-fresh.example")
+        .expect("fresh entity");
+    assert_eq!(fresh["provenance"], "external");
+    let duplicate = after_entities
+        .iter()
+        .find(|item| item["value"] == "northbridge.example")
+        .expect("existing domain");
+    assert_ne!(
+        duplicate["id"], fresh["id"],
+        "duplicate must stay a distinct existing identity"
+    );
+
+    let (status, audit) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case_id}/audit"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{audit}");
+    let audit_entries = audit["audit"].as_array().expect("audit");
+    assert!(
+        audit_entries
+            .iter()
+            .any(|entry| entry["kind"] == "stix_import_commit"),
+        "{audit}"
+    );
+
+    let (status, missing) = get_json(
+        &client,
+        &base,
+        token,
+        "/v1/investigations/00000000-0000-0000-0000-000000000099/stix/preview",
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{missing}");
+
+    let empty_store = Store::open_in_memory().expect("empty store");
+    let empty_router = router_with_ui(empty_store, token, "127.0.0.1".into(), None, true);
+    let empty_base = spawn_router(empty_router).await;
+    let (status, cross) = get_json(
+        &client,
+        &empty_base,
+        token,
+        &format!("/v1/investigations/{case_id}/stix/preview"),
+    )
+    .await;
+    assert_eq!(
+        status,
+        reqwest::StatusCode::NOT_FOUND,
+        "cross-investigation isolation failed: {cross}"
+    );
+}
