@@ -31,6 +31,7 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "triad", label: "Open Synchronized Triad", hint: "graph · map · timeline" },
   { id: "timeline", label: "Open Chronological Timeline", hint: "events · findings" },
   { id: "audit", label: "Open Audit & Custody Log", hint: "hash chain" },
+  { id: "auditChain", label: "Open Audit Chain Explorer", hint: "SHA-256 · TLP ledger · forensic export" },
   { id: "graph", label: "Switch to Graph Workbench", hint: "link analysis" },
   { id: "map", label: "Open Geo Map Studio", hint: "offline · clusters · infrastructure" },
   { id: "ach", label: "Open ACH Studio", hint: "ACH matrix & Admiralty corroboration" },

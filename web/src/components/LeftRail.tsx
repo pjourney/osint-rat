@@ -28,6 +28,7 @@ import {
   ScanSearch,
   Route,
   LayoutTemplate,
+  Link2,
 } from "lucide-react";
 import type { AppView } from "../api/types";
 
@@ -64,6 +65,7 @@ const ITEMS: NavItem[] = [
   { id: "proposals", label: "AI Review", icon: Inbox, ready: true },
   { id: "resolution", label: "Resolution", icon: Split, ready: true },
   { id: "audit", label: "Audit", icon: BookOpenCheck, ready: true },
+  { id: "auditChain", label: "Audit Chain", icon: Link2, ready: true },
   { id: "stix", label: "STIX Studio", icon: Waypoints, ready: true },
   { id: "cases", label: "Cases & Archives", icon: FolderArchive, ready: true },
   { id: "views", label: "Saved Views", icon: Bookmark, ready: true },

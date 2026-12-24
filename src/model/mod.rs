@@ -13,6 +13,7 @@ pub mod agent;
 pub mod artifact;
 pub mod assertion;
 pub mod audit;
+pub mod audit_studio;
 pub mod batch;
 pub mod blueprints;
 pub mod case_archive_studio;
@@ -91,6 +92,12 @@ pub use assertion::{
 pub use audit::{
     AUDIT_CHAIN_GENESIS, AuditEntry, AuditKind, AuditVerifyReport, hash_audit_entry,
     verify_audit_chain,
+};
+pub use audit_studio::{
+    AUDIT_STUDIO_REDACTED, AuditStudioActivityBucket, AuditStudioChainVerification,
+    AuditStudioError, AuditStudioEvent, AuditStudioOptions, AuditStudioSummary, AuditStudioView,
+    DEFAULT_AUDIT_STUDIO_LIMIT, MAX_AUDIT_STUDIO_LIMIT, build_audit_studio, details_map,
+    parse_audit_studio_limit,
 };
 pub use batch::{
     EntityKey, EvidenceBatch, NewArtifact, NewCollectedFinding, NewEntity, NewRelationship,
