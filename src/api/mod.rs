@@ -46,13 +46,13 @@ use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, bridges_view, centrality_view,
     co_occurrence_view, common_neighbors_view, communities_view, components_view, cycles_view,
     decide_proposal, delta_error_is_not_found, effective_view_marking, ego_diff_view,
-    evaluate_watches_view, geo_view, graph_as_of_view, graph_temporal_diff_view,
-    link_predict_error_is_not_found, list_collector_snapshots_view, list_objects,
-    motif_error_is_not_found, motifs_view, object_explorer_view_for_ref, parse_entity_seed,
-    pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
-    propose_actions, resolution_suggestion_views, run_oql_view, schema_conformance_view,
-    search_all_cases_view, search_around_view, search_case_view, shortest_paths_view,
-    snapshot_delta_view,
+    entity_merge_view, entity_merge_views, evaluate_watches_view, geo_view, graph_as_of_view,
+    graph_temporal_diff_view, link_predict_error_is_not_found, list_collector_snapshots_view,
+    list_objects, motif_error_is_not_found, motifs_view, object_explorer_view_for_ref,
+    parse_entity_seed, pattern_of_life_view, pivot_lookup_view, pivot_matrix_view,
+    pivot_overlaps_view, propose_actions, resolution_suggestion_views, run_oql_view,
+    schema_conformance_view, search_all_cases_view, search_around_view, search_case_view,
+    shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -380,6 +380,14 @@ pub fn router_with_ui(
         .route(
             "/v1/investigations/{id}/resolutions/unmerge",
             post(unmerge_resolution_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/merges",
+            get(list_entity_merges_handler).post(create_pairwise_merge_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/merges/{merge_id}/unmerge",
+            post(unmerge_by_path_handler),
         )
         .route(
             "/v1/investigations/{id}/resolutions/reject",
@@ -2800,7 +2808,10 @@ struct RejectResolutionBody {
 
 fn map_resolution_store_error(error: color_eyre::eyre::Report) -> ApiError {
     let message = error.to_string();
-    if message.contains("does not exist") || message.contains("unknown entity") {
+    if message.contains("does not exist")
+        || message.contains("unknown entity")
+        || message.contains("no entity")
+    {
         ApiError::not_found(error)
     } else if message.contains("cannot modify") || message.contains("reader") {
         ApiError::forbidden(error)
@@ -2821,6 +2832,29 @@ struct UnmergeResolutionBody {
     reason: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct PairwiseMergeBody {
+    survivor_id: String,
+    absorbed_id: String,
+    reason: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct UnmergeReasonBody {
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+fn require_analyst_reason(raw: &str, label: &str) -> ApiResult<String> {
+    let reason = raw.trim();
+    if reason.is_empty() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "{label} requires a non-empty analyst rationale"
+        )));
+    }
+    Ok(reason.to_string())
+}
+
 async fn list_entity_merges_handler(
     headers: HeaderMap,
     State(state): State<ApiState>,
@@ -2834,7 +2868,12 @@ async fn list_entity_merges_handler(
     let merges = store
         .list_entity_merges(investigation.id)
         .map_err(ApiError::internal)?;
-    Ok(Json(serde_json::json!({ "merges": merges })))
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    let views = entity_merge_views(&workspace, &merges);
+    Ok(Json(serde_json::json!({ "merges": views })))
 }
 
 async fn unmerge_resolution_handler(
@@ -2848,19 +2887,113 @@ async fn unmerge_resolution_handler(
     let merge_id = Uuid::parse_str(body.merge_id.trim()).map_err(|error| {
         ApiError::bad_request(color_eyre::eyre::eyre!("invalid merge_id: {error}"))
     })?;
+    execute_unmerge(&state, &id, merge_id, body.reason.as_deref()).await
+}
+
+async fn unmerge_by_path_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, merge_id)): Path<(String, String)>,
+    body: Result<Json<UnmergeReasonBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let reason = require_analyst_reason(body.reason.as_deref().unwrap_or(""), "unmerge")?;
+    let merge_id = Uuid::parse_str(merge_id.trim()).map_err(|error| {
+        ApiError::bad_request(color_eyre::eyre::eyre!("invalid merge_id: {error}"))
+    })?;
+    execute_unmerge(&state, &id, merge_id, Some(reason.as_str())).await
+}
+
+async fn execute_unmerge(
+    state: &ApiState,
+    investigation_key: &str,
+    merge_id: Uuid,
+    reason: Option<&str>,
+) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(investigation_key)
+        .map_err(ApiError::not_found)?;
+    let actor = store.identity().user_id.clone();
+    let result = store
+        .unmerge_entity_merge(investigation.id, merge_id, &actor, reason)
+        .map_err(map_resolution_store_error)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    let enriched = unmerge_entities_result(&workspace, result);
+    Ok((
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "merge": enriched.merge,
+            "restored_entity": enriched.restored_entity,
+        })),
+    ))
+}
+
+/// Explicit pairwise analyst merge (`POST /v1/investigations/{id}/merges`).
+///
+/// Requires a non-empty rationale. Never auto-invoked. Returns **201** with the
+/// created V17 ledger row and updated survivor summary.
+async fn create_pairwise_merge_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<PairwiseMergeBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let reason = require_analyst_reason(&body.reason, "merge")?;
     let mut store = state.store.lock().await;
     let investigation = store
         .require_investigation(&id)
         .map_err(ApiError::not_found)?;
-    let actor = store.identity().user_id.clone();
-    let result = store
-        .unmerge_entity_merge(investigation.id, merge_id, &actor, body.reason.as_deref())
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    let survivor_id = parse_entity_seed(&workspace, body.survivor_id.trim())
         .map_err(map_resolution_store_error)?;
+    let absorbed_id = parse_entity_seed(&workspace, body.absorbed_id.trim())
+        .map_err(map_resolution_store_error)?;
+    if survivor_id == absorbed_id {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "merge needs two distinct entities"
+        )));
+    }
+    let actor = store.identity().user_id.clone();
+    let entity_ids = [survivor_id, absorbed_id];
+    let _resolution = store
+        .resolve_entities(investigation.id, &entity_ids, survivor_id, &reason, &actor)
+        .map_err(map_resolution_store_error)?;
+    let merges = store
+        .list_entity_merges(investigation.id)
+        .map_err(ApiError::internal)?;
+    let created = merges
+        .into_iter()
+        .find(|record| {
+            record.kept_entity_id == survivor_id
+                && record.absorbed_entity_id == absorbed_id
+                && record.is_active()
+        })
+        .ok_or_else(|| {
+            ApiError::internal(color_eyre::eyre::eyre!(
+                "merge succeeded but ledger row was not recorded"
+            ))
+        })?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    let merge = entity_merge_view(&workspace, &created);
+    let survivor = merge.survivor.clone();
     Ok((
-        StatusCode::OK,
+        StatusCode::CREATED,
         Json(serde_json::json!({
-            "merge": result.merge,
-            "restored_entity": result.restored_entity,
+            "merge": merge,
+            "survivor": survivor,
         })),
     ))
 }
@@ -5193,6 +5326,9 @@ mod tests {
         assert_eq!(merges.len(), 1);
         assert_eq!(merges[0]["id"], merge_id.to_string());
         assert!(merges[0]["unmerged_at"].is_null());
+        assert_eq!(merges[0]["status"], "active");
+        assert_eq!(merges[0]["survivor"]["id"], kept.to_string());
+        assert_eq!(merges[0]["actor"], "tester");
         let bad_uuid = client
             .post(format!("{base}/v1/investigations/{id}/resolutions/unmerge"))
             .header("Authorization", "Bearer secret-token")
@@ -5221,6 +5357,7 @@ mod tests {
             serde_json::from_slice(&unmerged.bytes().await.expect("bytes")).expect("json");
         assert_eq!(unmerge_body["merge"]["id"], merge_id.to_string());
         assert!(!unmerge_body["merge"]["unmerged_at"].is_null());
+        assert_eq!(unmerge_body["merge"]["status"], "unmerged");
         assert_eq!(unmerge_body["restored_entity"]["id"], absorbed.to_string());
         assert_eq!(unmerge_body["restored_entity"]["provenance"], "external");
         let double = client
@@ -5232,6 +5369,225 @@ mod tests {
             .await
             .expect("double");
         assert_eq!(double.status(), reqwest::StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn pairwise_merges_studio_endpoints() {
+        let mut store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let survivor = store
+            .add_entity(
+                id,
+                EntityKind::Domain,
+                "studio-survivor.example",
+                Provenance::Collected,
+                None,
+            )
+            .expect("survivor");
+        let absorbed = store
+            .add_entity(
+                id,
+                EntityKind::Hostname,
+                "www.studio-survivor.example",
+                Provenance::External,
+                None,
+            )
+            .expect("absorbed");
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let empty = client
+            .get(format!("{base}/v1/investigations/{id}/merges"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("empty list");
+        assert_eq!(empty.status(), reqwest::StatusCode::OK);
+        let empty_body: serde_json::Value =
+            serde_json::from_slice(&empty.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(empty_body["merges"].as_array().expect("merges").len(), 0);
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/merges"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let missing_reason = client
+            .post(format!("{base}/v1/investigations/{id}/merges"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "survivor_id": survivor,
+                    "absorbed_id": absorbed,
+                    "reason": "   "
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("blank reason");
+        assert_eq!(missing_reason.status(), reqwest::StatusCode::BAD_REQUEST);
+        let same_entity = client
+            .post(format!("{base}/v1/investigations/{id}/merges"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "survivor_id": survivor,
+                    "absorbed_id": survivor,
+                    "reason": "same"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("same");
+        assert_eq!(same_entity.status(), reqwest::StatusCode::BAD_REQUEST);
+        let unknown = client
+            .post(format!("{base}/v1/investigations/{id}/merges"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "survivor_id": survivor,
+                    "absorbed_id": Uuid::new_v4(),
+                    "reason": "ghost"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("unknown");
+        assert_eq!(unknown.status(), reqwest::StatusCode::NOT_FOUND);
+        let created = client
+            .post(format!("{base}/v1/investigations/{id}/merges"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "survivor_id": survivor,
+                    "absorbed_id": absorbed,
+                    "reason": "analyst confirmed same host"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("create");
+        assert_eq!(created.status(), reqwest::StatusCode::CREATED);
+        let created_body: serde_json::Value =
+            serde_json::from_slice(&created.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(created_body["merge"]["status"], "active");
+        assert_eq!(
+            created_body["merge"]["kept_entity_id"],
+            survivor.to_string()
+        );
+        assert_eq!(
+            created_body["merge"]["absorbed_entity_id"],
+            absorbed.to_string()
+        );
+        assert_eq!(
+            created_body["merge"]["reason"],
+            "analyst confirmed same host"
+        );
+        assert_eq!(created_body["survivor"]["id"], survivor.to_string());
+        let merge_id = created_body["merge"]["id"].as_str().expect("merge id");
+        let listed = client
+            .get(format!("{base}/v1/investigations/{id}/merges"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("list");
+        assert_eq!(listed.status(), reqwest::StatusCode::OK);
+        let list_body: serde_json::Value =
+            serde_json::from_slice(&listed.bytes().await.expect("bytes")).expect("json");
+        let merges = list_body["merges"].as_array().expect("merges");
+        assert_eq!(merges.len(), 1);
+        assert_eq!(merges[0]["id"], merge_id);
+        assert_eq!(merges[0]["status"], "active");
+        assert_eq!(merges[0]["survivor"]["id"], survivor.to_string());
+        let audit = client
+            .get(format!("{base}/v1/investigations/{id}/audit"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("audit");
+        assert_eq!(audit.status(), reqwest::StatusCode::OK);
+        let audit_body: serde_json::Value =
+            serde_json::from_slice(&audit.bytes().await.expect("bytes")).expect("json");
+        let entries = audit_body["audit"].as_array().expect("audit entries");
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry["kind"] == "entities_merged"),
+            "expected merge audit entry: {audit_body}"
+        );
+        let blank_unmerge = client
+            .post(format!(
+                "{base}/v1/investigations/{id}/merges/{merge_id}/unmerge"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(serde_json::json!({ "reason": "" }).to_string())
+            .send()
+            .await
+            .expect("blank unmerge");
+        assert_eq!(blank_unmerge.status(), reqwest::StatusCode::BAD_REQUEST);
+        let unknown_merge = client
+            .post(format!(
+                "{base}/v1/investigations/{id}/merges/{}/unmerge",
+                Uuid::new_v4()
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(serde_json::json!({ "reason": "missing" }).to_string())
+            .send()
+            .await
+            .expect("unknown merge");
+        assert_eq!(unknown_merge.status(), reqwest::StatusCode::NOT_FOUND);
+        let unmerged = client
+            .post(format!(
+                "{base}/v1/investigations/{id}/merges/{merge_id}/unmerge"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(serde_json::json!({ "reason": "false positive" }).to_string())
+            .send()
+            .await
+            .expect("unmerge");
+        assert_eq!(unmerged.status(), reqwest::StatusCode::OK);
+        let unmerge_body: serde_json::Value =
+            serde_json::from_slice(&unmerged.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(unmerge_body["merge"]["status"], "unmerged");
+        assert_eq!(unmerge_body["merge"]["unmerge_reason"], "false positive");
+        assert_eq!(unmerge_body["restored_entity"]["id"], absorbed.to_string());
+        let double = client
+            .post(format!(
+                "{base}/v1/investigations/{id}/merges/{merge_id}/unmerge"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(serde_json::json!({ "reason": "again" }).to_string())
+            .send()
+            .await
+            .expect("double");
+        assert_eq!(double.status(), reqwest::StatusCode::CONFLICT);
+        let missing_case = client
+            .get(format!(
+                "{base}/v1/investigations/{}/merges",
+                Uuid::new_v4()
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing case");
+        assert_eq!(missing_case.status(), reqwest::StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

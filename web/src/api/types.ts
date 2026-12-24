@@ -1208,14 +1208,39 @@ export interface EntityMergeRecord {
   unmerged_at?: string | null;
   unmerged_by?: string | null;
   unmerge_reason?: string | null;
+  /** Present on enriched `/merges` views. */
+  status?: EntityMergeStatus;
+  survivor?: ObjectSummary;
+  actor?: string;
+  created_at?: string;
 }
 
+export type EntityMergeView = EntityMergeRecord & {
+  status: EntityMergeStatus;
+  survivor: ObjectSummary;
+  actor: string;
+  created_at: string;
+};
+
 export function deriveEntityMergeStatus(record: EntityMergeRecord): EntityMergeStatus {
+  if (record.status === "active" || record.status === "unmerged") {
+    return record.status;
+  }
   return record.unmerged_at == null ? "active" : "unmerged";
 }
 
 export interface UnmergeResult {
   merge: EntityMergeRecord;
+  restored_entity: AbsorbedEntitySnapshot;
+}
+
+export interface MergeEntitiesResult {
+  merge: EntityMergeView;
+  survivor: ObjectSummary;
+}
+
+export interface UnmergeEntitiesResult {
+  merge: EntityMergeView;
   restored_entity: AbsorbedEntitySnapshot;
 }
 
@@ -1372,6 +1397,7 @@ export interface ArchiveManifest {
 export type GovernanceTab =
   | "watchlists"
   | "resolution"
+  | "merges"
   | "schema"
   | "release"
   | "ingest";

@@ -99,8 +99,11 @@ token = ""
 | `POST` | `/v1/investigations/{id}/alerts/{alert_id}/triage` | Triage an alert (`status`, optional `note`). Bad status → **400**; unknown alert → **404** |
 | `GET` | `/v1/investigations/{id}/resolutions/suggestions` | Scored merge suggestions with `evidence` + pre-merge `conflicts` (never applied; `/resolutions/suggest` is an alias) |
 | `POST` | `/v1/investigations/{id}/resolutions/merge` | **Human-confirmed** merge (`entity_ids`, `canonical_id`, optional `reason`). Audited; never auto-invoked. Also writes V17 `entity_merges` ledger rows. Bad set / unknown entity → **400**/**404**; reader → **403** |
-| `GET` | `/v1/investigations/{id}/resolutions/merges` | Immutable merge ledger (newest first). Each row is Active until `unmerged_at` is set |
+| `GET` | `/v1/investigations/{id}/resolutions/merges` | Immutable merge ledger (newest first; enriched with `status`, survivor chip, `actor` / `created_at`). Alias of `GET …/merges` |
 | `POST` | `/v1/investigations/{id}/resolutions/unmerge` | Safe unmerge (`merge_id`, optional `reason`). Restores assertions/writes; appends `entity_unmerged` audit. Already-unmerged / LIFO → **409**; bad UUID → **400** |
+| `GET` | `/v1/investigations/{id}/merges` | Merge Ledger Studio list (same enriched views as `/resolutions/merges`) |
+| `POST` | `/v1/investigations/{id}/merges` | Pairwise reversible merge (`survivor_id`, `absorbed_id`, **required** `reason`). Returns **201** `{ merge, survivor }`. Same-entity / blank reason → **400**; missing → **404** |
+| `POST` | `/v1/investigations/{id}/merges/{merge_id}/unmerge` | Safe unmerge by path (`reason` required). Returns `{ merge, restored_entity }`. Already-unmerged → **409**; unknown merge → **404** |
 | `POST` | `/v1/investigations/{id}/resolutions/reject` | Persist not-same (`entity_a`, `entity_b`, optional `reason`) so the pair never resurfaces. Idempotent either order |
 | `POST` | `/v1/investigations/{id}/actions` | Propose Actions; **202** with `status: pending` |
 | `GET` | `/v1/investigations/{id}/proposals` | List proposals |

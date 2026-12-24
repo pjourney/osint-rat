@@ -34,7 +34,10 @@ import type {
   LinkPredictionReport,
   Marking,
   EntityMergeRecord,
+  EntityMergeView,
+  MergeEntitiesResult,
   MergeResolutionResponse,
+  UnmergeEntitiesResult,
   UnmergeResult,
   MotifsReport,
   ObjectExplorerView,
@@ -414,6 +417,38 @@ export class ApiClient {
   ): Promise<UnmergeResult> {
     return this.sendJson<UnmergeResult>(
       `/v1/investigations/${encodeURIComponent(id)}/resolutions/unmerge`,
+      "POST",
+      body,
+    );
+  }
+
+  /** Merge Ledger Studio: list enriched V17 ledger rows. */
+  async listMerges(id: string): Promise<{ merges: EntityMergeView[] }> {
+    return this.getJson<{ merges: EntityMergeView[] }>(
+      `/v1/investigations/${encodeURIComponent(id)}/merges`,
+    );
+  }
+
+  /** Pairwise human-confirmed reversible merge (requires rationale). */
+  async mergeEntities(
+    id: string,
+    body: { survivor_id: string; absorbed_id: string; reason: string },
+  ): Promise<MergeEntitiesResult> {
+    return this.sendJson<MergeEntitiesResult>(
+      `/v1/investigations/${encodeURIComponent(id)}/merges`,
+      "POST",
+      body,
+    );
+  }
+
+  /** Safe unmerge by ledger id (requires rationale). */
+  async unmergeEntities(
+    id: string,
+    mergeId: string,
+    body: { reason: string },
+  ): Promise<UnmergeEntitiesResult> {
+    return this.sendJson<UnmergeEntitiesResult>(
+      `/v1/investigations/${encodeURIComponent(id)}/merges/${encodeURIComponent(mergeId)}/unmerge`,
       "POST",
       body,
     );

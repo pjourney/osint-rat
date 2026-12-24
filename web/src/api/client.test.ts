@@ -284,6 +284,136 @@ describe("ApiClient", () => {
           headers: { "content-type": "application/json" },
         });
       }
+      if (url.endsWith("/merges") && method === "GET") {
+        return new Response(JSON.stringify({ merges: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.endsWith("/merges") && method === "POST") {
+        return new Response(
+          JSON.stringify({
+            merge: {
+              id: "m2",
+              investigation_id: "case",
+              kept_entity_id: "e1",
+              absorbed_entity_id: "e2",
+              absorbed_entity: {
+                id: "e2",
+                investigation_id: "case",
+                seq: 2,
+                kind: "domain",
+                canonical_value: "b.example",
+                label: "",
+                notes: "",
+                provenance: "collected",
+                fields: [],
+                source_ids: [],
+                marking: "unmarked",
+                created_at: "2024-01-01T00:00:00Z",
+                updated_at: "2024-01-01T00:00:00Z",
+              },
+              repointed_state: {
+                resolution_id: "r1",
+                property_writes: [],
+                source_writes: [],
+                reparented_assertions: [],
+                aliases_added: [],
+                repointed_relationships: [],
+              },
+              reason: "same",
+              merged_by: "api",
+              merged_at: "2024-01-02T00:00:00Z",
+              status: "active",
+              survivor: {
+                id: "e1",
+                reference: "E-1",
+                kind: "domain",
+                value: "a.example",
+                label: "A",
+                provenance: "collected",
+              },
+              actor: "api",
+              created_at: "2024-01-02T00:00:00Z",
+            },
+            survivor: {
+              id: "e1",
+              reference: "E-1",
+              kind: "domain",
+              value: "a.example",
+              label: "A",
+              provenance: "collected",
+            },
+          }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.includes("/merges/") && url.includes("/unmerge")) {
+        return new Response(
+          JSON.stringify({
+            merge: {
+              id: "m2",
+              investigation_id: "case",
+              kept_entity_id: "e1",
+              absorbed_entity_id: "e2",
+              absorbed_entity: {
+                id: "e2",
+                investigation_id: "case",
+                seq: 2,
+                kind: "domain",
+                canonical_value: "b.example",
+                label: "",
+                notes: "",
+                provenance: "collected",
+                fields: [],
+                source_ids: [],
+                marking: "unmarked",
+                created_at: "2024-01-01T00:00:00Z",
+                updated_at: "2024-01-01T00:00:00Z",
+              },
+              repointed_state: {
+                resolution_id: "r1",
+                property_writes: [],
+                source_writes: [],
+                reparented_assertions: [],
+                aliases_added: [],
+                repointed_relationships: [],
+              },
+              reason: "same",
+              merged_by: "api",
+              merged_at: "2024-01-02T00:00:00Z",
+              unmerged_at: "2024-01-03T00:00:00Z",
+              status: "unmerged",
+              survivor: {
+                id: "e1",
+                reference: "E-1",
+                kind: "domain",
+                value: "a.example",
+                label: "A",
+                provenance: "collected",
+              },
+              actor: "api",
+              created_at: "2024-01-02T00:00:00Z",
+            },
+            restored_entity: {
+              id: "e2",
+              investigation_id: "case",
+              seq: 2,
+              kind: "domain",
+              canonical_value: "b.example",
+              label: "",
+              notes: "",
+              provenance: "collected",
+              fields: [],
+              source_ids: [],
+              marking: "unmarked",
+              created_at: "2024-01-01T00:00:00Z",
+              updated_at: "2024-01-01T00:00:00Z",
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
       if (url.includes("/export?")) {
         return new Response(JSON.stringify({ format: "os-int-investigation", data: {} }), {
           status: 200,
@@ -369,6 +499,13 @@ describe("ApiClient", () => {
     await client.rejectResolution("case", { entity_a: "e1", entity_b: "e3" });
     await client.listEntityMerges("case");
     await client.unmergeResolution("case", { merge_id: "m1", reason: "mistake" });
+    await client.listMerges("case");
+    await client.mergeEntities("case", {
+      survivor_id: "e1",
+      absorbed_id: "e2",
+      reason: "same",
+    });
+    await client.unmergeEntities("case", "m2", { reason: "mistake" });
     await client.getSchema("case");
     await client.validateSchema("case", { maxMarking: "tlp:green" });
     await client.getSchemaConformance("case", { maxMarking: "tlp:green" });
@@ -401,6 +538,28 @@ describe("ApiClient", () => {
     expect(fetchImpl).toHaveBeenCalledWith(
       "/v1/investigations/case/resolutions/merges",
       expect.objectContaining({ method: "GET" }),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/merges",
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/merges",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          survivor_id: "e1",
+          absorbed_id: "e2",
+          reason: "same",
+        }),
+      }),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/merges/m2/unmerge",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ reason: "mistake" }),
+      }),
     );
     expect(fetchImpl).toHaveBeenCalledWith(
       "/v1/investigations/case/resolutions/unmerge",

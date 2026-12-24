@@ -116,6 +116,20 @@ async fn gotham_showcase_ui_api_smoke_suite() {
         );
     }
 
+    // Merge ledger is always present (may be empty); verify the studio path responds.
+    let (status, merges) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/merges"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(
+        merges["merges"].as_array().is_some(),
+        "GET …/merges must return a merges array: {merges}"
+    );
+
     let (status, proposals) = get_json(
         &client,
         &base,

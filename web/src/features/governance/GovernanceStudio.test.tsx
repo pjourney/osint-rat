@@ -9,6 +9,8 @@ function createClient(): ApiClient {
     listWatches: vi.fn(async () => ({ watches: [] })),
     listAlerts: vi.fn(async () => ({ alerts: [] })),
     listResolutionSuggestions: vi.fn(async () => ({ suggestions: [] })),
+    listMerges: vi.fn(async () => ({ merges: [] })),
+    listEntities: vi.fn(async () => ({ entities: [] })),
     getSchema: vi.fn(async () => ({
       schema: { mode: "advisory", object_types: [], link_types: [] },
       configured: false,
@@ -58,6 +60,9 @@ describe("GovernanceStudio", () => {
 
     await user.click(screen.getByTestId("governance-tab-resolution"));
     await waitFor(() => expect(screen.getByTestId("resolution-tab")).toBeInTheDocument());
+
+    await user.click(screen.getByTestId("governance-tab-merges"));
+    await waitFor(() => expect(screen.getByTestId("merge-ledger-studio")).toBeInTheDocument());
 
     await user.click(screen.getByTestId("governance-tab-schema"));
     await waitFor(() => expect(screen.getByTestId("schema-studio")).toBeInTheDocument());
