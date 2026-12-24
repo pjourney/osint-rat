@@ -9,6 +9,7 @@ import type {
   Finding,
   GovernanceTab,
   InvestigationSummary,
+  Proposal,
   PropertyAssertion,
   Relationship,
   SearchAroundView,
@@ -22,11 +23,14 @@ import { LeftRail } from "./components/LeftRail";
 import { TokenGate } from "./components/TokenGate";
 import { TopBar } from "./components/TopBar";
 import { AchMatrixView } from "./features/ach";
+import { AuthoringModals, type AuthoringKind } from "./features/authoring";
 import { GovernanceStudio } from "./features/governance";
 import { GraphWorkbench } from "./features/graph";
 import type { OverlayFlags } from "./features/graph";
 import { IntelWorkbench } from "./features/intel";
 import { OqlConsole } from "./features/oql";
+import { pendingCount, ProposalQueue } from "./features/proposals";
+import { TimelineView } from "./features/timeline";
 import { AuditView } from "./views/AuditView";
 import { OntologyView } from "./views/OntologyView";
 import { OverviewView } from "./views/OverviewView";
@@ -39,6 +43,7 @@ type CaseBundle = {
   events: CaseEvent[];
   audit: AuditEntry[];
   hypothesesCount: number;
+  proposals: Proposal[];
 };
 
 const EMPTY_BUNDLE: CaseBundle = {
@@ -49,6 +54,7 @@ const EMPTY_BUNDLE: CaseBundle = {
   events: [],
   audit: [],
   hypothesesCount: 0,
+  proposals: [],
 };
 
 export default function App() {
@@ -77,6 +83,10 @@ export default function App() {
   const [fitRequestToken, setFitRequestToken] = useState(0);
   const [governanceTab, setGovernanceTab] = useState<GovernanceTab>("watchlists");
   const [governanceTabToken, setGovernanceTabToken] = useState(0);
+  const [authoringKind, setAuthoringKind] = useState<AuthoringKind>(null);
+  const [graphAsOf, setGraphAsOf] = useState<string | null>(null);
+  const [caseReloadToken, setCaseReloadToken] = useState(0);
+  const [proposalReloadToken, setProposalReloadToken] = useState(0);
 
   const connectWithToken = useCallback(async (token: string, preferredCase: string | null) => {
     const next = new ApiClient({ token });
@@ -120,6 +130,14 @@ export default function App() {
     };
   }, [connectWithToken]);
 
+  const reloadCases = useCallback(async () => {
+    if (!client) {
+      return;
+    }
+    const listed = await client.listInvestigations();
+    setCases(listed.investigations);
+  }, [client]);
+
   useEffect(() => {
     if (!client || !activeCaseId) {
       setBundle(EMPTY_BUNDLE);
@@ -139,6 +157,7 @@ export default function App() {
           audit,
           hypotheses,
           verifyReport,
+          proposals,
         ] = await Promise.all([
           client.listEntities(activeCaseId),
           client.listRelationships(activeCaseId),
@@ -148,6 +167,7 @@ export default function App() {
           client.listAudit(activeCaseId),
           client.listHypotheses(activeCaseId),
           client.verifyAudit(activeCaseId),
+          client.listProposals(activeCaseId),
         ]);
         if (cancelled) {
           return;
@@ -160,6 +180,7 @@ export default function App() {
           events: events.events,
           audit: audit.audit,
           hypothesesCount: hypotheses.hypotheses.length,
+          proposals,
         });
         setVerify(verifyReport);
       } catch (err) {
@@ -171,7 +192,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [activeCaseId, client]);
+  }, [activeCaseId, caseReloadToken, client]);
 
   useEffect(() => {
     if (!client || !activeCaseId || !selectedEntityId) {
@@ -226,14 +247,18 @@ export default function App() {
     [bundle.entities, selectedEntityId],
   );
 
+  const pendingProposals = pendingCount(bundle.proposals);
+
   const inspectorOpen =
     selectedEntityId !== null &&
     (view === "ontology" ||
       view === "workspace" ||
+      view === "timeline" ||
       view === "graph" ||
       view === "ach" ||
       view === "oql" ||
       view === "intel" ||
+      view === "proposals" ||
       view === "governance");
 
   const openGovernanceTab = useCallback((tab: GovernanceTab) => {
@@ -241,6 +266,12 @@ export default function App() {
     setGovernanceTabToken((value) => value + 1);
     setView("governance");
   }, []);
+
+  const refreshActiveCase = useCallback(() => {
+    setCaseReloadToken((value) => value + 1);
+    setProposalReloadToken((value) => value + 1);
+    void reloadCases();
+  }, [reloadCases]);
 
   const graphPaletteActions = useMemo<PaletteItem[]>(
     () => [
@@ -374,7 +405,11 @@ export default function App() {
 
   return (
     <div className="flex h-full min-h-0">
-      <LeftRail active={view} onSelect={setView} />
+      <LeftRail
+        active={view}
+        onSelect={setView}
+        pendingProposalCount={pendingProposals}
+      />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar
           cases={cases}
@@ -386,6 +421,11 @@ export default function App() {
           audit={verify}
           apiOk={apiOk}
           onOpenPalette={() => setPaletteOpen(true)}
+          pendingProposalCount={pendingProposals}
+          onOpenProposals={() => setView("proposals")}
+          onNewCase={() => setAuthoringKind("case")}
+          onAddEntity={() => setAuthoringKind("entity")}
+          onAddFinding={() => setAuthoringKind("finding")}
         />
         <div className="flex min-h-0 flex-1">
           <main className="min-w-0 flex-1" style={{ background: "transparent" }}>
@@ -395,8 +435,17 @@ export default function App() {
               </div>
             )}
             {!activeInvestigation && (
-              <div className="flex h-full items-center justify-center text-[12px]" style={{ color: "var(--text-muted)" }}>
-                No investigations found. Import the demo case or create one from the CLI.
+              <div className="flex h-full flex-col items-center justify-center gap-3 text-[12px]" style={{ color: "var(--text-muted)" }}>
+                <div>No investigations found.</div>
+                <button
+                  type="button"
+                  className="rounded-[3px] border px-3 py-1.5"
+                  style={{ borderColor: "var(--accent)", color: "var(--accent)" }}
+                  onClick={() => setAuthoringKind("case")}
+                  data-testid="empty-new-case"
+                >
+                  + New Case
+                </button>
               </div>
             )}
             {activeInvestigation && view === "workspace" && (
@@ -429,6 +478,20 @@ export default function App() {
                 onSelectEntity={setSelectedEntityId}
               />
             )}
+            {activeInvestigation && view === "timeline" && (
+              <TimelineView
+                events={bundle.events}
+                findings={bundle.findings}
+                sources={bundle.sources}
+                entities={bundle.entities}
+                onSelectEntity={setSelectedEntityId}
+                onInspectGraphAsOf={(iso) => {
+                  setGraphAsOf(iso);
+                  setView("graph");
+                }}
+                onAddFinding={() => setAuthoringKind("finding")}
+              />
+            )}
             {activeInvestigation && view === "audit" && (
               <AuditView
                 entries={bundle.audit}
@@ -458,6 +521,10 @@ export default function App() {
                 externalOverlayToggle={externalOverlayToggle}
                 onExternalOverlayToggleConsumed={() => setExternalOverlayToggle(null)}
                 fitRequestToken={fitRequestToken}
+                initialAsOf={graphAsOf}
+                onInitialAsOfConsumed={() => setGraphAsOf(null)}
+                onAddEntity={() => setAuthoringKind("entity")}
+                onAddRelationship={() => setAuthoringKind("relationship")}
               />
             )}
             {activeInvestigation && view === "ach" && (
@@ -491,6 +558,14 @@ export default function App() {
                 entities={bundle.entities}
                 caseMarking={activeInvestigation.marking}
                 onSelectEntity={setSelectedEntityId}
+              />
+            )}
+            {activeInvestigation && view === "proposals" && (
+              <ProposalQueue
+                client={client}
+                caseId={activeInvestigation.id}
+                refreshToken={proposalReloadToken}
+                onChanged={refreshActiveCase}
               />
             )}
             {activeInvestigation && view === "governance" && (
@@ -561,6 +636,21 @@ export default function App() {
         }}
         graphActions={graphPaletteActions}
         governanceActions={governancePaletteActions}
+      />
+
+      <AuthoringModals
+        client={client}
+        caseId={activeCaseId}
+        entities={bundle.entities}
+        kind={authoringKind}
+        onClose={() => setAuthoringKind(null)}
+        onCreatedCase={(id) => {
+          void reloadCases().then(() => {
+            setActiveCaseId(id);
+            setCaseReloadToken((value) => value + 1);
+          });
+        }}
+        onRefreshCase={refreshActiveCase}
       />
     </div>
   );

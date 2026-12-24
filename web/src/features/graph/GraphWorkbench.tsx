@@ -62,6 +62,11 @@ type Props = {
   externalOverlayToggle: keyof OverlayFlags | null;
   onExternalOverlayToggleConsumed: () => void;
   fitRequestToken: number;
+  /** Prefill Search Around as_of (ISO) from Timeline "Inspect Graph As-Of". */
+  initialAsOf?: string | null;
+  onInitialAsOfConsumed?: () => void;
+  onAddEntity?: () => void;
+  onAddRelationship?: () => void;
 };
 
 type RailTab = "controls" | "centrality" | "motifs" | "ego";
@@ -84,6 +89,10 @@ export function GraphWorkbench({
   externalOverlayToggle,
   onExternalOverlayToggleConsumed,
   fitRequestToken,
+  initialAsOf = null,
+  onInitialAsOfConsumed,
+  onAddEntity,
+  onAddRelationship,
 }: Props) {
   const [layoutKind, setLayoutKind] = useState<LayoutKind>("force");
   const [overlays, setOverlays] = useState<OverlayFlags>({
@@ -96,6 +105,14 @@ export function GraphWorkbench({
   const [anchorId, setAnchorId] = useState<string | null>(null);
   const [hops, setHops] = useState(2);
   const [asOf, setAsOf] = useState("");
+
+  useEffect(() => {
+    if (!initialAsOf) {
+      return;
+    }
+    setAsOf(initialAsOf);
+    onInitialAsOfConsumed?.();
+  }, [initialAsOf, onInitialAsOfConsumed]);
   const [neighborhood, setNeighborhood] = useState<SearchAroundView | null>(null);
   const [focusMode, setFocusMode] = useState(false);
   const [pathReport, setPathReport] = useState<ShortestPathsReport | null>(null);
@@ -504,6 +521,28 @@ export function GraphWorkbench({
               <option value="community">Community cluster</option>
             </select>
           </label>
+
+          {(onAddEntity || onAddRelationship) && (
+            <>
+              <div className="mx-1 h-4 w-px" style={{ background: "var(--border)" }} />
+              {onAddEntity && (
+                <ToolbarButton label="Add entity" onClick={onAddEntity} testId="graph-add-entity">
+                  <Plus size={13} />
+                  Entity
+                </ToolbarButton>
+              )}
+              {onAddRelationship && (
+                <ToolbarButton
+                  label="Link relationship"
+                  onClick={onAddRelationship}
+                  testId="graph-add-relationship"
+                >
+                  <Plus size={13} />
+                  Link
+                </ToolbarButton>
+              )}
+            </>
+          )}
 
           <div className="mx-1 h-4 w-px" style={{ background: "var(--border)" }} />
 

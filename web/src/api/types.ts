@@ -487,12 +487,93 @@ export interface CorroborationReport {
 export type AppView =
   | "workspace"
   | "ontology"
+  | "timeline"
   | "graph"
   | "ach"
   | "oql"
   | "intel"
   | "governance"
+  | "proposals"
   | "audit";
+
+export type ProposalStatus = "pending" | "accepted" | "rejected" | "invalid";
+
+export type AgentAction =
+  | {
+      action: "ADD_FINDING";
+      title: string;
+      details?: string;
+      confidence?: string | null;
+      sources?: string[];
+    }
+  | { action: "ADD_NOTE"; body: string }
+  | {
+      action: "CREATE_PAGE";
+      title: string;
+      page_type?: string | null;
+      target?: string | null;
+      description?: string | null;
+    }
+  | {
+      action: "LINK_ENTITY";
+      from: string;
+      to: string;
+      relation: string;
+      sources?: string[];
+    }
+  | { action: "RUN_COLLECTOR"; collector: string; target: string }
+  | { action: "GENERATE_REPORT"; format?: string | null }
+  | {
+      action: "PROPOSE_RESOLVE";
+      entities: string[];
+      reason?: string;
+    }
+  | {
+      action: "PROPOSE_UNRESOLVE";
+      entity: string;
+      reason?: string;
+    }
+  | { action: "RUN_PLAYBOOK"; playbook: string }
+  | {
+      action: "ASSERT_FINDING_TEMPLATE";
+      title: string;
+      details?: string;
+    }
+  | {
+      action: "PROPOSE_HYPOTHESIS";
+      title: string;
+      statement?: string;
+    };
+
+export interface Proposal {
+  id: string;
+  investigation_id: string;
+  agent_run_id: string;
+  seq: number;
+  action: AgentAction;
+  status: ProposalStatus;
+  error?: string | null;
+  created_at: string;
+  decided_at?: string | null;
+  decided_by?: string | null;
+}
+
+export type TimelineRecordType = "event" | "finding" | "source";
+
+export type ProvenanceBadgeCode = "COL" | "EXT" | "ANL" | "AI";
+
+export interface TimelineItem {
+  id: string;
+  recordType: TimelineRecordType;
+  timestamp: string;
+  title: string;
+  summary: string;
+  provenance: Provenance;
+  entityIds: string[];
+  sourceId?: string;
+  findingId?: string;
+  eventId?: string;
+}
 
 export type PathDirection = "undirected" | "directed";
 

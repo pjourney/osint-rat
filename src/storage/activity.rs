@@ -376,18 +376,29 @@ impl Store {
                 decided_by,
             ],
         )?;
-        if status == ProposalStatus::Accepted {
+        if status == ProposalStatus::Accepted || status == ProposalStatus::Rejected {
             let action_label = serde_json::from_str::<AgentAction>(&action_name)
                 .map(|action| action.name().to_string())
                 .unwrap_or_else(|_| "ACTION".into());
             let mut details = crate::model::Fields::new();
             details.push("action", action_label.as_str());
+            let (kind, summary) = if status == ProposalStatus::Accepted {
+                (
+                    crate::model::AuditKind::ActionAccepted,
+                    format!("Accepted {action_label}"),
+                )
+            } else {
+                (
+                    crate::model::AuditKind::ActionRejected,
+                    format!("Rejected {action_label}"),
+                )
+            };
             super::audit::append_audit_on(
                 &transaction,
                 investigation_id,
                 &identity,
-                crate::model::AuditKind::ActionAccepted,
-                &format!("Accepted {action_label}"),
+                kind,
+                &summary,
                 details,
                 vec![proposal_id],
             )?;

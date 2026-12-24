@@ -330,4 +330,88 @@ describe("ApiClient", () => {
       expect.any(Object),
     );
   });
+
+  it("posts authoring and proposal decide routes", async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (String(url).endsWith("/proposals")) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (String(url).includes("/approve") || String(url).includes("/reject")) {
+        return new Response(
+          JSON.stringify({
+            id: "p1",
+            investigation_id: "case",
+            agent_run_id: "r1",
+            seq: 1,
+            action: { action: "ADD_NOTE", body: "x" },
+            status: String(url).includes("/approve") ? "accepted" : "rejected",
+            created_at: "2024-01-01T00:00:00Z",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          id: "x",
+          investigation_id: "case",
+          seq: 1,
+          kind: "domain",
+          value: "a.example",
+          label: "",
+          notes: "",
+          provenance: "analyst",
+          fields: [],
+          source_ids: [],
+          created_at: "2024-01-01T00:00:00Z",
+          updated_at: "2024-01-01T00:00:00Z",
+          title: "finding",
+          details: "",
+          confidence: "medium",
+          marking: "unmarked",
+          from_id: "a",
+          to_id: "b",
+          investigation: {
+            id: "case",
+            name: "Case",
+            description: "",
+            tags: [],
+            marking: "tlp:clear",
+            created_at: "2024-01-01T00:00:00Z",
+            updated_at: "2024-01-01T00:00:00Z",
+          },
+        }),
+        { status: 201, headers: { "content-type": "application/json" } },
+      );
+    });
+    const client = new ApiClient({
+      token: "secret",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    await client.createInvestigation({ title: "Case", marking: "tlp:clear" });
+    await client.createEntity("case", {
+      kind: "domain",
+      canonical_value: "a.example",
+      provenance: "analyst",
+    });
+    await client.createRelationship("case", {
+      from_id: "a",
+      to_id: "b",
+      predicate: "related_to",
+    });
+    await client.createFinding("case", { title: "finding", body: "note" });
+    await client.listProposals("case");
+    await client.approveProposal("case", "p1");
+    await client.rejectProposal("case", "p1");
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/proposals/p1/approve",
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
 });

@@ -1,29 +1,31 @@
 //! Scriptable read + Action propose helpers shared by the CLI and the HTTP API.
 //!
 //! Writes that change the ontology go through pending [`crate::model::AgentAction`]s.
-//! This module never silently accepts them.
+//! This module never silently accepts them. Explicit analyst approve/reject applies
+//! store-side Actions only after a confirmed request.
 
-use color_eyre::eyre::{Result, eyre};
+use color_eyre::eyre::{Result, bail, eyre};
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::model::{
     AgentAction, BridgesReport, CentralityReport, CentralitySort, CoOccurrenceOptions,
-    CoOccurrenceReport, CommonNeighborsReport, CommunityReport, ComponentsReport, CyclesOptions,
-    CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES, DeltaError,
-    EgoDiffOptions, EgoDiffReport, EntityKind, InvestigationData, Marking, MatchEvidence,
-    MotifError, MotifsOptions, MotifsReport, ObjectView, OqlEvalContext, OqlMatch, PageRankParams,
-    PathDirection, PatternOfLifeOptions, PatternOfLifeReport, PivotLookupReport, PivotOptions,
-    PivotReport, PropertyConflict, Proposal, RefKind, SearchAroundQuery, SearchAroundResult,
-    SearchItemKind, ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalQuery,
-    Timestamp, WatchCondition, WatchEvaluationReport, Workspace, case_overlaps, centrality_report,
+    CoOccurrenceReport, CommonNeighborsReport, CommunityReport, ComponentsReport, Confidence,
+    CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
+    DeltaError, EgoDiffOptions, EgoDiffReport, EntityKind, InvestigationData, Marking,
+    MatchEvidence, MotifError, MotifsOptions, MotifsReport, ObjectView, OqlEvalContext, OqlMatch,
+    PageKind, PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport,
+    PivotLookupReport, PivotOptions, PivotReport, PropertyConflict, Proposal, ProposalStatus,
+    Provenance, RefKind, SearchAroundQuery, SearchAroundResult, SearchItemKind,
+    ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalQuery, Timestamp,
+    WatchCondition, WatchEvaluationReport, Workspace, case_overlaps, centrality_report,
     co_occurrence_report, common_neighbors, connected_components, cross_case_overlaps,
     detect_communities, detect_cycles, detect_motifs, detect_property_conflicts, diff_snapshot,
     ego_diff, evaluate_oql, find_bridges_and_articulations, parse_oql, pattern_of_life_report,
     pivot_lookup, redact_investigation, search_around, shortest_paths, snapshot_as_of,
     stricter_marking, suggest_resolutions,
 };
-use crate::storage::{SearchOptions, SearchPage, Store};
+use crate::storage::{NewFinding, NewPage, PLAYBOOK_AGENT_NAME, SearchOptions, SearchPage, Store};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ObjectSummary {
@@ -210,6 +212,218 @@ pub fn propose_actions(
     actions: Vec<AgentAction>,
 ) -> Result<Vec<Proposal>> {
     store.insert_pending_actions(investigation_id, origin, actions)
+}
+
+/// Explicit human decision on a pending proposal. AI never auto-applies.
+///
+/// On accept: applies store-side Actions, then marks Accepted (or Invalid on apply failure).
+/// On reject: marks Rejected without writing ontology rows.
+/// Job-backed Actions (`RUN_COLLECTOR`, `GENERATE_REPORT`, `RUN_PLAYBOOK`) are refused here.
+pub fn decide_proposal(
+    store: &mut Store,
+    investigation_id: Uuid,
+    proposal_id: Uuid,
+    status: ProposalStatus,
+) -> Result<Proposal> {
+    if !matches!(status, ProposalStatus::Accepted | ProposalStatus::Rejected) {
+        bail!("proposal decision must be accepted or rejected");
+    }
+    store.assert_can_mutate(investigation_id)?;
+    let data = store.load_investigation(investigation_id)?;
+    let proposal = data
+        .proposals
+        .iter()
+        .find(|item| item.id == proposal_id)
+        .cloned()
+        .ok_or_else(|| eyre!("proposal {proposal_id} does not exist in this investigation"))?;
+    if proposal.investigation_id != investigation_id {
+        bail!("proposal does not belong to this investigation");
+    }
+    if proposal.status != ProposalStatus::Pending {
+        bail!(
+            "proposal is already {} and cannot be decided again",
+            proposal.status.as_str()
+        );
+    }
+    if status == ProposalStatus::Accepted {
+        let workspace = Workspace::new(data);
+        if let Err(error) = apply_proposal_actions(store, &workspace, &proposal) {
+            store.update_proposal(
+                proposal_id,
+                ProposalStatus::Invalid,
+                Some(&error.to_string()),
+            )?;
+            bail!("{error}");
+        }
+    }
+    store.update_proposal(proposal_id, status, None)?;
+    let refreshed = store.load_investigation(investigation_id)?;
+    refreshed
+        .proposals
+        .into_iter()
+        .find(|item| item.id == proposal_id)
+        .ok_or_else(|| eyre!("proposal missing after decision"))
+}
+
+fn apply_proposal_actions(
+    store: &mut Store,
+    workspace: &Workspace,
+    proposal: &Proposal,
+) -> Result<()> {
+    let investigation_id = proposal.investigation_id;
+    match &proposal.action {
+        AgentAction::AddFinding {
+            title,
+            details,
+            confidence,
+            sources,
+        } => {
+            let source_ids = resolve_source_citations(workspace, sources);
+            store.create_finding(NewFinding {
+                investigation_id,
+                page_id: None,
+                title: title.clone(),
+                details: details.clone(),
+                confidence: confidence
+                    .as_deref()
+                    .and_then(Confidence::parse)
+                    .unwrap_or(Confidence::Medium),
+                provenance: Provenance::Agent,
+                source_ids,
+            })?;
+        }
+        AgentAction::AddNote { body } => {
+            store.create_note(investigation_id, None, body, Provenance::Agent)?;
+        }
+        AgentAction::CreatePage {
+            title,
+            page_type,
+            target,
+            description: _,
+        } => {
+            let kind = PageKind::parse(page_type.as_deref().unwrap_or("generic"));
+            store.create_page(NewPage::new(
+                investigation_id,
+                title,
+                kind,
+                target.as_deref(),
+            ))?;
+        }
+        AgentAction::LinkEntity {
+            from,
+            to,
+            relation,
+            sources,
+        } => {
+            let from_id = parse_entity_seed(workspace, from)?;
+            let to_id = parse_entity_seed(workspace, to)?;
+            let source_ids = resolve_source_citations(workspace, sources);
+            store.link_entities(
+                investigation_id,
+                from_id,
+                relation,
+                to_id,
+                Provenance::Agent,
+                Confidence::Medium,
+                &source_ids,
+            )?;
+        }
+        AgentAction::ProposeResolve { entities, reason } => {
+            let mut ids = Vec::new();
+            for item in entities {
+                let id = parse_entity_seed(workspace, item)?;
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+            if ids.len() < 2 {
+                bail!("PROPOSE_RESOLVE needs at least two entities");
+            }
+            let canonical_id = ids[0];
+            let actor = store.identity().user_id.clone();
+            store.resolve_entities(investigation_id, &ids, canonical_id, reason, &actor)?;
+        }
+        AgentAction::ProposeUnresolve { entity, .. } => {
+            let id = parse_entity_seed(workspace, entity)?;
+            let resolution = workspace
+                .latest_active_resolution(id)
+                .ok_or_else(|| eyre!("{entity} is not resolved"))?;
+            let actor = store.identity().user_id.clone();
+            store.unresolve_entities(resolution.id, &actor)?;
+        }
+        AgentAction::AssertFindingTemplate { title, details } => {
+            let provenance = workspace
+                .data
+                .agent_runs
+                .iter()
+                .find(|run| run.id == proposal.agent_run_id)
+                .map(|run| {
+                    if run.agent_name == PLAYBOOK_AGENT_NAME {
+                        Provenance::Analyst
+                    } else {
+                        Provenance::Agent
+                    }
+                })
+                .unwrap_or(Provenance::Agent);
+            store.create_finding(NewFinding {
+                investigation_id,
+                page_id: None,
+                title: title.clone(),
+                details: details.clone(),
+                confidence: Confidence::Medium,
+                provenance,
+                source_ids: Vec::new(),
+            })?;
+        }
+        AgentAction::ProposeHypothesis { title, statement } => {
+            store.add_hypothesis(
+                investigation_id,
+                title,
+                statement,
+                Marking::Unmarked,
+                Provenance::Agent,
+            )?;
+        }
+        AgentAction::RunCollector { .. }
+        | AgentAction::GenerateReport { .. }
+        | AgentAction::RunPlaybook { .. } => {
+            bail!(
+                "{} requires the workbench job runner; approve from the TUI/CLI or propose a store-side Action",
+                proposal.action.name()
+            );
+        }
+    }
+    Ok(())
+}
+
+fn resolve_source_citations(workspace: &Workspace, citations: &[String]) -> Vec<Uuid> {
+    citations
+        .iter()
+        .filter_map(|reference| {
+            let raw = reference.trim();
+            if raw.is_empty() {
+                return None;
+            }
+            if let Ok(uuid) = Uuid::parse_str(raw) {
+                return workspace.source(uuid).map(|source| source.id);
+            }
+            if let Ok(short) = raw.parse::<crate::model::ShortRef>() {
+                return workspace
+                    .resolve_ref(short)
+                    .filter(|_| short.kind == RefKind::Source);
+            }
+            let matches: Vec<_> = workspace
+                .data
+                .sources
+                .iter()
+                .filter(|source| source.title.eq_ignore_ascii_case(raw))
+                .collect();
+            match matches.as_slice() {
+                [source] => Some(source.id),
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 pub fn parse_entity_seed(workspace: &Workspace, raw: &str) -> Result<Uuid> {

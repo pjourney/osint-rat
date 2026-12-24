@@ -37,7 +37,9 @@ import type {
   PatternOfLifeReport,
   PivotLookupReport,
   PivotReport,
+  Proposal,
   RelationshipsResponse,
+  Relationship,
   ResolutionRejection,
   ResolutionSuggestionView,
   RunViewResponse,
@@ -54,6 +56,9 @@ import type {
   WatchEvaluationReport,
   WatchRule,
   WatchSeverity,
+  Finding,
+  Confidence,
+  Provenance,
 } from "./types";
 
 export class ApiError extends Error {
@@ -87,9 +92,96 @@ export class ApiClient {
     return this.getJson<InvestigationsResponse>("/v1/investigations");
   }
 
+  async createInvestigation(input: {
+    title: string;
+    summary?: string;
+    marking?: Marking;
+  }): Promise<{ investigation: Investigation }> {
+    return this.sendJson<{ investigation: Investigation }>(
+      "/v1/investigations",
+      "POST",
+      {
+        title: input.title,
+        summary: input.summary ?? "",
+        marking: input.marking,
+      },
+    );
+  }
+
   async getInvestigation(id: string): Promise<{ investigation: Investigation }> {
     return this.getJson<{ investigation: Investigation }>(
       `/v1/investigations/${encodeURIComponent(id)}`,
+    );
+  }
+
+  async createEntity(
+    id: string,
+    input: {
+      kind: string;
+      canonical_value: string;
+      label?: string;
+      marking?: Marking;
+      provenance?: Provenance;
+    },
+  ): Promise<Entity> {
+    return this.sendJson<Entity>(
+      `/v1/investigations/${encodeURIComponent(id)}/entities`,
+      "POST",
+      input,
+    );
+  }
+
+  async createRelationship(
+    id: string,
+    input: {
+      from_id: string;
+      to_id: string;
+      predicate: string;
+      confidence?: Confidence;
+      provenance?: Provenance;
+    },
+  ): Promise<Relationship> {
+    return this.sendJson<Relationship>(
+      `/v1/investigations/${encodeURIComponent(id)}/relationships`,
+      "POST",
+      input,
+    );
+  }
+
+  async createFinding(
+    id: string,
+    input: {
+      title: string;
+      body?: string;
+      provenance?: Provenance;
+      marking?: Marking;
+      confidence?: Confidence;
+    },
+  ): Promise<Finding> {
+    return this.sendJson<Finding>(
+      `/v1/investigations/${encodeURIComponent(id)}/findings`,
+      "POST",
+      input,
+    );
+  }
+
+  async listProposals(id: string): Promise<Proposal[]> {
+    return this.getJson<Proposal[]>(
+      `/v1/investigations/${encodeURIComponent(id)}/proposals`,
+    );
+  }
+
+  async approveProposal(id: string, proposalId: string): Promise<Proposal> {
+    return this.sendJson<Proposal>(
+      `/v1/investigations/${encodeURIComponent(id)}/proposals/${encodeURIComponent(proposalId)}/approve`,
+      "POST",
+    );
+  }
+
+  async rejectProposal(id: string, proposalId: string): Promise<Proposal> {
+    return this.sendJson<Proposal>(
+      `/v1/investigations/${encodeURIComponent(id)}/proposals/${encodeURIComponent(proposalId)}/reject`,
+      "POST",
     );
   }
 

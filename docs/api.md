@@ -33,15 +33,19 @@ token = ""
 | `GET` | `/health` | Liveness |
 | `GET` | `/openapi.json` | OpenAPI 3.0.3 snippet |
 | `GET` | `/v1/investigations` | List cases |
+| `POST` | `/v1/investigations` | Create a case (`title`, optional `summary` / `marking`). Audited. **201** |
 | `GET` | `/v1/pivot/lookup?value=…&kind=…&max_marking=…` | Cross-case entity lookup (normalized value; optional kind + marking ceiling). Empty value / bad kind / bad marking → **400** |
 | `GET` | `/v1/pivot/overlaps?case_id=…&kind=…&min_cases=…&limit=…&max_marking=…` | Cross-case entity overlaps (`min_cases` default 2). Unknown `case_id` → **404**; `min_cases < 2` / bad kind / bad marking → **400** |
 | `GET` | `/v1/investigations/{id}` | One case |
 | `GET` | `/ui/bootstrap` | SPA bootstrap (`token` when loopback-only bind; `null` otherwise). Rejects non-loopback `Host` and cross-site `Sec-Fetch-Site` with **403**. `Cache-Control: no-store` |
 | `GET` | `/` | Embedded web UI (`text/html` + CSP) |
 | `GET` | `/v1/investigations/{id}/entities` | Full entity records |
+| `POST` | `/v1/investigations/{id}/entities` | Add entity (`kind`, `canonical_value`, optional `label` / `marking` / `provenance`). Authoring provenance is `analyst`/`external`/`analytical` only — never `collected` or `agent`. **201** |
 | `GET` | `/v1/investigations/{id}/relationships` | Relationship records |
+| `POST` | `/v1/investigations/{id}/relationships` | Link entities (`from_id`, `to_id`, `predicate`, optional `confidence` / `provenance`). **201** |
 | `GET` | `/v1/investigations/{id}/sources` | Source records |
 | `GET` | `/v1/investigations/{id}/findings` | Finding records |
+| `POST` | `/v1/investigations/{id}/findings` | Record analyst finding (`title`, optional `body` / `provenance` / `marking` / `confidence`). **201** |
 | `GET` | `/v1/investigations/{id}/events` | Event records |
 | `GET` | `/v1/investigations/{id}/audit` | Append-only custody log |
 | `GET` | `/v1/investigations/{id}/objects?kind=domain` | Visible entities |
@@ -90,6 +94,8 @@ token = ""
 | `POST` | `/v1/investigations/{id}/resolutions/reject` | Persist not-same (`entity_a`, `entity_b`, optional `reason`) so the pair never resurfaces. Idempotent either order |
 | `POST` | `/v1/investigations/{id}/actions` | Propose Actions; **202** with `status: pending` |
 | `GET` | `/v1/investigations/{id}/proposals` | List proposals |
+| `POST` | `/v1/investigations/{id}/proposals/{pid}/approve` | **Human-confirmed** approve & apply. Audited; AI never auto-applies. Job-backed Actions (`RUN_COLLECTOR` / `GENERATE_REPORT` / `RUN_PLAYBOOK`) → **400** |
+| `POST` | `/v1/investigations/{id}/proposals/{pid}/reject` | Reject a pending proposal without applying it. Audited |
 | `GET` | `/v1/investigations/{id}/audit/verify` | Verify the SHA-256 audit hash chain (`valid`, `entry_count`, `head_hash`, `first_broken_index`, `error`) |
 | `GET` | `/v1/investigations/{id}/export?format=archive\|stix\|graphml\|csv_nodes\|csv_edges\|html&max_marking=…&as_of=…` | Archive JSON (Format 5, default) or interoperability body. Optional `max_marking` / `as_of`; invalid values → **400**. Content-Types: `application/json`, `application/stix+json;version=2.1`, `application/graphml+xml`, `text/csv; charset=utf-8`, `text/html; charset=utf-8` |
 | `GET` | `/v1/investigations/{id}/report?max_marking=tlp-green` | Markdown report. Optional `max_marking` adds a Redaction Notice; invalid values → **400** |

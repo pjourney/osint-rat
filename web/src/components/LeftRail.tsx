@@ -4,9 +4,11 @@ import {
   Boxes,
   FileSearch,
   GitBranch,
+  Inbox,
   Network,
   Scale,
   Shield,
+  Timer,
 } from "lucide-react";
 import type { AppView } from "../api/types";
 
@@ -20,10 +22,12 @@ type NavItem = {
 const ITEMS: NavItem[] = [
   { id: "workspace", label: "Workspace", icon: Boxes, ready: true },
   { id: "ontology", label: "Ontology", icon: Binary, ready: true },
+  { id: "timeline", label: "Timeline", icon: Timer, ready: true },
   { id: "graph", label: "Graph", icon: Network, ready: true },
   { id: "ach", label: "ACH", icon: Scale, ready: true },
   { id: "oql", label: "OQL", icon: FileSearch, ready: true },
   { id: "intel", label: "Intel", icon: GitBranch, ready: true },
+  { id: "proposals", label: "Proposals", icon: Inbox, ready: true },
   { id: "audit", label: "Audit", icon: BookOpenCheck, ready: true },
   { id: "governance", label: "Governance", icon: Shield, ready: true },
 ];
@@ -31,9 +35,10 @@ const ITEMS: NavItem[] = [
 type Props = {
   active: AppView;
   onSelect: (view: AppView) => void;
+  pendingProposalCount?: number;
 };
 
-export function LeftRail({ active, onSelect }: Props) {
+export function LeftRail({ active, onSelect, pendingProposalCount = 0 }: Props) {
   return (
     <nav
       className="flex h-full flex-col border-r"
@@ -77,6 +82,15 @@ export function LeftRail({ active, onSelect }: Props) {
               >
                 <Icon size={14} strokeWidth={1.75} />
                 <span className="flex-1 text-[12px]">{item.label}</span>
+                {item.id === "proposals" && pendingProposalCount > 0 && (
+                  <span
+                    className="rounded-[2px] px-1.5 py-0.5 text-[9px] mono"
+                    style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
+                    data-testid="rail-proposal-badge"
+                  >
+                    {pendingProposalCount}
+                  </span>
+                )}
                 {!item.ready && (
                   <span className="text-[9px] uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
                     soon

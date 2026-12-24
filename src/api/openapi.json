@@ -31,6 +31,30 @@
           "200": { "description": "Investigation summaries" },
           "401": { "description": "Missing or wrong token" }
         }
+      },
+      "post": {
+        "summary": "Create an investigation (explicit analyst authoring)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title"],
+                "properties": {
+                  "title": { "type": "string" },
+                  "summary": { "type": "string" },
+                  "marking": { "type": "string", "description": "TLP:CLEAR..TLP:RED or unmarked" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Created investigation" },
+          "400": { "description": "Invalid marking / empty title / duplicate name" },
+          "401": { "description": "Unauthorized" }
+        }
       }
     },
     "/v1/pivot/lookup": {
@@ -1003,6 +1027,38 @@
         "responses": { "200": { "description": "Proposals" } }
       }
     },
+    "/v1/investigations/{id}/proposals/{pid}/approve": {
+      "post": {
+        "summary": "Approve & apply a pending proposal (explicit HITL; never auto)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "pid", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Updated proposal (accepted)" },
+          "400": { "description": "Not pending / apply failed / job-backed Action" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
+          "404": { "description": "Unknown investigation or proposal" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/proposals/{pid}/reject": {
+      "post": {
+        "summary": "Reject a pending proposal without applying it",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "pid", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Updated proposal (rejected)" },
+          "400": { "description": "Not pending" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
+          "404": { "description": "Unknown investigation or proposal" }
+        }
+      }
+    },
     "/v1/investigations/{id}/entities": {
       "get": {
         "summary": "List entities for a case",
@@ -1010,6 +1066,35 @@
         "responses": {
           "200": { "description": "Entity array" },
           "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      },
+      "post": {
+        "summary": "Add an entity (analyst/external provenance only; never COL masquerade)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["kind", "canonical_value"],
+                "properties": {
+                  "kind": { "type": "string" },
+                  "canonical_value": { "type": "string" },
+                  "label": { "type": "string" },
+                  "marking": { "type": "string" },
+                  "provenance": { "type": "string", "description": "analyst|external|analytical (default analyst)" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Created entity" },
+          "400": { "description": "Invalid provenance/marking/value" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
           "404": { "description": "Unknown investigation" }
         }
       }
@@ -1021,6 +1106,35 @@
         "responses": {
           "200": { "description": "Relationship array" },
           "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      },
+      "post": {
+        "summary": "Link two entities (explicit analyst authoring)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["from_id", "to_id", "predicate"],
+                "properties": {
+                  "from_id": { "type": "string" },
+                  "to_id": { "type": "string" },
+                  "predicate": { "type": "string" },
+                  "confidence": { "type": "string" },
+                  "provenance": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Created relationship" },
+          "400": { "description": "Invalid endpoints/provenance" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
           "404": { "description": "Unknown investigation" }
         }
       }
@@ -1043,6 +1157,35 @@
         "responses": {
           "200": { "description": "Finding array" },
           "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      },
+      "post": {
+        "summary": "Record an analyst finding/note (never agent provenance)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title"],
+                "properties": {
+                  "title": { "type": "string" },
+                  "body": { "type": "string" },
+                  "provenance": { "type": "string" },
+                  "marking": { "type": "string" },
+                  "confidence": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Created finding" },
+          "400": { "description": "Invalid provenance/title" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
           "404": { "description": "Unknown investigation" }
         }
       }
