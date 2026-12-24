@@ -50,6 +50,7 @@ import type {
   SavedView,
   SavedViewsResponse,
   SchemaValidationReport,
+  GlobalSearchPage,
   SearchAroundView,
   SearchPage,
   ShortestPathsReport,
@@ -817,6 +818,24 @@ export class ApiClient {
     return this.getJson<SearchPage>(
       `/v1/investigations/${encodeURIComponent(id)}/search?${params}`,
     );
+  }
+
+  async searchAll(
+    query: string,
+    options: { kind?: string; ceiling?: string; limit?: number; signal?: AbortSignal } = {},
+  ): Promise<GlobalSearchPage> {
+    const params = new URLSearchParams();
+    params.set("q", query);
+    if (options.kind) {
+      params.set("kind", options.kind);
+    }
+    if (options.ceiling) {
+      params.set("ceiling", options.ceiling);
+    }
+    if (options.limit !== undefined) {
+      params.set("limit", String(options.limit));
+    }
+    return this.getJson<GlobalSearchPage>(`/v1/search?${params}`, options.signal);
   }
 
   async searchAround(

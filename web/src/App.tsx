@@ -13,11 +13,10 @@ import type {
   Proposal,
   Relationship,
   SearchAroundView,
-  SearchHit,
   Source,
 } from "./api/types";
 import type { PaletteItem } from "./components/CommandPalette";
-import { CommandPalette } from "./components/CommandPalette";
+import { CommandPalette, resolveGlobalHitNavigation } from "./components/CommandPalette";
 import { EntityInspector } from "./components/EntityInspector";
 import { LeftRail } from "./components/LeftRail";
 import { ShortcutHelpModal } from "./components/ShortcutHelpModal";
@@ -87,7 +86,6 @@ export default function App() {
   const [verify, setVerify] = useState<AuditVerifyReport | null>(null);
   const [apiOk, setApiOk] = useState<boolean | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [paletteHits, setPaletteHits] = useState<SearchHit[]>([]);
   const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null);
   const [explorer, setExplorer] = useState<ObjectExplorerView | null>(null);
   const [neighborhood, setNeighborhood] = useState<SearchAroundView | null>(null);
@@ -438,18 +436,14 @@ export default function App() {
     [openGovernanceTab],
   );
 
-  const onPaletteSearch = useCallback(
-    (query: string) => {
-      if (!client || !activeCaseId || !query.trim()) {
-        setPaletteHits([]);
-        return;
+  const onPaletteSearchAll = useCallback(
+    (query: string, signal: AbortSignal) => {
+      if (!client) {
+        return Promise.resolve({ hits: [] });
       }
-      void client
-        .search(activeCaseId, query, { limit: 20 })
-        .then((page) => setPaletteHits(page.hits))
-        .catch(() => setPaletteHits([]));
+      return client.searchAll(query, { limit: 15, signal });
     },
-    [activeCaseId, client],
+    [client],
   );
 
   if (bootError) {
@@ -800,15 +794,12 @@ export default function App() {
           setActiveCaseId(id);
           setSelectedEntityId(null);
         }}
-        searchHits={paletteHits}
-        onSearch={onPaletteSearch}
-        onSelectHit={(hit) => {
-          if (hit.kind === "entity") {
-            setSelectedEntityId(hit.item_id);
-            setView("ontology");
-          } else {
-            setView("ontology");
-          }
+        searchAll={onPaletteSearchAll}
+        onSelectGlobalHit={(hit) => {
+          const next = resolveGlobalHitNavigation(hit);
+          setActiveCaseId(next.caseId);
+          setSelectedEntityId(next.selectedEntityId);
+          setView(next.view);
         }}
         graphActions={graphPaletteActions}
         governanceActions={governancePaletteActions}

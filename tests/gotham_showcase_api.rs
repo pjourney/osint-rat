@@ -237,6 +237,12 @@ async fn gotham_showcase_ui_api_smoke_suite() {
     assert_eq!(status, reqwest::StatusCode::OK);
     assert_eq!(verify["valid"], true, "audit hash chain must verify");
 
+    let (status, global_search) =
+        get_json(&client, &base, token, "/v1/search?q=gotham&limit=15").await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{global_search}");
+    assert!(global_search["hits"].is_array(), "{global_search}");
+    assert!(global_search["total"].is_number(), "{global_search}");
+
     let spa = client.get(format!("{base}/")).send().await.expect("spa");
     assert_eq!(spa.status(), reqwest::StatusCode::OK);
     let content_type = spa

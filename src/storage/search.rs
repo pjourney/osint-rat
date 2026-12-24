@@ -13,6 +13,8 @@ use super::rows::{RowExt, id};
 
 pub const DEFAULT_SEARCH_LIMIT: u32 = 50;
 pub const MAX_SEARCH_LIMIT: u32 = 200;
+pub const DEFAULT_GLOBAL_SEARCH_LIMIT: u32 = 25;
+pub const MAX_GLOBAL_SEARCH_LIMIT: u32 = 100;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SearchHit {
@@ -31,6 +33,18 @@ pub struct SearchPage {
     pub match_query: String,
     pub hits: Vec<SearchHit>,
     pub next_cursor: Option<String>,
+}
+
+/// Raw FTS5 hit across the workspace (before TLP isolation / enrichment).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RawGlobalSearchHit {
+    pub investigation_id: Uuid,
+    pub kind: SearchItemKind,
+    pub item_id: Uuid,
+    pub seq: i64,
+    pub title: String,
+    pub snippet: String,
+    pub rank: f64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -142,6 +156,60 @@ impl Store {
             hits,
             next_cursor,
         })
+    }
+
+    /// Full-text search across every investigation in the workspace.
+    ///
+    /// Empty/whitespace queries return no hits. Does not apply marking ceilings —
+    /// callers in `query::search_all_cases_view` enforce TLP isolation.
+    pub fn search_all_cases(
+        &self,
+        query: &str,
+        kind: Option<SearchItemKind>,
+    ) -> Result<Vec<RawGlobalSearchHit>> {
+        let Some(match_query) = build_match_query(query) else {
+            return Ok(Vec::new());
+        };
+        let kind_filter = kind.map(|value| value.as_str().to_string());
+        let sql = r#"
+            SELECT
+                investigation_id,
+                kind,
+                item_id,
+                seq,
+                title,
+                snippet(search_index, 5, '', '', '…', 16) AS snippet,
+                bm25(search_index) AS rank
+            FROM search_index
+            WHERE search_index MATCH ?1
+              AND (?2 IS NULL OR kind = ?2)
+            ORDER BY bm25(search_index) ASC, kind ASC, item_id ASC
+        "#;
+        let mut statement = self.connection().prepare(sql)?;
+        let mut rows = statement.query(params![match_query, kind_filter])?;
+        let mut hits = Vec::new();
+        while let Some(row) = rows.next()? {
+            let investigation_id = row.uuid(0)?;
+            let kind_raw: String = row.get(1)?;
+            let kind = kind_raw
+                .parse::<SearchItemKind>()
+                .map_err(|error| eyre!(error))?;
+            let item_id = row.uuid(2)?;
+            let seq: i64 = row.get(3)?;
+            let title: String = row.get(4)?;
+            let snippet: String = row.get(5)?;
+            let rank: f64 = row.get(6)?;
+            hits.push(RawGlobalSearchHit {
+                investigation_id,
+                kind,
+                item_id,
+                seq,
+                title: sanitize_line(&title).into_owned(),
+                snippet: sanitize_line(&snippet).into_owned(),
+                rank,
+            });
+        }
+        Ok(hits)
     }
 
     /// Whether the open SQLite build includes FTS5.
