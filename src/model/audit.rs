@@ -50,6 +50,7 @@ pub enum AuditKind {
     RelationshipCreated,
     FindingCreated,
     ActionRejected,
+    EntityUnmerged,
 }
 
 impl AuditKind {
@@ -87,6 +88,7 @@ impl AuditKind {
             AuditKind::RelationshipCreated => "relationship_created",
             AuditKind::FindingCreated => "finding_created",
             AuditKind::ActionRejected => "action_rejected",
+            AuditKind::EntityUnmerged => "entity_unmerged",
         }
     }
 
@@ -94,6 +96,7 @@ impl AuditKind {
         match value.trim().to_ascii_lowercase().as_str() {
             "entities_merged" | "merged" | "merge" => Ok(AuditKind::EntitiesMerged),
             "entities_unresolved" | "unresolved" | "unresolve" => Ok(AuditKind::EntitiesUnresolved),
+            "entity_unmerged" | "unmerged" | "unmerge" => Ok(AuditKind::EntityUnmerged),
             "resolution_rejected" | "rejected" | "reject" => Ok(AuditKind::ResolutionRejected),
             "action_accepted" | "accept" | "accepted" => Ok(AuditKind::ActionAccepted),
             "playbook_run" | "playbook" => Ok(AuditKind::PlaybookRun),
@@ -166,6 +169,7 @@ impl AuditKind {
             AuditKind::RelationshipCreated => "relationship created",
             AuditKind::FindingCreated => "finding created",
             AuditKind::ActionRejected => "rejected Action",
+            AuditKind::EntityUnmerged => "unmerged",
         }
     }
 }

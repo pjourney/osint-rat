@@ -11,9 +11,10 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::common::{Timestamp, now};
+use super::common::{Fields, Provenance, Timestamp, now};
 use super::entity::{Entity, EntityKind};
 use super::ids::{RefKind, ShortRef};
+use super::marking::Marking;
 use super::target::normalize_url;
 use super::workspace::InvestigationData;
 
@@ -1364,6 +1365,152 @@ pub fn new_resolution(
         property_writes,
         source_writes,
     }
+}
+
+/// Exact pre-merge snapshot of an absorbed entity for transactional unmerge.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AbsorbedEntitySnapshot {
+    pub id: Uuid,
+    pub investigation_id: Uuid,
+    pub seq: i64,
+    pub kind: EntityKind,
+    /// Canonical value (`entities.value`).
+    pub canonical_value: String,
+    pub label: String,
+    #[serde(default)]
+    pub notes: String,
+    pub provenance: Provenance,
+    #[serde(default)]
+    pub fields: Fields,
+    #[serde(default)]
+    pub source_ids: Vec<Uuid>,
+    pub marking: Marking,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+impl AbsorbedEntitySnapshot {
+    pub fn from_entity(entity: &Entity) -> Self {
+        Self {
+            id: entity.id,
+            investigation_id: entity.investigation_id,
+            seq: entity.seq,
+            kind: entity.kind.clone(),
+            canonical_value: entity.value.clone(),
+            label: entity.label.clone(),
+            notes: entity.notes.clone(),
+            provenance: entity.provenance,
+            fields: entity.fields.clone(),
+            source_ids: entity.source_ids.clone(),
+            marking: entity.marking(),
+            created_at: entity.created_at,
+            updated_at: entity.updated_at,
+        }
+    }
+
+    pub fn into_entity(self) -> Entity {
+        Entity {
+            id: self.id,
+            investigation_id: self.investigation_id,
+            seq: self.seq,
+            kind: self.kind,
+            value: self.canonical_value,
+            label: self.label,
+            notes: self.notes,
+            provenance: self.provenance,
+            fields: self.fields,
+            source_ids: self.source_ids,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        }
+    }
+}
+
+/// One relationship endpoint capture (merge today does not rewrite edges; reserved for ledger).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepointedRelationship {
+    pub relationship_id: Uuid,
+    pub original_from_id: Uuid,
+    pub original_to_id: Uuid,
+    pub kind: String,
+    pub new_from_id: Uuid,
+    pub new_to_id: Uuid,
+}
+
+/// Exact mutation set recorded for one pairwise absorb so unmerge can reverse it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RepointedMergeState {
+    pub resolution_id: Uuid,
+    #[serde(default)]
+    pub property_writes: Vec<PropertyWrite>,
+    #[serde(default)]
+    pub source_writes: Vec<Uuid>,
+    /// Assertion ids reparented from absorbed → kept.
+    #[serde(default)]
+    pub reparented_assertions: Vec<Uuid>,
+    /// Logical aliases introduced by this absorb (absorbed canonical value when distinct).
+    #[serde(default)]
+    pub aliases_added: Vec<String>,
+    #[serde(default)]
+    pub repointed_relationships: Vec<RepointedRelationship>,
+}
+
+/// Active vs already-unmerged ledger status.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntityMergeStatus {
+    Active,
+    Unmerged,
+}
+
+impl EntityMergeStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            EntityMergeStatus::Active => "active",
+            EntityMergeStatus::Unmerged => "unmerged",
+        }
+    }
+}
+
+/// Immutable pairwise merge ledger row (`entity_merges`). Never deleted.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EntityMergeRecord {
+    pub id: Uuid,
+    pub investigation_id: Uuid,
+    pub kept_entity_id: Uuid,
+    pub absorbed_entity_id: Uuid,
+    pub absorbed_entity: AbsorbedEntitySnapshot,
+    pub repointed_state: RepointedMergeState,
+    pub reason: String,
+    pub merged_by: String,
+    pub merged_at: Timestamp,
+    #[serde(default)]
+    pub unmerged_at: Option<Timestamp>,
+    #[serde(default)]
+    pub unmerged_by: Option<String>,
+    #[serde(default)]
+    pub unmerge_reason: Option<String>,
+}
+
+impl EntityMergeRecord {
+    pub fn status(&self) -> EntityMergeStatus {
+        if self.unmerged_at.is_some() {
+            EntityMergeStatus::Unmerged
+        } else {
+            EntityMergeStatus::Active
+        }
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.status() == EntityMergeStatus::Active
+    }
+}
+
+/// Result of a successful safe unmerge.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UnmergeResult {
+    pub merge: EntityMergeRecord,
+    pub restored_entity: AbsorbedEntitySnapshot,
 }
 
 #[cfg(test)]

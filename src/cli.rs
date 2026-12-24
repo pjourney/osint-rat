@@ -839,6 +839,16 @@ pub enum ResolveCommand {
         /// Canonical entity or resolution ref (`E-n` / `V-n`).
         target: String,
     },
+    /// List immutable merge ledger rows (Active / Unmerged).
+    Merges { investigation: String },
+    /// Transactionally reverse one merge ledger row (safe unmerge).
+    Unmerge {
+        investigation: String,
+        /// Merge ledger UUID.
+        merge_id: String,
+        #[arg(long)]
+        reason: Option<String>,
+    },
     /// Persist that two entities are not the same identity. Suppresses future suggestions.
     Reject {
         investigation: String,
@@ -6603,6 +6613,58 @@ fn resolve_command(cli: &Cli, command: &ResolveCommand) -> Result<()> {
             println!("Unresolved {target}");
             Ok(())
         }
+        ResolveCommand::Merges { investigation } => {
+            let runtime = Runtime::load(cli)?;
+            let investigation = runtime.store.require_investigation(investigation)?;
+            let merges = runtime.store.list_entity_merges(investigation.id)?;
+            if cli.json {
+                return print_json(&merges);
+            }
+            if merges.is_empty() {
+                println!("No merge ledger rows.");
+                return Ok(());
+            }
+            for merge in &merges {
+                let status = if merge.is_active() {
+                    "Active"
+                } else {
+                    "Unmerged"
+                };
+                println!(
+                    "{status:<8} {}  kept={}  absorbed={}  reason={}",
+                    merge.id, merge.kept_entity_id, merge.absorbed_entity_id, merge.reason
+                );
+            }
+            Ok(())
+        }
+        ResolveCommand::Unmerge {
+            investigation,
+            merge_id,
+            reason,
+        } => {
+            let mut runtime = Runtime::load(cli)?;
+            let investigation = runtime.store.require_investigation(investigation)?;
+            let merge_id = uuid::Uuid::parse_str(merge_id.trim())
+                .map_err(|error| user_err(format!("invalid merge id: {error}")))?;
+            if !confirm_write(cli, "Unmerge this ledger row? This writes.")? {
+                return Err(user_err("cancelled; nothing written"));
+            }
+            let actor = runtime.store.identity().user_id.clone();
+            let result = runtime.store.unmerge_entity_merge(
+                investigation.id,
+                merge_id,
+                &actor,
+                reason.as_deref(),
+            )?;
+            if cli.json {
+                return print_json(&result);
+            }
+            println!(
+                "Unmerged {} → restored {}",
+                result.merge.id, result.restored_entity.id
+            );
+            Ok(())
+        }
         ResolveCommand::Reject {
             investigation,
             entity_a,
@@ -7854,6 +7916,34 @@ mod tests {
         )
         .expect("merge");
 
+        let merges_cli = Cli::try_parse_from([
+            "os-int",
+            "--config",
+            config_path,
+            "--data-dir",
+            data_path,
+            "--json",
+            "resolve",
+            "merges",
+            "Conflict Case",
+        ])
+        .expect("merges parse");
+        resolve_command(
+            &merges_cli,
+            &ResolveCommand::Merges {
+                investigation: "Conflict Case".into(),
+            },
+        )
+        .expect("merges");
+        let merge_id = {
+            let store = Store::open(&database).expect("reopen");
+            let case = store.require_investigation("Conflict Case").expect("case");
+            let merges = store.list_entity_merges(case.id).expect("ledger");
+            assert_eq!(merges.len(), 1);
+            assert!(merges[0].is_active());
+            merges[0].id.to_string()
+        };
+
         let conflicts = Cli::try_parse_from([
             "os-int",
             "--config",
@@ -7881,5 +7971,41 @@ mod tests {
         assert_eq!(post.len(), 1);
         assert_eq!(post[0].key, "owner");
         assert_eq!(post[0].assertions.len(), 2);
+        drop(store);
+
+        let unmerge = Cli::try_parse_from([
+            "os-int",
+            "--config",
+            config_path,
+            "--data-dir",
+            data_path,
+            "--yes",
+            "--json",
+            "resolve",
+            "unmerge",
+            "Conflict Case",
+            &merge_id,
+            "--reason",
+            "cli undo",
+        ])
+        .expect("unmerge parse");
+        resolve_command(
+            &unmerge,
+            &ResolveCommand::Unmerge {
+                investigation: "Conflict Case".into(),
+                merge_id,
+                reason: Some("cli undo".into()),
+            },
+        )
+        .expect("unmerge");
+        let store = Store::open(&database).expect("reopen after unmerge");
+        let case = store.require_investigation("Conflict Case").expect("case");
+        let merges = store.list_entity_merges(case.id).expect("ledger");
+        assert_eq!(merges.len(), 1);
+        assert!(!merges[0].is_active());
+        assert!(!store
+            .load_investigation(case.id)
+            .expect("load")
+            .is_absorbed(right));
     }
 }
