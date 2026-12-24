@@ -23,7 +23,11 @@ import { LeftRail } from "./components/LeftRail";
 import { TokenGate } from "./components/TokenGate";
 import { TopBar } from "./components/TopBar";
 import { AchMatrixView } from "./features/ach";
-import { AuthoringModals, type AuthoringKind } from "./features/authoring";
+import {
+  AuthoringModals,
+  type AuthoringKind,
+  type RelationshipPrefill,
+} from "./features/authoring";
 import { SnapshotsStudio } from "./features/collectors";
 import { DossierComposer } from "./features/dossier";
 import { GovernanceStudio } from "./features/governance";
@@ -88,6 +92,9 @@ export default function App() {
   const [governanceTab, setGovernanceTab] = useState<GovernanceTab>("watchlists");
   const [governanceTabToken, setGovernanceTabToken] = useState(0);
   const [authoringKind, setAuthoringKind] = useState<AuthoringKind>(null);
+  const [relationshipPrefill, setRelationshipPrefill] = useState<RelationshipPrefill | null>(
+    null,
+  );
   const [graphAsOf, setGraphAsOf] = useState<string | null>(null);
   const [caseReloadToken, setCaseReloadToken] = useState(0);
   const [proposalReloadToken, setProposalReloadToken] = useState(0);
@@ -532,7 +539,18 @@ export default function App() {
                 initialAsOf={graphAsOf}
                 onInitialAsOfConsumed={() => setGraphAsOf(null)}
                 onAddEntity={() => setAuthoringKind("entity")}
-                onAddRelationship={() => setAuthoringKind("relationship")}
+                onAddRelationship={() => {
+                  setRelationshipPrefill(null);
+                  setAuthoringKind("relationship");
+                }}
+                onAuthorSuggestedLink={(request) => {
+                  setRelationshipPrefill({
+                    fromId: request.fromId,
+                    toId: request.toId,
+                    provenance: request.provenance,
+                  });
+                  setAuthoringKind("relationship");
+                }}
               />
             )}
             {activeInvestigation && view === "map" && (
@@ -707,7 +725,11 @@ export default function App() {
         caseId={activeCaseId}
         entities={bundle.entities}
         kind={authoringKind}
-        onClose={() => setAuthoringKind(null)}
+        relationshipPrefill={relationshipPrefill}
+        onClose={() => {
+          setAuthoringKind(null);
+          setRelationshipPrefill(null);
+        }}
         onCreatedCase={(id) => {
           void reloadCases().then(() => {
             setActiveCaseId(id);

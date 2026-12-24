@@ -16,6 +16,7 @@ import {
   motifHighlight,
   pathHighlight,
   predicateChain,
+  suggestedLinkHighlight,
   toggleOverlay,
 } from "./state";
 
@@ -139,12 +140,34 @@ describe("overlay helpers", () => {
       communities: false,
       bridges: false,
       motifs: false,
+      suggestedLinks: false,
     };
     expect(toggleOverlay(flags, "bridges")).toEqual({
       ...flags,
       bridges: true,
     });
     expect(flags.bridges).toBe(false);
+    expect(toggleOverlay(flags, "suggestedLinks").suggestedLinks).toBe(true);
+  });
+
+  it("highlights suggested-link endpoints and shared neighbors", () => {
+    const highlight = suggestedLinkHighlight({
+      from_id: "a",
+      to_id: "b",
+      from_label: "a",
+      to_label: "b",
+      from_kind: "domain",
+      to_kind: "domain",
+      adamic_adar: 1.2,
+      jaccard: 0.5,
+      common_neighbors: 2,
+      shared_neighbor_ids: ["w", "x"],
+      shared_neighbor_labels: ["w", "x"],
+      provenance: "ANL",
+      rationale: "2 shared neighbors: w, x",
+    });
+    expect([...highlight.nodeIds].sort()).toEqual(["a", "b", "w", "x"]);
+    expect(highlight.edgeIds.size).toBe(0);
   });
 });
 

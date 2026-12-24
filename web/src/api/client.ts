@@ -29,6 +29,7 @@ import type {
   HypothesisStatus,
   Investigation,
   InvestigationsResponse,
+  LinkPredictionReport,
   Marking,
   EntityMergeRecord,
   MergeResolutionResponse,
@@ -889,6 +890,38 @@ export class ApiClient {
     const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<BridgesReport>(
       `/v1/investigations/${encodeURIComponent(id)}/graph/bridges${suffix}`,
+    );
+  }
+
+  async graphPredict(
+    id: string,
+    options: {
+      entityId?: string;
+      minCommon?: number;
+      limit?: number;
+      asOf?: string;
+      knownAt?: string;
+    } = {},
+  ): Promise<LinkPredictionReport> {
+    const params = new URLSearchParams();
+    if (options.entityId) {
+      params.set("entity_id", options.entityId);
+    }
+    if (options.minCommon !== undefined) {
+      params.set("min_common", String(options.minCommon));
+    }
+    if (options.limit !== undefined) {
+      params.set("limit", String(options.limit));
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<LinkPredictionReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/graph/predict${suffix}`,
     );
   }
 

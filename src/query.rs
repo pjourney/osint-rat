@@ -13,17 +13,18 @@ use crate::model::{
     CoOccurrenceReport, CollectorSnapshot, CollectorSnapshotFilter, CommonNeighborsReport,
     CommunityReport, ComponentsReport, Confidence, CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS,
     DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES, DeltaError, EgoDiffOptions, EgoDiffReport, EntityKind,
-    InvestigationData, Marking, MatchEvidence, MotifError, MotifsOptions, MotifsReport, ObjectView,
-    OqlEvalContext, OqlMatch, PageKind, PageRankParams, PathDirection, PatternOfLifeOptions,
-    PatternOfLifeReport, PivotLookupReport, PivotOptions, PivotReport, PropertyConflict, Proposal,
-    ProposalStatus, Provenance, RefKind, SearchAroundQuery, SearchAroundResult, SearchItemKind,
+    InvestigationData, LinkPredictError, LinkPredictOptions, LinkPredictionReport, Marking,
+    MatchEvidence, MotifError, MotifsOptions, MotifsReport, ObjectView, OqlEvalContext, OqlMatch,
+    PageKind, PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport,
+    PivotLookupReport, PivotOptions, PivotReport, PropertyConflict, Proposal, ProposalStatus,
+    Provenance, RefKind, SearchAroundQuery, SearchAroundResult, SearchItemKind,
     ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalQuery, Timestamp,
     WatchCondition, WatchEvaluationReport, Workspace, case_overlaps, centrality_report,
     co_occurrence_report, common_neighbors, connected_components, cross_case_overlaps,
     detect_communities, detect_cycles, detect_motifs, detect_property_conflicts, diff_snapshot,
     ego_diff, evaluate_oql, find_bridges_and_articulations, list_collector_snapshots, parse_oql,
-    pattern_of_life_report, pivot_lookup, redact_investigation, search_around, shortest_paths,
-    snapshot_as_of, stricter_marking, suggest_resolutions,
+    pattern_of_life_report, pivot_lookup, predict_missing_links, redact_investigation,
+    search_around, shortest_paths, snapshot_as_of, stricter_marking, suggest_resolutions,
 };
 use crate::storage::{NewFinding, NewPage, PLAYBOOK_AGENT_NAME, SearchOptions, SearchPage, Store};
 
@@ -881,6 +882,23 @@ pub fn co_occurrence_view(
     options: CoOccurrenceOptions,
 ) -> Result<CoOccurrenceReport> {
     co_occurrence_report(&workspace.data, options).map_err(|error| eyre!("{error}"))
+}
+
+/// Deterministic missing-edge link prediction (analytical lead only; never auto-links).
+pub fn link_predict_view(
+    workspace: &Workspace,
+    mut options: LinkPredictOptions,
+    entity: Option<&str>,
+) -> Result<LinkPredictionReport, color_eyre::eyre::Report> {
+    if let Some(seed) = entity {
+        options.entity_id = Some(parse_entity_seed(workspace, seed)?);
+    }
+    predict_missing_links(&workspace.data, options).map_err(|error| eyre!("{error}"))
+}
+
+/// Maps a [`LinkPredictError`] to HTTP-ish status: unknown entity → not found; else bad request.
+pub fn link_predict_error_is_not_found(error: &LinkPredictError) -> bool {
+    error.is_not_found()
 }
 
 fn enrich_centrality(workspace: &Workspace, report: CentralityReport) -> CentralityReportView {

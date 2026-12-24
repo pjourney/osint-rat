@@ -118,4 +118,57 @@ describe("AuthoringModals", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("prefills relationship endpoints and ANL provenance without submitting", () => {
+    const createRelationship = vi.fn();
+    render(
+      <AuthoringModals
+        client={{ createRelationship } as unknown as ApiClient}
+        caseId="c1"
+        entities={[
+          {
+            id: "e2",
+            investigation_id: "c1",
+            seq: 2,
+            kind: "ip",
+            value: "192.0.2.1",
+            label: "",
+            notes: "",
+            provenance: "analyst",
+            fields: [],
+            source_ids: [],
+            created_at: "2024-01-01T00:00:00Z",
+            updated_at: "2024-01-01T00:00:00Z",
+          },
+          {
+            id: "e3",
+            investigation_id: "c1",
+            seq: 3,
+            kind: "email",
+            value: "ops@example.com",
+            label: "",
+            notes: "",
+            provenance: "external",
+            fields: [],
+            source_ids: [],
+            created_at: "2024-01-01T00:00:00Z",
+            updated_at: "2024-01-01T00:00:00Z",
+          },
+        ]}
+        kind="relationship"
+        relationshipPrefill={{
+          fromId: "e2",
+          toId: "e3",
+          provenance: "analytical",
+        }}
+        onClose={vi.fn()}
+        onCreatedCase={vi.fn()}
+        onRefreshCase={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("rel-from")).toHaveValue("e2");
+    expect(screen.getByTestId("rel-to")).toHaveValue("e3");
+    expect(screen.getByTestId("rel-provenance")).toHaveValue("analytical");
+    expect(createRelationship).not.toHaveBeenCalled();
+  });
 });

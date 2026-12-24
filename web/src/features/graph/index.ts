@@ -1,4 +1,5 @@
 export { GraphWorkbench } from "./GraphWorkbench";
+export type { SuggestedLinkAuthorRequest } from "./GraphWorkbench";
 export { computeLayout, layoutForce, layoutRadial, layoutCommunity, seededUnit } from "./layout";
 export type { LayoutKind } from "./layout";
 export {
@@ -6,6 +7,7 @@ export {
   motifHighlight,
   bridgeHighlight,
   egoDiffSummary,
+  suggestedLinkHighlight,
   toggleOverlay,
 } from "./state";
 export type { OverlayFlags } from "./state";

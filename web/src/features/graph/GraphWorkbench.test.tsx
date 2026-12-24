@@ -278,6 +278,32 @@ function createClient(overrides: Partial<ApiClient> = {}): ApiClient {
         changed_assertions: 0,
       },
     })),
+    graphPredict: vi.fn(async () => ({
+      predictions: [
+        {
+          from_id: "e2",
+          to_id: "e3",
+          from_label: "192.0.2.1",
+          to_label: "ops@example.com",
+          from_kind: "ip",
+          to_kind: "email",
+          adamic_adar: 1.442695,
+          jaccard: 0.5,
+          common_neighbors: 1,
+          shared_neighbor_ids: ["e1"],
+          shared_neighbor_labels: ["Example"],
+          provenance: "ANL" as const,
+          rationale: "1 shared neighbors: Example",
+        },
+      ],
+      entity_id: null,
+      min_common_neighbors: 1,
+      limit: 20,
+      rank_by: "adamic_adar" as const,
+      candidate_count: 1,
+      analytical_lead_only: true as const,
+      never_auto_link: true as const,
+    })),
     ...overrides,
   } as unknown as ApiClient;
 }
@@ -463,6 +489,50 @@ describe("GraphWorkbench", () => {
       );
     });
     expect(await screen.findByTestId("ego-counts")).toHaveTextContent("+2");
+  });
+
+  it("toggles Suggested Links overlay, renders leads, and hands off Author Link", async () => {
+    const user = userEvent.setup();
+    const client = createClient();
+    const onAuthorSuggestedLink = vi.fn();
+    render(
+      <GraphWorkbench
+        client={client}
+        caseId="c1"
+        entities={entities}
+        relationships={relationships}
+        selectedEntityId={null}
+        onSelectEntity={noop}
+        pathSourceId={null}
+        pathTargetId={null}
+        onPathSource={noop}
+        onPathTarget={noop}
+        egoDiffRequest={null}
+        onEgoDiffRequestConsumed={noop}
+        searchAroundRequest={null}
+        onSearchAroundRequestConsumed={noop}
+        externalOverlayToggle={null}
+        onExternalOverlayToggleConsumed={noop}
+        fitRequestToken={0}
+        onAuthorSuggestedLink={onAuthorSuggestedLink}
+      />,
+    );
+
+    expect(screen.queryByTestId("suggested-links-list")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("overlay-suggested-links"));
+    await waitFor(() => {
+      expect(client.graphPredict).toHaveBeenCalledWith("c1", { limit: 20 });
+    });
+    expect(await screen.findByTestId("suggested-links-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("suggested-links-list")).toBeInTheDocument();
+    expect(screen.getByTestId("suggested-edge-e2:e3")).toBeInTheDocument();
+    await user.click(screen.getByTestId("author-suggested-e2:e3"));
+    expect(onAuthorSuggestedLink).toHaveBeenCalledWith({
+      fromId: "e2",
+      toId: "e3",
+      provenance: "analytical",
+    });
+    expect(client.createRelationship).toBeUndefined();
   });
 
   it("shows an empty-state banner when path search is disconnected", async () => {

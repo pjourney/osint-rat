@@ -6,6 +6,7 @@ import type {
   CommunityReport,
   CycleMatchView,
   EgoDiffReport,
+  PredictedLink,
   SharedPivotMotifView,
   StarMotifView,
   TriangleMotifView,
@@ -200,8 +201,20 @@ export type OverlayFlags = {
   communities: boolean;
   bridges: boolean;
   motifs: boolean;
+  suggestedLinks: boolean;
 };
 
 export function toggleOverlay(flags: OverlayFlags, key: keyof OverlayFlags): OverlayFlags {
   return { ...flags, [key]: !flags[key] };
+}
+
+/** Highlight endpoints plus shared neighbors for a suggested missing edge. */
+export function suggestedLinkHighlight(lead: PredictedLink | null): HighlightSet {
+  if (!lead) {
+    return emptyHighlight();
+  }
+  return {
+    nodeIds: new Set([lead.from_id, lead.to_id, ...lead.shared_neighbor_ids]),
+    edgeIds: new Set(),
+  };
 }

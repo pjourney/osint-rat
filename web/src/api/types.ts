@@ -630,6 +630,33 @@ export interface BridgesReport {
   articulation_points: ArticulationPoint[];
 }
 
+export interface PredictedLink {
+  from_id: string;
+  to_id: string;
+  from_label: string;
+  to_label: string;
+  from_kind: string;
+  to_kind: string;
+  adamic_adar: number;
+  jaccard: number;
+  common_neighbors: number;
+  shared_neighbor_ids: string[];
+  shared_neighbor_labels: string[];
+  provenance: "ANL";
+  rationale: string;
+}
+
+export interface LinkPredictionReport {
+  predictions: PredictedLink[];
+  entity_id: string | null;
+  min_common_neighbors: number;
+  limit: number;
+  rank_by: "adamic_adar" | "jaccard" | "common_neighbors";
+  candidate_count: number;
+  analytical_lead_only: true;
+  never_auto_link: true;
+}
+
 export interface EntityCentralityView {
   entity_id: string;
   reference: string;

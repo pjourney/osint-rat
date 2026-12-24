@@ -45,6 +45,8 @@ export const GRAPH_COLORS = {
   edge: "#314053",
   edgeLabel: "#5f6b7a",
   arrow: "#8b98a8",
+  suggested: "#7a8fa6",
+  suggestedActive: "#a8c0d8",
 } as const;
 
 export function kindColor(kind: string): string {
