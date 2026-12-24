@@ -60,7 +60,7 @@ A useful order:
 | `ingest/` | STIX 2.1, MISP, CSV/JSON observables, and Evidence Batch parsing. Untrusted files are size-capped; malformed input is an error, not a panic. Timestamps and coordinates are parsed without panicking. |
 | `model/ingest.rs` | Structured Evidence Ingestion planner for the Gotham Import Studio (`csv` / `json` / `stix`). Pure dry-run against `InvestigationData` (dedupe, row errors, schema warnings) plus `EvidenceBatch` construction for commit. Provenance locked to EXT/ANL. HTTP: `POST …/ingest/preview` and `POST …/ingest/commit` (audited `ingest_commit`). |
 | `geo/` | Optional local geo database (JSON records or MMDB). Lookups stay on disk. Missing files return `None`. |
-| `playbook/` | YAML playbooks and watch-set automations. Parse without panicking. Gather (collect/tools) runs on a job thread; commit applies every batch in one SQLite transaction. Active tools, nested playbooks, and silent finding writes are refused. |
+| `playbook/` | YAML playbooks and watch-set automations. Parse without panicking. Gather (collect/tools) runs on a job thread; commit applies every batch in one SQLite transaction. Active tools, nested playbooks, and silent finding writes are refused. Studio catalog / investigation dry-run planner / collection history live in `playbook/studio.rs` (view DTOs in `model/playbook_studio.rs`); HTTP plans never write SQLite or probe the network. |
 | `tools/` | External tool registry: `PATH` detection, built-in and user-defined tool definitions, argument templates. |
 | `exec/` | The single place where subprocesses are spawned: no shell, explicit argv, timeouts, bounded output, process-group kill, cancellation, argument redaction for display and logs. |
 | `agent/` | Agent profiles (Claude Code, Codex, generic), `AgentContext` and its prompt serialization, the streaming runner and output parsers, structured action proposals. |
@@ -86,6 +86,7 @@ A useful order:
 | Add a passive collector | Implement `Collector`, register it in `CollectorRegistry::builtin`, and document it in [guide.md](guide.md#collectors) |
 | Add a file ingest format | `src/ingest/`, CLI `os-int ingest`, palette **Ingest file** / FormKind::Ingest, [connectors.md](connectors.md) |
 | Add or change a playbook | YAML under `playbooks/`, parser/executor in `src/playbook/`, palette **Run playbook** / `os-int playbook`, [playbooks.md](playbooks.md) |
+| Change Passive Playbook & Collection Orchestration Studio | `model/playbook_studio.rs` (pure DTOs), `playbook/studio.rs` (catalog + dry-run planner + history), API `/v1/playbooks` + `/v1/investigations/{id}/playbooks…`, web `features/playbooks/`. Passive tools stay refused; HTTP run is dry-run only. No schema / archive bump. |
 | Add an external sidecar | `[[collectors.external]]` emitting Evidence Batch JSON; example under `examples/connectors/` |
 | Add a diagnostic reading | `collectors/diagnose.rs`. Record gaps with `record_findings` so a later good reading clears them |
 | Add a built-in external tool | `tools/registry.rs` (`builtin_tools`). Keep `activity` passive |

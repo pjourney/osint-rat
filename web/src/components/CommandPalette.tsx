@@ -37,6 +37,11 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "dossier", label: "Open Intelligence Dossier Composer", hint: "brief · export" },
   { id: "briefing", label: "Open Briefing Studio", hint: "executive dossier · server preview" },
   { id: "snapshots", label: "Open Snapshot Delta-Diffing Studio", hint: "passive collector runs" },
+  {
+    id: "playbooks",
+    label: "Open Playbook Orchestration Studio",
+    hint: "passive dry-run · collection history",
+  },
   { id: "proposals", label: "Open Proposal Review Queue", hint: "HITL approve" },
   { id: "governance", label: "Open Governance Studio", hint: "watches · release" },
 ];

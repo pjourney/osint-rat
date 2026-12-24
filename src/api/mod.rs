@@ -37,8 +37,9 @@ use crate::model::{
     MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS, MAX_PREDICT_LIMIT, MAX_TZ_OFFSET_MINUTES,
     MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions,
     ObjectExplorerView, OntologySchema, OntologySchemaPage, OntologySchemaSaveResult,
-    PatternOfLifeOptions, Proposal, ProposalStatus, Provenance, Relationship, ReleaseExportView,
-    ReleasePreviewView, ResolutionRejection, SavedView, SchemaConformanceReport,
+    PatternOfLifeOptions, PlaybookCatalog, PlaybookCollectionHistory, PlaybookPlanOptions,
+    PlaybookPlanReport, PlaybookRunReport, Proposal, ProposalStatus, Provenance, Relationship,
+    ReleaseExportView, ReleasePreviewView, ResolutionRejection, SavedView, SchemaConformanceReport,
     SchemaValidationOptions, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
     StructuredIngestFormat, StructuredIngestOptions, TemporalAxis, TemporalQuery, TimelineOrder,
     Timestamp, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity, Workspace,
@@ -461,6 +462,23 @@ pub fn router_with_ui(
         .route(
             "/v1/investigations/{id}/dossier/export",
             post(dossier_export_handler),
+        )
+        .route("/v1/playbooks", get(list_playbooks_handler))
+        .route(
+            "/v1/investigations/{id}/playbooks",
+            get(list_investigation_playbooks_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/playbooks/runs",
+            get(list_playbook_runs_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/playbooks/{playbook_id}/plan",
+            post(plan_playbook_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/playbooks/{playbook_id}/run",
+            post(run_playbook_handler),
         )
         .layer(DefaultBodyLimit::max(API_MAX_BODY_BYTES))
         .with_state(state);
@@ -4149,6 +4167,210 @@ async fn dossier_export_handler(
         .record_dossier_export(investigation.id, details)
         .map_err(map_authoring_store_error)?;
     Ok((StatusCode::CREATED, Json(built.into_view(entry.id))))
+}
+
+fn playbook_studio_registries() -> (
+    crate::collectors::CollectorRegistry,
+    crate::tools::ToolRegistry,
+) {
+    (
+        crate::collectors::CollectorRegistry::builtin(),
+        crate::tools::ToolRegistry::detect(&crate::config::ToolsConfig::default()),
+    )
+}
+
+fn map_playbook_error(error: crate::playbook::PlaybookError) -> ApiError {
+    let message = error.message;
+    if message.contains("unknown playbook") {
+        ApiError::not_found(color_eyre::eyre::eyre!(message))
+    } else {
+        ApiError::bad_request(color_eyre::eyre::eyre!(message))
+    }
+}
+
+fn parse_playbook_plan_body(body: PlaybookPlanBody) -> ApiResult<PlaybookPlanOptions> {
+    let mut entity_ids = Vec::new();
+    for raw in body.entity_ids.unwrap_or_default() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let id = Uuid::parse_str(trimmed).map_err(|_| {
+            ApiError::bad_request(color_eyre::eyre::eyre!(
+                "invalid entity_ids entry {trimmed:?}; expected UUID"
+            ))
+        })?;
+        entity_ids.push(id);
+    }
+    let max_marking = match body.max_marking.as_deref() {
+        None => None,
+        Some(raw) => Some(Marking::parse(raw).map_err(|error| {
+            ApiError::bad_request(color_eyre::eyre::eyre!("invalid max_marking: {error}"))
+        })?),
+    };
+    let as_of = body
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = body
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    if known_at.is_some() && as_of.is_none() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "known_at requires as_of"
+        )));
+    }
+    Ok(PlaybookPlanOptions {
+        entity_ids,
+        max_marking,
+        as_of,
+        known_at,
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct PlaybookPlanBody {
+    #[serde(default)]
+    entity_ids: Option<Vec<String>>,
+    max_marking: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PlaybookRunBody {
+    #[serde(default)]
+    entity_ids: Option<Vec<String>>,
+    max_marking: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+    /// Defaults to true. Live HTTP execution is refused; pass true for a zero-writeback plan.
+    dry_run: Option<bool>,
+}
+
+async fn list_playbooks_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+) -> ApiResult<Json<PlaybookCatalog>> {
+    authorize(&headers, &state.token)?;
+    let _store = state.store.lock().await;
+    let (collectors, tools) = playbook_studio_registries();
+    Ok(Json(crate::playbook::build_playbook_catalog(
+        &collectors,
+        &tools,
+        &[],
+    )))
+}
+
+async fn list_investigation_playbooks_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<PlaybookCatalog>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let (collectors, tools) = playbook_studio_registries();
+    Ok(Json(crate::playbook::build_playbook_catalog(
+        &collectors,
+        &tools,
+        &[],
+    )))
+}
+
+async fn list_playbook_runs_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<MaxMarkingQuery>,
+) -> ApiResult<Json<PlaybookCollectionHistory>> {
+    authorize(&headers, &state.token)?;
+    let ceiling = parse_max_marking_query(&query)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let runs = store
+        .list_playbook_runs(investigation.id)
+        .map_err(ApiError::internal)?;
+    Ok(Json(crate::playbook::build_collection_history(
+        &data, &runs, ceiling,
+    )))
+}
+
+async fn plan_playbook_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, playbook_id)): Path<(String, String)>,
+    body: Result<Json<PlaybookPlanBody>, JsonRejection>,
+) -> ApiResult<Json<PlaybookPlanReport>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let options = parse_playbook_plan_body(body)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let playbook =
+        crate::playbook::find_catalog_playbook(&playbook_id, &[]).map_err(map_playbook_error)?;
+    let (collectors, tools) = playbook_studio_registries();
+    let report = crate::playbook::plan_investigation_playbook(
+        &data,
+        &playbook,
+        &collectors,
+        &tools,
+        &options,
+    )
+    .map_err(map_playbook_error)?;
+    Ok(Json(report))
+}
+
+async fn run_playbook_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, playbook_id)): Path<(String, String)>,
+    body: Result<Json<PlaybookRunBody>, JsonRejection>,
+) -> ApiResult<Json<PlaybookRunReport>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let dry_run = body.dry_run.unwrap_or(true);
+    let options = parse_playbook_plan_body(PlaybookPlanBody {
+        entity_ids: body.entity_ids,
+        max_marking: body.max_marking,
+        as_of: body.as_of,
+        known_at: body.known_at,
+    })?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let playbook =
+        crate::playbook::find_catalog_playbook(&playbook_id, &[]).map_err(map_playbook_error)?;
+    let (collectors, tools) = playbook_studio_registries();
+    let report = crate::playbook::build_playbook_run_report(
+        &data,
+        &playbook,
+        &collectors,
+        &tools,
+        &options,
+        dry_run,
+    )
+    .map_err(map_playbook_error)?;
+    Ok(Json(report))
 }
 
 async fn custody_verify_handler(
