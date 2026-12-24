@@ -10,8 +10,29 @@ use super::rows::{RowExt, id, json, opt_ts, ts};
 use super::touch_investigation;
 use crate::model::{
     Alert, AlertStatus, AuditKind, Fields, Marking, WatchCondition, WatchEvaluationReport,
-    WatchRule, WatchSeverity, evaluate_watches, now,
+    WatchRule, WatchSeverity, evaluate_watches, normalize_rule_name, now,
 };
+
+/// Partial update payload for [`Store::update_watch_rule`].
+#[derive(Clone, Debug, Default)]
+pub struct WatchRuleUpdate {
+    pub name: Option<String>,
+    pub severity: Option<WatchSeverity>,
+    pub condition: Option<WatchCondition>,
+    pub enabled: Option<bool>,
+    /// `None` leaves the ceiling unchanged; `Some(None)` clears it; `Some(Some(_))` sets it.
+    pub max_marking: Option<Option<Marking>>,
+}
+
+impl WatchRuleUpdate {
+    pub fn has_changes(&self) -> bool {
+        self.name.is_some()
+            || self.severity.is_some()
+            || self.condition.is_some()
+            || self.enabled.is_some()
+            || self.max_marking.is_some()
+    }
+}
 
 pub(crate) fn insert_watch_rule_record(
     connection: &Connection,
@@ -280,6 +301,74 @@ impl Store {
         Ok(rule)
     }
 
+    pub fn update_watch_rule(
+        &mut self,
+        investigation_id: Uuid,
+        rule_id: Uuid,
+        update: WatchRuleUpdate,
+    ) -> Result<WatchRule> {
+        if !update.has_changes() {
+            bail!("watch rule update requires at least one field");
+        }
+        self.assert_can_mutate(investigation_id)?;
+        let identity = self.identity.clone();
+        let transaction = self.connection_mut().transaction()?;
+        let mut rule = watch_rule_by_id(&transaction, investigation_id, rule_id)?
+            .ok_or_else(|| eyre!("watch rule {rule_id} does not exist"))?;
+        if let Some(raw_name) = update.name.as_deref() {
+            rule.name = normalize_rule_name(raw_name).map_err(|error| eyre!(error))?;
+        }
+        if let Some(next_severity) = update.severity {
+            rule.severity = next_severity;
+        }
+        if let Some(next_condition) = update.condition {
+            next_condition.validate().map_err(|error| eyre!(error))?;
+            rule.condition = next_condition;
+        }
+        if let Some(next_enabled) = update.enabled {
+            rule.enabled = next_enabled;
+        }
+        if let Some(next_ceiling) = update.max_marking {
+            rule.max_marking = next_ceiling;
+        }
+        rule.updated_at = now();
+        transaction.execute(
+            "UPDATE watch_rules
+             SET name = ?1, severity = ?2, condition_json = ?3, enabled = ?4, max_marking = ?5,
+                 updated_at = ?6
+             WHERE id = ?7",
+            params![
+                rule.name,
+                rule.severity.as_str(),
+                json(&rule.condition),
+                if rule.enabled { 1 } else { 0 },
+                rule.max_marking.map(|marking| marking.as_str()),
+                ts(&rule.updated_at),
+                id(&rule.id),
+            ],
+        )?;
+        let mut details = Fields::new();
+        details.push("name", rule.name.as_str());
+        details.push("severity", rule.severity.as_str());
+        details.push("condition", rule.condition.kind_key());
+        details.push("enabled", if rule.enabled { "true" } else { "false" });
+        if let Some(marking) = rule.max_marking {
+            details.push("max_marking", marking.as_str());
+        }
+        append_audit_on(
+            &transaction,
+            investigation_id,
+            &identity,
+            AuditKind::WatchRuleUpdated,
+            &format!("Updated watch rule {}", rule.name),
+            details,
+            vec![rule.id],
+        )?;
+        touch_investigation(&transaction, investigation_id)?;
+        transaction.commit()?;
+        Ok(rule)
+    }
+
     pub fn remove_watch_rule(
         &mut self,
         investigation_id: Uuid,
@@ -524,6 +613,23 @@ mod tests {
         );
         let verify = store.verify_audit(investigation.id).expect("verify");
         assert!(verify.valid, "{verify:?}");
+        let toggled = store
+            .update_watch_rule(
+                investigation.id,
+                rule.id,
+                WatchRuleUpdate {
+                    enabled: Some(false),
+                    ..WatchRuleUpdate::default()
+                },
+            )
+            .expect("toggle");
+        assert!(!toggled.enabled);
+        let data = store.load_investigation(investigation.id).expect("load");
+        assert!(
+            data.audit
+                .iter()
+                .any(|entry| entry.kind == AuditKind::WatchRuleUpdated)
+        );
         store
             .remove_watch_rule(investigation.id, rule.id)
             .expect("remove");

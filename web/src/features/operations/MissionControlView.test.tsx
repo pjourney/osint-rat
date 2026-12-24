@@ -105,6 +105,18 @@ describe("MissionControlView", () => {
     await user.click(screen.getByTestId("mission-open-ingest-case-b"));
     expect(onOpenCase).toHaveBeenCalledWith("case-b", { kind: "governance", tab: "ingest" });
 
+    await user.click(screen.getByTestId("mission-open-watches-case-a"));
+    expect(onOpenCase).toHaveBeenCalledWith("case-a", {
+      kind: "governance",
+      tab: "watchlists",
+    });
+
+    await user.click(screen.getByTestId("mission-open-watchlists-case-a"));
+    expect(onOpenCase).toHaveBeenCalledWith("case-a", {
+      kind: "governance",
+      tab: "watchlists",
+    });
+
     await user.type(screen.getByTestId("mission-search"), "bravo");
     await waitFor(() => {
       expect(screen.queryByTestId("mission-case-case-a")).not.toBeInTheDocument();

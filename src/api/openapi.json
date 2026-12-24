@@ -937,6 +937,37 @@
       }
     },
     "/v1/investigations/{id}/watches/{rule_id}": {
+      "patch": {
+        "summary": "Update or toggle a watch rule",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "rule_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "severity": { "type": "string" },
+                  "condition": { "type": "object" },
+                  "enabled": { "type": "boolean" },
+                  "max_marking": { "type": "string", "description": "Empty / null / none / clear clears the ceiling" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated watch rule" },
+          "400": { "description": "Empty patch, invalid OQL, bounds, name, severity, or marking" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
+          "404": { "description": "Unknown investigation or rule" }
+        }
+      },
       "delete": {
         "summary": "Delete a watch rule",
         "parameters": [

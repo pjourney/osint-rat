@@ -47,6 +47,10 @@ function createClient(overrides: Partial<ApiClient> = {}): ApiClient {
     listWatches: vi.fn(async () => ({ watches: [watch] })),
     listAlerts: vi.fn(async () => ({ alerts: [alert] })),
     addWatch: vi.fn(async () => watch),
+    updateWatch: vi.fn(async (_id, _ruleId, body) => ({
+      ...watch,
+      enabled: body.enabled ?? watch.enabled,
+    })),
     deleteWatch: vi.fn(async () => watch),
     evaluateWatches: vi.fn(async () => evalReport),
     triageAlert: vi.fn(async (_id, _aid, body) => ({

@@ -410,6 +410,24 @@ export class ApiClient {
     );
   }
 
+  async updateWatch(
+    id: string,
+    ruleId: string,
+    body: {
+      name?: string;
+      severity?: WatchSeverity;
+      condition?: WatchCondition;
+      enabled?: boolean;
+      max_marking?: Marking | "";
+    },
+  ): Promise<WatchRule> {
+    return this.sendJson<WatchRule>(
+      `/v1/investigations/${encodeURIComponent(id)}/watches/${encodeURIComponent(ruleId)}`,
+      "PATCH",
+      body,
+    );
+  }
+
   async deleteWatch(id: string, ruleId: string): Promise<WatchRule> {
     return this.sendJson<WatchRule>(
       `/v1/investigations/${encodeURIComponent(id)}/watches/${encodeURIComponent(ruleId)}`,
