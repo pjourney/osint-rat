@@ -60,6 +60,8 @@ pub enum AuditKind {
     DossierExport,
     /// Confirmed STIX 2.1 studio import (EXT provenance; never auto-merge).
     StixImportCommit,
+    /// Confirmed Format 5 archive import into a brand-new investigation.
+    ArchiveImportCommit,
 }
 
 impl AuditKind {
@@ -103,6 +105,7 @@ impl AuditKind {
             AuditKind::CustodyReleaseExport => "custody_release_export",
             AuditKind::DossierExport => "dossier_export",
             AuditKind::StixImportCommit => "stix_import_commit",
+            AuditKind::ArchiveImportCommit => "archive_import_commit",
         }
     }
 
@@ -156,6 +159,9 @@ impl AuditKind {
                 Ok(AuditKind::DossierExport)
             }
             "stix_import_commit" | "stix_import" | "stix_commit" => Ok(AuditKind::StixImportCommit),
+            "archive_import_commit" | "archive_import" | "archive_commit" => {
+                Ok(AuditKind::ArchiveImportCommit)
+            }
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -200,6 +206,7 @@ impl AuditKind {
             AuditKind::CustodyReleaseExport => "custody release export",
             AuditKind::DossierExport => "dossier export",
             AuditKind::StixImportCommit => "stix import commit",
+            AuditKind::ArchiveImportCommit => "archive import commit",
         }
     }
 }

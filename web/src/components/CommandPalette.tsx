@@ -49,6 +49,7 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
     hint: "never auto-merge · V17 ledger",
   },
   { id: "stix", label: "Open STIX 2.1 Indicator Studio", hint: "export · import · TLP" },
+  { id: "cases", label: "Open Cases & Archives Studio", hint: "portfolio · Format 5 · doctor" },
   { id: "governance", label: "Open Governance Studio", hint: "watches · release" },
 ];
 

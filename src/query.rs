@@ -9,39 +9,44 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::model::{
-    AbsorbedEntitySnapshot, AgentAction, AuditChainHealth, BridgesReport, CaseOperationalSummary,
-    CaseTimelineOptions, CaseTimelineReport, CentralityReport, CentralitySort, ChangedProperty,
-    CoOccurrenceOptions, CoOccurrenceReport, CollectorSnapshot, CollectorSnapshotFilter,
-    CommonNeighborsReport, CommunityReport, ComponentsReport, Confidence, CustodyAuditReportView,
-    CustodyReleaseFormat, CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS,
-    DEFAULT_MIN_CASES, DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, DossierComposeResult,
-    DossierExportError, DossierExportView, DossierFormat, DossierRequest, EgoDiffOptions,
-    EgoDiffReport, Entity, EntityKind, EntityMergeRecord, EntityMergeStatus, InvestigationData,
-    LinkPredictError, LinkPredictOptions, LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking,
-    MatchEvidence, MotifError, MotifsOptions, MotifsReport, ObjectExplorerPivotSummary,
-    ObjectExplorerView, ObjectView, OntologySchema, OperationsKpis, OperationsOverviewView,
-    OqlEvalContext, OqlMatch, PageKind, PageRankParams, PathDirection, PatternOfLifeOptions,
-    PatternOfLifeReport, PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport,
-    PropertyConflict, Proposal, ProposalStatus, ProposalStudioOptions, ProposalStudioView,
-    Provenance, RecentAuditActivityItem, RedactionCounts, RedactionManifest, RefKind, Relationship,
-    ReleaseExportView, ReleasePreviewView, ResolutionStudioOptions, ResolutionStudioView,
-    SchemaConformanceReport, SchemaValidationOptions, SearchAroundQuery, SearchAroundResult,
-    SearchItemKind, ShortestPathsReport, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
-    TemporalAxis, TemporalQuery, Timestamp, UnmergeResult, WatchCondition, WatchEvaluationReport,
-    Workspace, build_case_timeline, build_dossier_export_payload, build_intelligence_dossier,
-    build_match_query, build_object_explorer_for_entity, build_schema_conformance_report,
-    case_exceeds_release_ceiling, case_overlaps, centrality_report, co_occurrence_report,
-    common_neighbors, connected_components, cross_case_matrix, cross_case_overlaps,
-    custody_audit_report_view, detect_communities, detect_cycles, detect_motifs,
-    detect_property_conflicts, diff_graph_as_of, diff_snapshot, dossier_filename, ego_diff,
-    evaluate_oql, find_bridges_and_articulations, list_collector_snapshots, marking_from_fields,
-    parse_oql, pattern_of_life_report, payload_sha256_hex, pivot_lookup, predict_missing_links,
-    redact_investigation, release_filename, release_preview_view, search_around, shortest_paths,
-    signature_verify_view, snapshot_as_of, stricter_marking, suggest_resolutions,
-    summarize_pivot_for_case, validate_batch_decide, validate_investigation_schema,
-    verify_audit_chain,
+    AbsorbedEntitySnapshot, AgentAction, ArchiveExportPreview, ArchiveImportCommitReport,
+    ArchiveImportPreview, ArchiveObjectCounts, AuditChainHealth, AuditChainStatus, AuditKind,
+    BridgesReport, CaseAuditChainStatus, CaseOperationalSummary, CasePortfolioRow,
+    CaseStudioDoctor, CaseStudioKpis, CaseStudioSafetyPosture, CaseStudioView, CaseTimelineOptions,
+    CaseTimelineReport, CentralityReport, CentralitySort, ChangedProperty, CoOccurrenceOptions,
+    CoOccurrenceReport, CollectorSnapshot, CollectorSnapshotFilter, CommonNeighborsReport,
+    CommunityReport, ComponentsReport, Confidence, CustodyAuditReportView, CustodyReleaseFormat,
+    CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
+    DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, DossierComposeResult, DossierExportError,
+    DossierExportView, DossierFormat, DossierRequest, EgoDiffOptions, EgoDiffReport, Entity,
+    EntityKind, EntityMergeRecord, EntityMergeStatus, Fields, InvestigationData, LinkPredictError,
+    LinkPredictOptions, LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence,
+    MotifError, MotifsOptions, MotifsReport, ObjectExplorerPivotSummary, ObjectExplorerView,
+    ObjectView, OntologySchema, OperationsKpis, OperationsOverviewView, OqlEvalContext, OqlMatch,
+    PageKind, PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport,
+    PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport, PropertyConflict, Proposal,
+    ProposalStatus, ProposalStudioOptions, ProposalStudioView, Provenance, RecentAuditActivityItem,
+    RedactionCounts, RedactionManifest, RefKind, Relationship, ReleaseExportView,
+    ReleasePreviewView, ResolutionStudioOptions, ResolutionStudioView,
+    STUDIO_ARCHIVE_FORMAT_VERSION, SchemaConformanceReport, SchemaValidationOptions,
+    SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
+    SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery,
+    Timestamp, UnmergeResult, WatchCondition, WatchEvaluationReport, Workspace,
+    archive_payload_sha256_hex, build_case_timeline, build_dossier_export_payload,
+    build_intelligence_dossier, build_match_query, build_object_explorer_for_entity,
+    build_schema_conformance_report, case_exceeds_release_ceiling, case_overlaps,
+    centrality_report, co_occurrence_report, common_neighbors, connected_components,
+    cross_case_matrix, cross_case_overlaps, custody_audit_report_view, detect_communities,
+    detect_cycles, detect_motifs, detect_property_conflicts, diff_graph_as_of, diff_snapshot,
+    dossier_filename, ego_diff, evaluate_oql, find_bridges_and_articulations,
+    list_collector_snapshots, marking_from_fields, parse_oql, pattern_of_life_report,
+    payload_sha256_hex, pivot_lookup, predict_missing_links, redact_investigation,
+    release_filename, release_preview_view, search_around, shortest_paths, signature_verify_view,
+    snapshot_as_of, stricter_marking, suggest_resolutions, summarize_pivot_for_case,
+    tlp_distribution, validate_batch_decide, validate_investigation_schema, verify_audit_chain,
 };
 use crate::model::{BatchDecideOutcome, BatchDecideOutcomeStatus, BatchDecideReport};
+use crate::model::{enforce_archive_payload_cap, provenance_breakdown};
 use crate::storage::{
     DEFAULT_GLOBAL_SEARCH_LIMIT, MAX_GLOBAL_SEARCH_LIMIT, NewFinding, NewPage, PLAYBOOK_AGENT_NAME,
     SearchOptions, SearchPage, Store,
@@ -2343,6 +2348,269 @@ fn object_summary(
         label: label.to_string(),
         provenance: provenance.to_string(),
     }
+}
+
+/// Case Portfolio, Archive Interop & Diagnostics Studio snapshot.
+///
+/// Doctor totals cover the whole store. Portfolio rows honor `ceiling`: cases whose
+/// investigation marking exceeds the ceiling are omitted, and surviving cases are
+/// redacted before counts. Audit-chain status is verified on the stored (unredacted)
+/// chain so TLP filtering cannot hide tampering.
+pub fn case_studio_view(store: &Store, ceiling: Option<Marking>) -> Result<CaseStudioView> {
+    let summaries = store.list_investigations()?;
+    let schema_version = store.schema_version()?;
+    let fts5_available = store.fts5_available()?;
+    let search_index_rows = store.search_index_count()?;
+    let orphans = store.search_index_orphans()?;
+    let fts5_index_health = if !fts5_available {
+        "unavailable".to_string()
+    } else if !orphans.is_empty() {
+        format!("orphans: {}", orphans.join("; "))
+    } else {
+        "ok".to_string()
+    };
+    let mut chains = Vec::new();
+    let mut all_chains_valid = true;
+    for summary in &summaries {
+        let raw = store.load_investigation(summary.investigation.id)?;
+        let report = verify_audit_chain(&raw.audit);
+        let status = AuditChainStatus::from_chain(raw.audit.len(), report.valid);
+        if status == AuditChainStatus::Tampered {
+            all_chains_valid = false;
+        }
+        chains.push(CaseAuditChainStatus {
+            investigation_id: raw.investigation.id,
+            name: raw.investigation.name.clone(),
+            status,
+            entry_count: raw.audit.len(),
+        });
+    }
+    chains.sort_by_key(|row| {
+        (
+            row.name.to_ascii_lowercase(),
+            row.name.clone(),
+            row.investigation_id,
+        )
+    });
+    let mut excluded_case_count = 0usize;
+    let mut cases = Vec::new();
+    let mut total_entities = 0usize;
+    let mut pending_ai_reviews = 0usize;
+    let mut valid_audit_chains = 0usize;
+    let mut tampered_audit_chains = 0usize;
+    let mut empty_audit_chains = 0usize;
+    for summary in summaries {
+        let raw = store.load_investigation(summary.investigation.id)?;
+        if let Some(ceiling) = ceiling
+            && raw.investigation.marking.exceeds(ceiling)
+        {
+            excluded_case_count += 1;
+            continue;
+        }
+        let chain = verify_audit_chain(&raw.audit);
+        let audit_chain_status = AuditChainStatus::from_chain(raw.audit.len(), chain.valid);
+        match audit_chain_status {
+            AuditChainStatus::Valid => valid_audit_chains += 1,
+            AuditChainStatus::Tampered => tampered_audit_chains += 1,
+            AuditChainStatus::Empty => empty_audit_chains += 1,
+        }
+        let data = match ceiling {
+            Some(ceiling) => redact_investigation(&raw, ceiling).0,
+            None => raw,
+        };
+        let pending_ai_proposal_count = data
+            .proposals
+            .iter()
+            .filter(|proposal| proposal.status == ProposalStatus::Pending)
+            .count();
+        let active_watch_alert_count = data
+            .alerts
+            .iter()
+            .filter(|alert| alert.status.blocks_duplicate())
+            .count();
+        let merge_ledger_count = store.list_entity_merges(data.investigation.id)?.len();
+        total_entities += data.entities.len();
+        pending_ai_reviews += pending_ai_proposal_count;
+        cases.push(CasePortfolioRow {
+            investigation_id: data.investigation.id,
+            name: data.investigation.name.clone(),
+            description: data.investigation.description.clone(),
+            marking: data.investigation.marking,
+            created_at: data.investigation.created_at,
+            updated_at: data.investigation.updated_at,
+            entity_count: data.entities.len(),
+            relationship_count: data.relationships.len(),
+            observation_count: data.sources.len(),
+            assertion_count: data.property_assertions.len(),
+            finding_count: data.findings.len(),
+            pending_ai_proposal_count,
+            active_watch_alert_count,
+            merge_ledger_count,
+            audit_chain_status,
+        });
+    }
+    cases.sort_by_key(|row| {
+        (
+            row.name.to_ascii_lowercase(),
+            row.name.clone(),
+            row.investigation_id,
+        )
+    });
+    let total_cases = cases.len();
+    Ok(CaseStudioView {
+        ceiling,
+        doctor: CaseStudioDoctor {
+            schema_version,
+            archive_format_version: STUDIO_ARCHIVE_FORMAT_VERSION,
+            total_investigations: chains.len(),
+            fts5_available,
+            fts5_index_health,
+            search_index_rows,
+            all_chains_valid,
+            chains,
+            safety: CaseStudioSafetyPosture::locked(),
+        },
+        kpis: CaseStudioKpis {
+            total_cases,
+            total_entities,
+            pending_ai_reviews,
+            valid_audit_chains,
+            tampered_audit_chains,
+            empty_audit_chains,
+        },
+        cases,
+        excluded_case_count,
+    })
+}
+
+/// Pure read-only Format 5 export preview with optional marking-ceiling redaction.
+pub fn archive_export_preview_view(
+    store: &Store,
+    investigation_id: Uuid,
+    max_marking: Option<Marking>,
+) -> Result<ArchiveExportPreview> {
+    let raw = store.load_investigation(investigation_id)?;
+    let (data, redaction) = match max_marking {
+        Some(ceiling) => {
+            let (redacted, mut manifest) = redact_investigation(&raw, ceiling);
+            manifest.redacted_at = raw.investigation.updated_at;
+            (redacted, Some(manifest))
+        }
+        None => (raw, None),
+    };
+    let included = ArchiveObjectCounts::from_data(&data);
+    let redacted_counts = redaction
+        .as_ref()
+        .map(|manifest| ArchiveObjectCounts::from_redaction(&manifest.counts))
+        .unwrap_or_default();
+    let provenance = provenance_breakdown(&data);
+    let provenance_badges = provenance.badge_counts();
+    let exported_at = data.investigation.updated_at.to_rfc3339();
+    let manifest =
+        crate::exchange::ArchiveManifest::from_data(data, redaction.clone(), exported_at);
+    let canonical = crate::exchange::canonical_archive_json(&manifest)?;
+    let archive_json = crate::exchange::serialize_archive_manifest(&manifest)?;
+    Ok(ArchiveExportPreview {
+        zero_writeback: true,
+        format_version: crate::exchange::FORMAT_VERSION,
+        tlp_compliant: true,
+        max_marking,
+        included,
+        redacted: redacted_counts,
+        provenance,
+        provenance_badges,
+        payload_sha256: archive_payload_sha256_hex(&canonical),
+        byte_size: archive_json.len() as u64,
+        archive_json,
+        redaction,
+    })
+}
+
+/// Read-only archive import dry-run. Never writes SQLite.
+pub fn archive_import_preview_view(
+    store: &Store,
+    archive_json: &str,
+    target_name: Option<&str>,
+) -> Result<ArchiveImportPreview> {
+    enforce_archive_payload_cap(archive_json).map_err(|error| eyre!(error.message))?;
+    let manifest = crate::exchange::parse_archive_json(archive_json)?;
+    let (proposed_name, remaps_ids) =
+        crate::exchange::plan_archive_import_target(store, &manifest, target_name)?;
+    let provenance = provenance_breakdown(&manifest.data);
+    Ok(ArchiveImportPreview {
+        zero_writeback: true,
+        never_overwrites_existing: true,
+        source_format_version: manifest.format_version,
+        proposed_name,
+        source_investigation_id: manifest.data.investigation.id,
+        remaps_ids,
+        counts: ArchiveObjectCounts::from_data(&manifest.data),
+        provenance_badges: provenance.badge_counts(),
+        provenance,
+        tlp_distribution: tlp_distribution(&manifest.data),
+        payload_sha256: archive_payload_sha256_hex(archive_json),
+        byte_size: archive_json.len() as u64,
+    })
+}
+
+/// Imports a validated archive into a brand-new investigation and appends a hash-chained audit row.
+pub fn archive_import_commit_view(
+    store: &mut Store,
+    archive_json: &str,
+    target_name: Option<&str>,
+    confirm: bool,
+) -> Result<ArchiveImportCommitReport> {
+    if !confirm {
+        bail!("archive import commit requires confirm: true after a dry-run preview");
+    }
+    enforce_archive_payload_cap(archive_json).map_err(|error| eyre!(error.message))?;
+    let manifest = crate::exchange::parse_archive_json(archive_json)?;
+    let digest = archive_payload_sha256_hex(archive_json);
+    let imported = crate::exchange::import_archive_as_new_case(store, manifest, target_name)?;
+    let counts = ArchiveObjectCounts::from_data(&imported.data);
+    let provenance = provenance_breakdown(&imported.data);
+    let mut details = Fields::new();
+    details.push("payload_sha256", digest.as_str());
+    details.push(
+        "format_version",
+        crate::exchange::FORMAT_VERSION.to_string(),
+    );
+    details.push("remapped_ids", imported.remapped_ids.to_string());
+    details.push("never_overwrites_existing", "true");
+    details.push("entity_count", counts.entities.to_string());
+    let audit = store.append_audit(
+        imported.data.investigation.id,
+        AuditKind::ArchiveImportCommit,
+        &format!(
+            "Imported Format 5 archive into new investigation {}",
+            imported.data.investigation.name
+        ),
+        details,
+        vec![imported.data.investigation.id],
+    )?;
+    Ok(ArchiveImportCommitReport {
+        investigation_id: imported.data.investigation.id,
+        name: imported.data.investigation.name,
+        imported: counts,
+        provenance,
+        payload_sha256: digest,
+        remapped_ids: imported.remapped_ids,
+        never_overwrites_existing: true,
+        audit_entry_id: audit.id,
+        audit_hash: audit.hash,
+    })
+}
+
+/// Maps studio archive errors to a client-facing message.
+pub fn archive_studio_error_is_bad_request(message: &str) -> bool {
+    message.contains("not valid JSON")
+        || message.contains("unsupported archive format")
+        || message.contains("format version")
+        || message.contains("format_version")
+        || message.contains("unsafe")
+        || message.contains("maximum")
+        || message.contains("payload is empty")
+        || message.contains("confirm: true")
 }
 
 #[cfg(test)]

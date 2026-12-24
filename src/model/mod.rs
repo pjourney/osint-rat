@@ -14,6 +14,7 @@ pub mod artifact;
 pub mod assertion;
 pub mod audit;
 pub mod batch;
+pub mod case_archive_studio;
 pub mod case_timeline;
 pub mod collaboration;
 pub mod common;
@@ -83,6 +84,14 @@ pub use audit::{
 pub use batch::{
     EntityKey, EvidenceBatch, NewArtifact, NewCollectedFinding, NewEntity, NewRelationship,
     NewSource, NewTimelineEvent, SourceKey,
+};
+pub use case_archive_studio::{
+    ArchiveExportPreview, ArchiveImportCommitReport, ArchiveImportPreview, ArchiveObjectCounts,
+    AuditChainStatus, CaseArchiveStudioError, CaseAuditChainStatus, CasePortfolioRow,
+    CaseStudioDoctor, CaseStudioKpis, CaseStudioSafetyPosture, CaseStudioView,
+    MAX_ARCHIVE_IMPORT_BYTES, ProvenanceBreakdown, STUDIO_ARCHIVE_FORMAT_VERSION,
+    STUDIO_SCHEMA_VERSION, enforce_archive_payload_cap,
+    payload_sha256_hex as archive_payload_sha256_hex, provenance_breakdown, tlp_distribution,
 };
 pub use case_timeline::{
     CaseTimelineEvent, CaseTimelineOptions, CaseTimelineReport, DEFAULT_TIMELINE_LIMIT,

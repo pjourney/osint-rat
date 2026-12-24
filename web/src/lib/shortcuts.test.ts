@@ -83,6 +83,7 @@ describe("reduceChord", () => {
       b: "briefing",
       v: "governance",
       x: "stix",
+      f: "cases",
     };
     for (const [second, view] of Object.entries(expected)) {
       const pending = reduceChord(createChordState(), key("g"), {

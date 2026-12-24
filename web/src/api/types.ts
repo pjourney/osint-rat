@@ -747,7 +747,8 @@ export type AppView =
   | "proposals"
   | "resolution"
   | "audit"
-  | "stix";
+  | "stix"
+  | "cases";
 
 export interface OperationsKpis {
   visible_case_count: number;
@@ -2492,4 +2493,125 @@ export interface DossierExportView {
   payload: string;
   audit_entry_id: string;
   ceiling?: Marking | null;
+}
+
+export type AuditChainStatus = "valid" | "tampered" | "empty";
+
+export interface ProvenanceBreakdown {
+  collected: number;
+  external: number;
+  analyst: number;
+  analytical: number;
+  agent: number;
+}
+
+export interface ArchiveObjectCounts {
+  entities: number;
+  relationships: number;
+  observations: number;
+  assertions: number;
+  findings: number;
+}
+
+export interface CaseStudioSafetyPosture {
+  passive_only: boolean;
+  offline_local_first: boolean;
+  no_silent_ai_writeback: boolean;
+  never_auto_merge: boolean;
+}
+
+export interface CaseAuditChainStatus {
+  investigation_id: string;
+  name: string;
+  status: AuditChainStatus;
+  entry_count: number;
+}
+
+export interface CaseStudioDoctor {
+  schema_version: number;
+  archive_format_version: number;
+  total_investigations: number;
+  fts5_available: boolean;
+  fts5_index_health: string;
+  search_index_rows: number;
+  all_chains_valid: boolean;
+  chains: CaseAuditChainStatus[];
+  safety: CaseStudioSafetyPosture;
+}
+
+export interface CasePortfolioRow {
+  investigation_id: string;
+  name: string;
+  description: string;
+  marking: Marking;
+  created_at: string;
+  updated_at: string;
+  entity_count: number;
+  relationship_count: number;
+  observation_count: number;
+  assertion_count: number;
+  finding_count: number;
+  pending_ai_proposal_count: number;
+  active_watch_alert_count: number;
+  merge_ledger_count: number;
+  audit_chain_status: AuditChainStatus;
+}
+
+export interface CaseStudioKpis {
+  total_cases: number;
+  total_entities: number;
+  pending_ai_reviews: number;
+  valid_audit_chains: number;
+  tampered_audit_chains: number;
+  empty_audit_chains: number;
+}
+
+export interface CaseStudioView {
+  ceiling: Marking | null;
+  doctor: CaseStudioDoctor;
+  kpis: CaseStudioKpis;
+  cases: CasePortfolioRow[];
+  excluded_case_count: number;
+}
+
+export interface ArchiveExportPreview {
+  zero_writeback: boolean;
+  format_version: number;
+  tlp_compliant: boolean;
+  max_marking: Marking | null;
+  included: ArchiveObjectCounts;
+  redacted: ArchiveObjectCounts;
+  provenance: ProvenanceBreakdown;
+  provenance_badges: Record<string, number>;
+  payload_sha256: string;
+  byte_size: number;
+  archive_json: string;
+  redaction?: RedactionManifest | null;
+}
+
+export interface ArchiveImportPreview {
+  zero_writeback: boolean;
+  never_overwrites_existing: boolean;
+  source_format_version: number;
+  proposed_name: string;
+  source_investigation_id: string;
+  remaps_ids: boolean;
+  counts: ArchiveObjectCounts;
+  provenance: ProvenanceBreakdown;
+  provenance_badges: Record<string, number>;
+  tlp_distribution: Record<string, number>;
+  payload_sha256: string;
+  byte_size: number;
+}
+
+export interface ArchiveImportCommitReport {
+  investigation_id: string;
+  name: string;
+  imported: ArchiveObjectCounts;
+  provenance: ProvenanceBreakdown;
+  payload_sha256: string;
+  remapped_ids: boolean;
+  never_overwrites_existing: boolean;
+  audit_entry_id: string;
+  audit_hash: string;
 }
