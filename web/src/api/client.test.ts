@@ -296,7 +296,19 @@ describe("ApiClient", () => {
     const client = new ApiClient({ token: "secret", fetchImpl: fetchImpl as unknown as typeof fetch });
     await client.getAchMatrix("case");
     await client.evaluateOql("case", { query: "kind = domain" });
-    await client.patternOfLife("case", { entityId: "e1" });
+    await client.patternOfLife("case", {
+      entityId: "e1",
+      tzOffsetMinutes: -300,
+      bucketSecs: 3600,
+      zThreshold: 2.5,
+      maxMarking: "tlp:green",
+    });
+    await client.coOccurrence("case", {
+      windowSecs: 900,
+      minCount: 3,
+      limit: 50,
+      maxMarking: "tlp:amber",
+    });
     await client.pivotOverlaps({ caseId: "case", maxMarking: "tlp:green" });
     await client.pivotMatrix({ ceiling: "tlp:green", kind: "domain", minCases: 3 });
     expect(fetchImpl).toHaveBeenCalledWith(
@@ -311,7 +323,35 @@ describe("ApiClient", () => {
       }),
     );
     expect(fetchImpl).toHaveBeenCalledWith(
-      expect.stringContaining("/analytics/pattern-of-life?entity_id=e1"),
+      expect.stringContaining("/analytics/pattern-of-life?"),
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringMatching(/entity_id=e1/),
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringMatching(/tz_offset_minutes=-300/),
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringMatching(/bucket_secs=3600/),
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringMatching(/z_threshold=2\.5/),
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining("/analytics/co-occurrence?"),
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringMatching(/window_secs=900/),
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringMatching(/min_count=3/),
       expect.any(Object),
     );
     expect(fetchImpl).toHaveBeenCalledWith(

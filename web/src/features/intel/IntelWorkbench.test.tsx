@@ -153,7 +153,7 @@ describe("ActivityHeatmap", () => {
 });
 
 describe("IntelWorkbench", () => {
-  it("loads pattern-of-life bursts/gaps and co-occurrence leads", async () => {
+  it("hosts PatternOfLifeStudio for PoL and co-occurrence tabs", async () => {
     const user = userEvent.setup();
     const onSelectEntity = vi.fn();
     render(
@@ -166,16 +166,17 @@ describe("IntelWorkbench", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId("pol-heatmap")).toBeInTheDocument();
+      expect(screen.getByTestId("pol-studio")).toBeInTheDocument();
     });
-    expect(screen.getByTestId("pol-bursts")).toHaveTextContent("z=3.40");
-    expect(screen.getByTestId("pol-gaps")).toHaveTextContent("duration=259200s");
+    expect(screen.getByTestId("intel-pattern-pane")).toBeInTheDocument();
+    expect(screen.getByTestId("pol-bursts")).toHaveTextContent("Extreme");
+    expect(screen.getByTestId("cooccur-pair-e1-e2")).toBeInTheDocument();
 
     await user.click(screen.getByTestId("intel-tab-cooccur"));
-    await waitFor(() => {
-      expect(screen.getByTestId("cooccur-pair-e1-e2")).toBeInTheDocument();
-    });
-    await user.click(screen.getByText("Example"));
+    expect(screen.getByTestId("intel-cooccur-pane")).toBeInTheDocument();
+    expect(screen.getByTestId("pol-studio")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("cooccur-inspect-a-e1"));
     expect(onSelectEntity).toHaveBeenCalledWith("e1");
   });
 

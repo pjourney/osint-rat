@@ -241,6 +241,66 @@ async fn gotham_showcase_ui_api_smoke_suite() {
         "ACH matrix"
     );
 
+    let (status, pol) = get_json(
+        &client,
+        &base,
+        token,
+        &format!(
+            "/v1/investigations/{case}/analytics/pattern-of-life?tz_offset_minutes=0&bucket_secs=86400&z_threshold=2.0"
+        ),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{pol}");
+    assert!(pol["hour_of_week"].is_array(), "{pol}");
+    assert_eq!(
+        pol["hour_of_week"].as_array().expect("hour_of_week").len(),
+        7,
+        "{pol}"
+    );
+    assert!(pol["bursts"].is_array(), "{pol}");
+    assert!(pol["quiet_gaps"].is_array(), "{pol}");
+    assert_eq!(pol["analytical_lead_only"], true, "{pol}");
+    let (status, pol_again) = get_json(
+        &client,
+        &base,
+        token,
+        &format!(
+            "/v1/investigations/{case}/analytics/pattern-of-life?tz_offset_minutes=0&bucket_secs=86400&z_threshold=2.0"
+        ),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(pol, pol_again, "pattern-of-life must be deterministic");
+
+    let (status, cooccur) = get_json(
+        &client,
+        &base,
+        token,
+        &format!(
+            "/v1/investigations/{case}/analytics/co-occurrence?window_secs=3600&min_count=2&limit=25"
+        ),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{cooccur}");
+    assert!(cooccur["pairs"].is_array(), "{cooccur}");
+    assert_eq!(cooccur["analytical_lead_only"], true, "{cooccur}");
+    assert_eq!(cooccur["never_auto_link"], true, "{cooccur}");
+    assert_eq!(cooccur["never_writes_store"], true, "{cooccur}");
+    let (status, cooccur_again) = get_json(
+        &client,
+        &base,
+        token,
+        &format!(
+            "/v1/investigations/{case}/analytics/co-occurrence?window_secs=3600&min_count=2&limit=25"
+        ),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(
+        cooccur, cooccur_again,
+        "co-occurrence must be deterministic"
+    );
+
     let (status, pivot_matrix) =
         get_json(&client, &base, token, "/v1/pivot/matrix?min_cases=2").await;
     assert_eq!(status, reqwest::StatusCode::OK, "{pivot_matrix}");
