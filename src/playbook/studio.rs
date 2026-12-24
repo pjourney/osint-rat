@@ -181,7 +181,7 @@ pub fn build_collection_history(
             playbook_run_history_item(run, entity_ids)
         })
         .collect();
-    playbook_runs.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+    playbook_runs.sort_by_key(|left| std::cmp::Reverse(left.created_at));
     let collector_snapshots = crate::model::list_collector_snapshots(
         data,
         &crate::model::CollectorSnapshotFilter {
