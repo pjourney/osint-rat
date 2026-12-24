@@ -386,7 +386,9 @@ os-int view delete domains --case "Example Corp"
 
 When a saved view has a default marking ceiling and the caller also passes `--max-marking`, the **stricter** (lower) ceiling wins.
 
-In the workbench, press `o` (or palette **OQL query**) to open the interactive OQL bar. Type a query and press Enter; parse/validation errors stay inline without closing the bar. Tab cycles query → matches → saved views; Enter on a match focuses Graph. Press `p` for the cross-case pivot panel on the selected entity (or case-wide overlaps); above-ceiling cases never appear under the active marking ceiling.
+In the embedded SPA, open **OQL Studio** (`g q`, Left Rail, or Command Palette). The Interactive OQL Query & Live Graph-Highlight Studio composes queries with starter templates and field/operator chips, applies optional TLP ceiling + `as_of`, runs against `POST …/oql`, manages V14 Saved Views (name + description), exports deterministic CSV/JSON, and deep-links matches into Graph Workbench (**Inspect** / **Open in Graph** / **Highlight All in Graph**). Execution is strictly passive — no network probes, no shell, no silent AI writeback. Recent query history is session-scoped React state only (never `localStorage`). Graph-lens SavedView envelopes remain owned by Graph Workbench and are filtered out of the OQL rail.
+
+In the terminal workbench, press `o` (or palette **OQL query**) to open the interactive OQL bar. Type a query and press Enter; parse/validation errors stay inline without closing the bar. Tab cycles query → matches → saved views; Enter on a match focuses Graph. Press `p` for the cross-case pivot panel on the selected entity (or case-wide overlaps); above-ceiling cases never appear under the active marking ceiling.
 
 ### Per-case ontology schemas
 
@@ -994,7 +996,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g l` | Timeline |
 | `g e` | Ontology / Entities |
 | `g a` | ACH Matrix |
-| `g q` | OQL Console |
+| `g q` | OQL Studio |
 | `g i` | Graph Intel / Pattern-of-Life |
 | `g p` | Proposals Queue |
 | `g s` | Snapshot Delta-Diffing Studio |

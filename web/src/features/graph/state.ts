@@ -29,6 +29,14 @@ export function emptyHighlight(): HighlightSet {
   return { nodeIds: new Set(), edgeIds: new Set() };
 }
 
+/** Highlight matched OQL entity ids on the Graph Workbench (nodes only). */
+export function oqlMatchHighlight(entityIds: readonly string[]): HighlightSet {
+  return {
+    nodeIds: new Set(entityIds),
+    edgeIds: new Set(),
+  };
+}
+
 export function pathHighlight(
   paths: Array<{ entity_ids: string[]; steps: Array<{ relationship_id: string }> }>,
   pathIndex = 0,

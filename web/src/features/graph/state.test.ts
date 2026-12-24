@@ -65,6 +65,15 @@ describe("pathHighlight", () => {
   });
 });
 
+describe("oqlMatchHighlight", () => {
+  it("highlights OQL match entity ids without inventing edges", async () => {
+    const { oqlMatchHighlight } = await import("./state");
+    const highlight = oqlMatchHighlight(["e1", "e2", "e1"]);
+    expect([...highlight.nodeIds].sort()).toEqual(["e1", "e2"]);
+    expect(highlight.edgeIds.size).toBe(0);
+  });
+});
+
 describe("predicateChain", () => {
   it("formats directed and reversed hops", () => {
     expect(predicateChain(pathReport.paths, 0)).toBe("resolves_to → ←hosted_on");

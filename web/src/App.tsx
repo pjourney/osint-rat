@@ -44,7 +44,7 @@ import { GeoMapView } from "./features/geo";
 import { GraphWorkbench } from "./features/graph";
 import type { OverlayFlags } from "./features/graph";
 import { IntelWorkbench } from "./features/intel";
-import { OqlConsole } from "./features/oql";
+import { OqlStudio } from "./features/oql";
 import { pendingCount, ProposalQueue } from "./features/proposals";
 import { TimelineView } from "./features/timeline";
 import {
@@ -98,6 +98,9 @@ export default function App() {
   const [pathSourceId, setPathSourceId] = useState<string | null>(null);
   const [pathTargetId, setPathTargetId] = useState<string | null>(null);
   const [searchAroundRequest, setSearchAroundRequest] = useState<{ entityId: string } | null>(null);
+  const [oqlHighlightRequest, setOqlHighlightRequest] = useState<{
+    entityIds: string[];
+  } | null>(null);
   const [egoDiffRequest, setEgoDiffRequest] = useState<{ entityId: string } | null>(null);
   const [externalOverlayToggle, setExternalOverlayToggle] = useState<keyof OverlayFlags | null>(null);
   const [fitRequestToken, setFitRequestToken] = useState(0);
@@ -637,6 +640,8 @@ export default function App() {
                 onEgoDiffRequestConsumed={() => setEgoDiffRequest(null)}
                 searchAroundRequest={searchAroundRequest}
                 onSearchAroundRequestConsumed={() => setSearchAroundRequest(null)}
+                oqlHighlightRequest={oqlHighlightRequest}
+                onOqlHighlightRequestConsumed={() => setOqlHighlightRequest(null)}
                 externalOverlayToggle={externalOverlayToggle}
                 onExternalOverlayToggleConsumed={() => setExternalOverlayToggle(null)}
                 fitRequestToken={fitRequestToken}
@@ -705,7 +710,7 @@ export default function App() {
               />
             )}
             {activeInvestigation && view === "oql" && (
-              <OqlConsole
+              <OqlStudio
                 client={client}
                 caseId={activeInvestigation.id}
                 entities={bundle.entities}
@@ -714,6 +719,16 @@ export default function App() {
                   setSelectedEntityId(entityId);
                   setView("graph");
                   setSearchAroundRequest({ entityId });
+                  setFitRequestToken((value) => value + 1);
+                }}
+                onHighlightInGraph={(entityIds) => {
+                  if (entityIds.length === 0) {
+                    return;
+                  }
+                  setSelectedEntityId(entityIds[0] ?? null);
+                  setView("graph");
+                  setOqlHighlightRequest({ entityIds });
+                  setFitRequestToken((value) => value + 1);
                 }}
               />
             )}
