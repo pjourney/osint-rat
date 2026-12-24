@@ -951,6 +951,46 @@
         }
       }
     },
+    "/v1/investigations/{id}/pathfinding/analyze": {
+      "post": {
+        "summary": "Graph Pathfinding, K-Shortest Paths & Flow Chokepoint Studio (read-only)",
+        "description": "Applies as_of/known_at then marking_ceiling (alias max_marking) redaction before resolving source/target or walking edges. Returns K-shortest simple paths (Yen's algorithm), chokepoints, exact min_edge_cut / min_vertex_cut, mandatory_cut_vertices, visible_entities, and available_predicates. Payload larger than 32 KiB, invalid max_hops/max_paths/direction/weight_mode, or known_at without as_of returns 400. Invalid UUID, missing, above-ceiling, or temporally invisible source_entity_id or target_entity_id returns 404 without revealing hidden objects. Never traverses edges touching above-ceiling or temporally invisible entities. Never writes SQLite.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["source_entity_id", "target_entity_id"],
+                "properties": {
+                  "source_entity_id": { "type": "string", "format": "uuid" },
+                  "target_entity_id": { "type": "string", "format": "uuid" },
+                  "max_hops": { "type": "integer", "minimum": 1, "maximum": 10, "default": 6 },
+                  "max_paths": { "type": "integer", "minimum": 1, "maximum": 12, "default": 5 },
+                  "direction": { "type": "string", "enum": ["undirected", "directed"], "default": "undirected" },
+                  "weight_mode": { "type": "string", "enum": ["hops", "confidence", "provenance_weighted"], "default": "hops" },
+                  "allowed_predicates": { "type": "array", "items": { "type": "string" } },
+                  "exclude_entity_ids": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+                  "marking_ceiling": { "type": "string" },
+                  "max_marking": { "type": "string" },
+                  "as_of": { "type": "string", "format": "date-time" },
+                  "known_at": { "type": "string", "format": "date-time" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "PathfindingView with ranked paths, chokepoints, min-cuts, visible_entities, and available_predicates" },
+          "400": { "description": "Invalid spec, timestamp, payload over 32 KiB, or known_at without as_of" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation, or source/target missing / withheld by TLP or as_of" }
+        }
+      }
+    },
     "/v1/investigations/{id}/query-builder/run": {
       "post": {
         "summary": "Visual Ontology Query Builder & Facet Explorer (read-only)",

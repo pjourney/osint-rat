@@ -43,11 +43,12 @@ use crate::model::{
     MAX_VISUAL_QUERY_PAYLOAD_BYTES, MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES,
     Marking, MotifsOptions, NotebookDocumentInput, NotebookExportView, NotebookPreviewView,
     ObjectExplorerView, OntologySchema, OntologySchemaPage, OntologySchemaSaveResult,
-    PatternOfLifeOptions, PlaybookCatalog, PlaybookCollectionHistory, PlaybookPlanOptions,
-    PlaybookPlanReport, PlaybookRunReport, Proposal, ProposalStatus, ProposalStudioKind,
-    ProposalStudioOptions, ProposalStudioStatusFilter, Provenance, Relationship, ReleaseExportView,
-    ReleasePreviewView, ResolutionRejection, ResolutionStudioOptions, ResolutionStudioView,
-    SavedView, SchemaConformanceReport, SchemaValidationOptions, SidecarManifestValidationReport,
+    PathfindingRequest, PathfindingView, PatternOfLifeOptions, PlaybookCatalog,
+    PlaybookCollectionHistory, PlaybookPlanOptions, PlaybookPlanReport, PlaybookRunReport,
+    Proposal, ProposalStatus, ProposalStudioKind, ProposalStudioOptions,
+    ProposalStudioStatusFilter, Provenance, Relationship, ReleaseExportView, ReleasePreviewView,
+    ResolutionRejection, ResolutionStudioOptions, ResolutionStudioView, SavedView,
+    SchemaConformanceReport, SchemaValidationOptions, SidecarManifestValidationReport,
     SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, StixImportCommitReport,
     StixImportPreviewReport, StixPreviewOptions, StixPreviewReport, StructuredIngestFormat,
     StructuredIngestOptions, TemporalAxis, TemporalQuery, TimelineOrder, Timestamp,
@@ -56,13 +57,14 @@ use crate::model::{
     WorkbenchAxis, WorkbenchLayoutsOptions, WorkbenchLayoutsView, WorkbenchRedactionSummary,
     Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
     build_stix_import_batch, build_stix_preview, bundle_payload_text, enforce_notebook_payload_cap,
-    lock_stix_import_provenance, materialize_geo_studio_as_of, parse_collector_studio_kind,
-    parse_geo_studio_radius_km, parse_ingest_provenance, parse_min_confidence,
-    parse_provenance_csv, parse_resolution_studio_entity_kind, parse_resolution_studio_min_score,
-    parse_timeline_limit, parse_tracks_csv, parse_views_studio_kind, parse_workbench_hops,
-    parse_workbench_kinds, parse_workbench_path_pair, parse_workbench_predicates,
-    parse_workbench_provenances, plan_stix_import, plan_structured_ingest, redact_investigation,
-    snapshot_as_of, validate_investigation_schema, validate_schema_definition,
+    enforce_pathfinding_payload_cap, lock_stix_import_provenance, materialize_geo_studio_as_of,
+    parse_collector_studio_kind, parse_geo_studio_radius_km, parse_ingest_provenance,
+    parse_min_confidence, parse_provenance_csv, parse_resolution_studio_entity_kind,
+    parse_resolution_studio_min_score, parse_timeline_limit, parse_tracks_csv,
+    parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
+    parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
+    plan_stix_import, plan_structured_ingest, redact_investigation, snapshot_as_of,
+    validate_investigation_schema, validate_pathfinding_spec, validate_schema_definition,
     validate_stix21_bundle, validate_visual_query_spec,
 };
 use crate::query::{
@@ -79,14 +81,14 @@ use crate::query::{
     lineage_studio_error_is_not_found, lineage_studio_view, link_predict_error_is_not_found,
     list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
     notebook_preview_view, object_explorer_view_for_ref, operations_overview_view,
-    parse_entity_seed, parse_notebook_document, pattern_of_life_view, pivot_lookup_view,
-    pivot_matrix_view, pivot_overlaps_view, portfolio_matrix_error_is_bad_request,
-    portfolio_matrix_view, proposal_studio_view, propose_actions, resolution_studio_view,
-    resolution_suggestion_views, run_oql_view, run_visual_query_view, schema_conformance_view,
-    search_all_cases_view, search_around_view, search_case_view, shortest_paths_view,
-    snapshot_delta_view, unmerge_entities_result, validate_sidecar_manifest_view,
-    views_studio_error_is_not_found, views_studio_preview, views_studio_view,
-    workbench_layouts_view,
+    parse_entity_seed, parse_notebook_document, pathfinding_error_is_not_found, pathfinding_view,
+    pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
+    portfolio_matrix_error_is_bad_request, portfolio_matrix_view, proposal_studio_view,
+    propose_actions, resolution_studio_view, resolution_suggestion_views, run_oql_view,
+    run_visual_query_view, schema_conformance_view, search_all_cases_view, search_around_view,
+    search_case_view, shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
+    validate_sidecar_manifest_view, views_studio_error_is_not_found, views_studio_preview,
+    views_studio_view, workbench_layouts_view,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -420,6 +422,10 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/query-builder/run",
             post(query_builder_run_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/pathfinding/analyze",
+            post(pathfinding_analyze_handler),
         )
         .route(
             "/v1/investigations/{id}/views",
@@ -3007,6 +3013,53 @@ async fn query_builder_run_handler(
     let view = run_visual_query_view(&data, &spec)
         .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
     Ok(Json(view))
+}
+
+async fn pathfinding_analyze_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> ApiResult<Json<PathfindingView>> {
+    authorize(&headers, &state.token)?;
+    enforce_pathfinding_payload_cap(body.len())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let request: PathfindingRequest = serde_json::from_slice(&body).map_err(|error| {
+        ApiError::bad_request(color_eyre::eyre::eyre!(
+            "malformed pathfinding JSON: {error}"
+        ))
+    })?;
+    let as_of = request
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = request
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    let spec = validate_pathfinding_spec(&request, as_of, known_at).map_err(|error| {
+        if error.is_not_found() {
+            ApiError::not_found(color_eyre::eyre::eyre!(error))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!(error))
+        }
+    })?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    match pathfinding_view(&data, &spec) {
+        Ok(view) => Ok(Json(view)),
+        Err(error) if pathfinding_error_is_not_found(&error) => {
+            Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
+        }
+        Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -12726,5 +12779,140 @@ mod tests {
             .await
             .expect("missing entity");
         assert_eq!(missing_entity.status(), reqwest::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn pathfinding_analyze_redacts_caps_payload_and_404s_hidden_endpoints() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store.create_investigation("Pathfinding", "").expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark green");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let key = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let source = batch.entity(EntityKind::Domain, "source.example", Some(key));
+        let bridge = batch.entity(EntityKind::Domain, "bridge.example", Some(key));
+        let target = batch.entity(EntityKind::Domain, "target.example", Some(key));
+        let red = batch.entity(EntityKind::Domain, "secret-red.example", Some(key));
+        batch.annotate(&red, "marking", "tlp:red");
+        batch.relate(&source, relation::RESOLVES_TO, &bridge, Some(key));
+        batch.relate(&bridge, relation::RESOLVES_TO, &target, Some(key));
+        batch.relate(&source, relation::ALIAS_OF, &red, Some(key));
+        batch.relate(&red, relation::ALIAS_OF, &target, Some(key));
+        store.apply_batch(context, &batch).expect("apply");
+        let loaded = store.load_investigation(investigation.id).expect("load");
+        let source_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "source.example")
+            .expect("source")
+            .id;
+        let target_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "target.example")
+            .expect("target")
+            .id;
+        let red_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "secret-red.example")
+            .expect("red")
+            .id;
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .post(format!("{base}/v1/investigations/{id}/pathfinding/analyze"))
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"source_entity_id\":\"{source_id}\",\"target_entity_id\":\"{target_id}\"}}"
+            ))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let ok = client
+            .post(format!("{base}/v1/investigations/{id}/pathfinding/analyze"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"source_entity_id\":\"{source_id}\",\"target_entity_id\":\"{target_id}\",\"marking_ceiling\":\"tlp:green\"}}"
+            ))
+            .send()
+            .await
+            .expect("ok");
+        assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let ok_bytes = ok.bytes().await.expect("bytes");
+        let ok_text = String::from_utf8_lossy(&ok_bytes);
+        assert!(!ok_text.contains("secret-red.example"));
+        assert!(!ok_text.contains(&red_id.to_string()));
+        let ok_body: serde_json::Value = serde_json::from_slice(&ok_bytes).expect("json");
+        assert_eq!(ok_body["passive_only"], true);
+        assert_eq!(ok_body["zero_writeback"], true);
+        assert_eq!(ok_body["tlp_enforced"], true);
+        assert_eq!(ok_body["min_vertex_cut"], 1);
+        assert_eq!(ok_body["min_edge_cut"], 1);
+
+        let hidden = client
+            .post(format!("{base}/v1/investigations/{id}/pathfinding/analyze"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"source_entity_id\":\"{red_id}\",\"target_entity_id\":\"{target_id}\",\"max_marking\":\"tlp:green\"}}"
+            ))
+            .send()
+            .await
+            .expect("hidden");
+        assert_eq!(hidden.status(), reqwest::StatusCode::NOT_FOUND);
+        let hidden_bytes = hidden.bytes().await.expect("bytes");
+        let hidden_text = String::from_utf8_lossy(&hidden_bytes);
+        assert!(!hidden_text.contains("secret-red.example"));
+
+        let invalid_uuid = client
+            .post(format!("{base}/v1/investigations/{id}/pathfinding/analyze"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"source_entity_id":"not-a-uuid","target_entity_id":"also-bad"}"#)
+            .send()
+            .await
+            .expect("invalid uuid");
+        assert_eq!(invalid_uuid.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let known_without_as_of = client
+            .post(format!("{base}/v1/investigations/{id}/pathfinding/analyze"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"source_entity_id\":\"{source_id}\",\"target_entity_id\":\"{target_id}\",\"known_at\":\"2024-01-01T00:00:00Z\"}}"
+            ))
+            .send()
+            .await
+            .expect("known_at");
+        assert_eq!(
+            known_without_as_of.status(),
+            reqwest::StatusCode::BAD_REQUEST
+        );
+
+        let oversized = format!(
+            "{{\"source_entity_id\":\"{source_id}\",\"target_entity_id\":\"{target_id}\",\"allowed_predicates\":[\"{}\"]}}",
+            "x".repeat(crate::model::MAX_PATHFINDING_PAYLOAD_BYTES)
+        );
+        let too_big = client
+            .post(format!("{base}/v1/investigations/{id}/pathfinding/analyze"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(oversized)
+            .send()
+            .await
+            .expect("too big");
+        assert_eq!(too_big.status(), reqwest::StatusCode::BAD_REQUEST);
     }
 }

@@ -51,6 +51,7 @@ pub mod ontology;
 pub mod operations;
 pub mod oql;
 pub mod page;
+pub mod pathfinding;
 pub mod pattern_of_life;
 pub mod pivot;
 pub mod playbook;
@@ -276,6 +277,14 @@ pub use oql::{
     run_oql, stricter_marking,
 };
 pub use page::{Page, PageKind};
+pub use pathfinding::{
+    DEFAULT_PATHFINDING_MAX_HOPS, DEFAULT_PATHFINDING_MAX_PATHS, MAX_PATHFINDING_MAX_HOPS,
+    MAX_PATHFINDING_MAX_PATHS, MAX_PATHFINDING_PAYLOAD_BYTES, MIN_PATHFINDING_MAX_HOPS,
+    MIN_PATHFINDING_MAX_PATHS, PathWeightMode, PathfindingChokepoint, PathfindingEdge,
+    PathfindingEntity, PathfindingError, PathfindingPath, PathfindingRequest, PathfindingSpec,
+    PathfindingView, analyze_pathfinding, enforce_pathfinding_payload_cap,
+    pathfinding_json_for_leak_check, validate_pathfinding_spec,
+};
 pub use pattern_of_life::{
     ActivityObservation, CoOccurrenceOptions, CoOccurrencePair, CoOccurrenceReport,
     DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_MIN_CO_OCCURRENCES,

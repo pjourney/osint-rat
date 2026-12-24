@@ -24,6 +24,7 @@ import { GovernanceStudio } from "../governance";
 import { GraphWorkbench, type OverlayFlags } from "../graph";
 import { IntelWorkbench } from "../intel";
 import { Dossier360Studio } from "../dossier360";
+import { PathfindingStudio } from "../pathfinding";
 import { LineageStudio } from "../lineage";
 import { NotebookStudio } from "../notebook";
 import { MissionControlView, type MissionControlDeepLink } from "../operations";
@@ -102,6 +103,8 @@ export type StudioCanvasProps = {
   onOqlPrefill: (query: string) => void;
   onRefreshCase: () => void;
   onEgoDiff: (entityId: string) => void;
+  onFindPaths: (entityId: string) => void;
+  onOpenDossier360: (entityId: string) => void;
 };
 
 export function StudioCanvas(props: StudioCanvasProps) {
@@ -463,6 +466,26 @@ export function StudioCanvas(props: StudioCanvasProps) {
             props.onSelectEntity(entityId);
             props.onChangeView("lineage");
           }}
+          onFindPaths={(entityId) => {
+            props.onFindPaths(entityId);
+          }}
+        />
+      )}
+      {investigation && view === "pathfinding" && (
+        <PathfindingStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          asOf={props.asOf ?? ""}
+          knownAt={props.knownAt ?? ""}
+          entities={bundle.entities}
+          selectedEntityId={selectedEntityId}
+          pathSourceId={props.pathSourceId}
+          pathTargetId={props.pathTargetId}
+          onSelectEntity={props.onSelectEntity}
+          onOpenDossier360={props.onOpenDossier360}
+          onPathSource={props.onPathSource}
+          onPathTarget={props.onPathTarget}
         />
       )}
       {investigation && view === "lineage" && (
