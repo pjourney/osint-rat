@@ -29,19 +29,20 @@ use crate::model::{
     ProposalStatus, ProposalStudioOptions, ProposalStudioView, Provenance, RecentAuditActivityItem,
     RedactionCounts, RedactionManifest, RefKind, Relationship, ReleaseExportView,
     ReleasePreviewView, ResolutionStudioOptions, ResolutionStudioView,
-    STUDIO_ARCHIVE_FORMAT_VERSION, SchemaConformanceReport, SchemaValidationOptions,
+    STUDIO_ARCHIVE_FORMAT_VERSION, SavedView, SchemaConformanceReport, SchemaValidationOptions,
     SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
     SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery,
-    Timestamp, UnmergeResult, WatchCondition, WatchEvaluationReport, Workspace,
-    archive_payload_sha256_hex, build_case_timeline, build_dossier_export_payload,
-    build_graph_workbench, build_intelligence_dossier, build_match_query,
-    build_object_explorer_for_entity, build_schema_conformance_report,
-    case_exceeds_release_ceiling, case_overlaps, centrality_report, co_occurrence_report,
-    common_neighbors, connected_components, cross_case_matrix, cross_case_overlaps,
-    custody_audit_report_view, detect_communities, detect_cycles, detect_motifs,
-    detect_property_conflicts, diff_graph_as_of, diff_snapshot, dossier_filename, ego_diff,
-    evaluate_oql, find_bridges_and_articulations, list_collector_snapshots, marking_from_fields,
-    parse_oql, pattern_of_life_report, payload_sha256_hex, pivot_lookup, predict_missing_links,
+    Timestamp, UnmergeResult, ViewsStudioOptions, ViewsStudioPreview, ViewsStudioView,
+    WatchCondition, WatchEvaluationReport, Workspace, archive_payload_sha256_hex,
+    build_case_timeline, build_dossier_export_payload, build_graph_workbench,
+    build_intelligence_dossier, build_match_query, build_object_explorer_for_entity,
+    build_schema_conformance_report, case_exceeds_release_ceiling, case_overlaps,
+    centrality_report, co_occurrence_report, common_neighbors, connected_components,
+    cross_case_matrix, cross_case_overlaps, custody_audit_report_view, detect_communities,
+    detect_cycles, detect_motifs, detect_property_conflicts, diff_graph_as_of, diff_snapshot,
+    dossier_filename, ego_diff, evaluate_oql, find_bridges_and_articulations,
+    list_collector_snapshots, marking_from_fields, parse_oql, pattern_of_life_report,
+    payload_sha256_hex, pivot_lookup, predict_missing_links, preview_saved_view,
     redact_investigation, release_filename, release_preview_view, search_around, shortest_paths,
     signature_verify_view, snapshot_as_of, stricter_marking, suggest_resolutions,
     summarize_pivot_for_case, tlp_distribution, validate_batch_decide,
@@ -1759,6 +1760,34 @@ pub fn effective_view_marking(
     caller: Option<Marking>,
 ) -> Option<Marking> {
     stricter_marking(view_default, caller)
+}
+
+/// Read-only Saved Views studio. Never writes SQLite.
+///
+/// Applies optional `as_of` then marking-ceiling redaction before evaluating any
+/// saved OQL so above-ceiling entity ids and labels cannot leak.
+pub fn views_studio_view(
+    data: &InvestigationData,
+    options: &ViewsStudioOptions,
+) -> ViewsStudioView {
+    crate::model::build_views_studio(data, options)
+}
+
+/// Read-only live preview of one saved view. Never writes SQLite.
+pub fn views_studio_preview(
+    data: &InvestigationData,
+    view: &SavedView,
+    max_marking: Option<Marking>,
+    as_of: Option<Timestamp>,
+    known_at: Option<Timestamp>,
+) -> Result<ViewsStudioPreview> {
+    preview_saved_view(data, view, max_marking, as_of, known_at).map_err(|error| eyre!(error))
+}
+
+/// True when a studio preview error should be mapped to HTTP 404.
+pub fn views_studio_error_is_not_found(error: &color_eyre::eyre::Report) -> bool {
+    let message = error.to_string();
+    message.contains("withheld") || message.contains("does not exist")
 }
 
 /// Loads every investigation snapshot for cross-case pivot queries.

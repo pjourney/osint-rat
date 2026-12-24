@@ -79,6 +79,8 @@ import type {
   RunViewResponse,
   SavedView,
   SavedViewsResponse,
+  ViewsStudioPreview,
+  ViewsStudioView,
   SchemaValidationReport,
   GlobalSearchPage,
   OperationsOverviewView,
@@ -1191,6 +1193,62 @@ export class ApiClient {
     return this.sendJson<SavedView>(
       `/v1/investigations/${encodeURIComponent(id)}/views/${encodeURIComponent(name)}`,
       "DELETE",
+    );
+  }
+
+  async getViewsStudio(
+    id: string,
+    options: { maxMarking?: Marking; kind?: string; q?: string } = {},
+  ): Promise<ViewsStudioView> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    if (options.kind) {
+      params.set("kind", options.kind);
+    }
+    if (options.q) {
+      params.set("q", options.q);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<ViewsStudioView>(
+      `/v1/investigations/${encodeURIComponent(id)}/views/studio${suffix}`,
+    );
+  }
+
+  async previewView(
+    id: string,
+    viewId: string,
+    options: { asOf?: string; maxMarking?: Marking } = {},
+  ): Promise<ViewsStudioPreview> {
+    const params = new URLSearchParams();
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.sendJson<ViewsStudioPreview>(
+      `/v1/investigations/${encodeURIComponent(id)}/views/${encodeURIComponent(viewId)}/preview${suffix}`,
+      "POST",
+    );
+  }
+
+  async updateView(
+    id: string,
+    viewId: string,
+    body: {
+      name?: string;
+      description?: string;
+      query?: string;
+      default_max_marking?: Marking | "clear";
+    },
+  ): Promise<SavedView> {
+    return this.sendJson<SavedView>(
+      `/v1/investigations/${encodeURIComponent(id)}/views/${encodeURIComponent(viewId)}`,
+      "PATCH",
+      body,
     );
   }
 

@@ -19,6 +19,7 @@ import {
   Timer,
   Waypoints,
   FolderArchive,
+  Bookmark,
 } from "lucide-react";
 import type { AppView } from "../api/types";
 
@@ -49,6 +50,7 @@ const ITEMS: NavItem[] = [
   { id: "audit", label: "Audit", icon: BookOpenCheck, ready: true },
   { id: "stix", label: "STIX Studio", icon: Waypoints, ready: true },
   { id: "cases", label: "Cases & Archives", icon: FolderArchive, ready: true },
+  { id: "views", label: "Saved Views", icon: Bookmark, ready: true },
   { id: "governance", label: "Governance", icon: Shield, ready: true },
 ];
 

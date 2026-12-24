@@ -87,6 +87,37 @@ fn saved_view_by_name(
         .optional()
 }
 
+fn saved_view_by_id(
+    connection: &Connection,
+    investigation_id: Uuid,
+    view_id: Uuid,
+) -> rusqlite::Result<Option<SavedView>> {
+    connection
+        .query_row(
+            "SELECT id, investigation_id, name, description, query, default_max_marking,
+                    created_at, updated_at
+             FROM saved_views
+             WHERE investigation_id = ?1 AND id = ?2",
+            params![id(&investigation_id), id(&view_id)],
+            map_saved_view,
+        )
+        .optional()
+}
+
+fn resolve_saved_view(
+    connection: &Connection,
+    investigation_id: Uuid,
+    id_or_name: &str,
+) -> rusqlite::Result<Option<SavedView>> {
+    let trimmed = id_or_name.trim();
+    if let Ok(view_id) = Uuid::parse_str(trimmed)
+        && let Some(view) = saved_view_by_id(connection, investigation_id, view_id)?
+    {
+        return Ok(Some(view));
+    }
+    saved_view_by_name(connection, investigation_id, trimmed)
+}
+
 impl Store {
     pub fn list_saved_views(&self, investigation_id: Uuid) -> Result<Vec<SavedView>> {
         Ok(list_saved_views(self.connection(), investigation_id)?)
@@ -97,6 +128,19 @@ impl Store {
             self.connection(),
             investigation_id,
             name.trim(),
+        )?)
+    }
+
+    /// Looks up a saved view by UUID or case-insensitive name.
+    pub fn resolve_saved_view(
+        &self,
+        investigation_id: Uuid,
+        id_or_name: &str,
+    ) -> Result<Option<SavedView>> {
+        Ok(resolve_saved_view(
+            self.connection(),
+            investigation_id,
+            id_or_name,
         )?)
     }
 
@@ -178,6 +222,101 @@ impl Store {
         Ok(view)
     }
 
+    /// Updates name / description / query / default marking for an existing view.
+    ///
+    /// Lookup accepts a UUID or case-insensitive name. Graph-lens envelopes stay
+    /// valid because the placeholder OQL `degree >= 0` still parses.
+    pub fn update_saved_view(
+        &mut self,
+        investigation_id: Uuid,
+        id_or_name: &str,
+        name: Option<&str>,
+        description: Option<&str>,
+        query: Option<&str>,
+        default_max_marking: Option<Option<Marking>>,
+    ) -> Result<SavedView> {
+        if name.is_none()
+            && description.is_none()
+            && query.is_none()
+            && default_max_marking.is_none()
+        {
+            bail!("a saved view update needs at least one field");
+        }
+        if let Some(query) = query {
+            parse_oql(query).map_err(|error| eyre!(error.to_string()))?;
+        }
+        if let Some(Some(marking)) = default_max_marking {
+            Marking::parse(marking.as_str()).map_err(|error| eyre!(error.to_string()))?;
+        }
+        let next_name = match name {
+            Some(raw) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    bail!("a saved view needs a name");
+                }
+                Some(trimmed.to_string())
+            }
+            None => None,
+        };
+        self.assert_can_mutate(investigation_id)?;
+        let identity = self.identity.clone();
+        let transaction = self.connection_mut().transaction()?;
+        let existing = resolve_saved_view(&transaction, investigation_id, id_or_name)?
+            .ok_or_else(|| eyre!("saved view {id_or_name:?} does not exist"))?;
+        if let Some(next_name) = next_name.as_deref()
+            && let Some(conflict) = saved_view_by_name(&transaction, investigation_id, next_name)?
+            && conflict.id != existing.id
+        {
+            bail!("saved view {next_name:?} already exists");
+        }
+        let stamp = now();
+        let view = SavedView {
+            id: existing.id,
+            investigation_id,
+            name: next_name.unwrap_or_else(|| existing.name.clone()),
+            description: description
+                .map(ToString::to_string)
+                .unwrap_or_else(|| existing.description.clone()),
+            query: query
+                .map(ToString::to_string)
+                .unwrap_or_else(|| existing.query.clone()),
+            default_max_marking: default_max_marking.unwrap_or(existing.default_max_marking),
+            created_at: existing.created_at,
+            updated_at: stamp,
+        };
+        transaction.execute(
+            "UPDATE saved_views
+             SET name = ?1, description = ?2, query = ?3, default_max_marking = ?4, updated_at = ?5
+             WHERE id = ?6",
+            params![
+                view.name,
+                view.description,
+                view.query,
+                view.default_max_marking.map(|marking| marking.as_str()),
+                ts(&view.updated_at),
+                id(&view.id),
+            ],
+        )?;
+        let mut details = Fields::new();
+        details.push("name", view.name.as_str());
+        details.push("query", view.query.as_str());
+        if let Some(marking) = view.default_max_marking {
+            details.push("default_max_marking", marking.as_str());
+        }
+        append_audit_on(
+            &transaction,
+            investigation_id,
+            &identity,
+            AuditKind::SavedViewUpdated,
+            &format!("Updated view {}", view.name),
+            details,
+            vec![view.id],
+        )?;
+        touch_investigation(&transaction, investigation_id)?;
+        transaction.commit()?;
+        Ok(view)
+    }
+
     pub fn delete_saved_view(&mut self, investigation_id: Uuid, name: &str) -> Result<SavedView> {
         let name = name.trim();
         if name.is_empty() {
@@ -186,7 +325,7 @@ impl Store {
         self.assert_can_mutate(investigation_id)?;
         let identity = self.identity.clone();
         let transaction = self.connection_mut().transaction()?;
-        let existing = saved_view_by_name(&transaction, investigation_id, name)?
+        let existing = resolve_saved_view(&transaction, investigation_id, name)?
             .ok_or_else(|| eyre!("saved view {name:?} does not exist"))?;
         transaction.execute(
             "DELETE FROM saved_views WHERE id = ?1",
@@ -293,6 +432,67 @@ mod tests {
         assert!(
             error.to_string().to_ascii_lowercase().contains("unique"),
             "expected UNIQUE failure, got {error}"
+        );
+    }
+
+    #[test]
+    fn update_saved_view_by_id_audits_and_rejects_empty_patch() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("ViewsPatch", "")
+            .expect("investigation");
+        let view = store
+            .save_view(
+                investigation.id,
+                "domains",
+                "all domains",
+                "kind = domain",
+                None,
+            )
+            .expect("save");
+        let err = store
+            .update_saved_view(
+                investigation.id,
+                &view.id.to_string(),
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect_err("empty patch");
+        assert!(err.to_string().contains("at least one field"));
+        let updated = store
+            .update_saved_view(
+                investigation.id,
+                &view.id.to_string(),
+                Some("hosts"),
+                Some("renamed"),
+                Some("kind = hostname"),
+                Some(Some(Marking::TlpGreen)),
+            )
+            .expect("update");
+        assert_eq!(updated.id, view.id);
+        assert_eq!(updated.name, "hosts");
+        assert_eq!(updated.query, "kind = hostname");
+        let loaded = store
+            .resolve_saved_view(investigation.id, "HOSTS")
+            .expect("resolve")
+            .expect("present");
+        assert_eq!(loaded.id, view.id);
+        let data = store.load_investigation(investigation.id).expect("load");
+        assert!(
+            data.audit
+                .iter()
+                .any(|entry| entry.kind == AuditKind::SavedViewUpdated)
+        );
+        store
+            .delete_saved_view(investigation.id, &view.id.to_string())
+            .expect("delete by id");
+        assert!(
+            store
+                .resolve_saved_view(investigation.id, "hosts")
+                .expect("resolve")
+                .is_none()
         );
     }
 }
