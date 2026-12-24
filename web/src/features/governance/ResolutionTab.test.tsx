@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../../api/client";
-import type { EntityMergeRecord, ResolutionSuggestionView } from "../../api/types";
+import type { EntityMergeView, ResolutionSuggestionView } from "../../api/types";
 import { ResolutionTab } from "./ResolutionTab";
 
 const suggestion: ResolutionSuggestionView = {
@@ -61,7 +61,7 @@ const suggestion: ResolutionSuggestionView = {
   ],
 };
 
-const mergeRecord: EntityMergeRecord = {
+const mergeRecord: EntityMergeView = {
   id: "m1",
   investigation_id: "c1",
   kept_entity_id: "e1",
@@ -92,39 +92,62 @@ const mergeRecord: EntityMergeRecord = {
   reason: "analyst confirmed same host",
   merged_by: "analyst",
   merged_at: "2024-01-03T12:00:00Z",
-};
-
-const unmergedRecord: EntityMergeRecord = {
-  ...mergeRecord,
-  id: "m2",
-  unmerged_at: "2024-01-04T00:00:00Z",
-  unmerged_by: "analyst",
-  unmerge_reason: "false positive",
+  status: "active",
+  survivor: {
+    id: "e1",
+    reference: "E-1",
+    kind: "domain",
+    value: "example.com",
+    label: "Example",
+    provenance: "collected",
+  },
+  actor: "analyst",
+  created_at: "2024-01-03T12:00:00Z",
 };
 
 function createClient(overrides: Partial<ApiClient> = {}): ApiClient {
   return {
     listResolutionSuggestions: vi.fn(async () => ({ suggestions: [suggestion] })),
-    listEntityMerges: vi.fn(async () => ({ merges: [mergeRecord, unmergedRecord] })),
-    unmergeResolution: vi.fn(async () => ({
-      merge: { ...mergeRecord, unmerged_at: "2024-01-05T00:00:00Z", unmerged_by: "analyst" },
-      restored_entity: mergeRecord.absorbed_entity,
+    listMerges: vi.fn(async () => ({ merges: [mergeRecord] })),
+    listEntities: vi.fn(async () => ({
+      entities: [
+        {
+          id: "e1",
+          investigation_id: "c1",
+          seq: 1,
+          kind: "domain",
+          value: "example.com",
+          label: "Example",
+          notes: "",
+          provenance: "collected",
+          fields: [],
+          source_ids: [],
+          created_at: "2024-01-01T00:00:00Z",
+          updated_at: "2024-01-01T00:00:00Z",
+        },
+        {
+          id: "e2",
+          investigation_id: "c1",
+          seq: 2,
+          kind: "hostname",
+          value: "EXAMPLE.COM",
+          label: "",
+          notes: "",
+          provenance: "external",
+          fields: [],
+          source_ids: [],
+          created_at: "2024-01-01T00:00:00Z",
+          updated_at: "2024-01-02T00:00:00Z",
+        },
+      ],
     })),
-    mergeResolution: vi.fn(async () => ({
-      resolution: {
-        id: "r1",
-        investigation_id: "c1",
-        seq: 1,
-        canonical_id: "e1",
-        constituent_ids: ["e1", "e2"],
-        status: "active",
-        reason: "same host",
-        created_by: "analyst",
-        created_at: "2024-01-03T00:00:00Z",
-        property_writes: [],
-        source_writes: [],
-      },
-      conflicts: suggestion.conflicts,
+    mergeEntities: vi.fn(async () => ({
+      merge: mergeRecord,
+      survivor: mergeRecord.survivor,
+    })),
+    unmergeEntities: vi.fn(async () => ({
+      merge: { ...mergeRecord, status: "unmerged" as const, unmerged_at: "2024-01-05T00:00:00Z" },
+      restored_entity: mergeRecord.absorbed_entity,
     })),
     rejectResolution: vi.fn(async () => ({
       investigation_id: "c1",
@@ -138,54 +161,32 @@ function createClient(overrides: Partial<ApiClient> = {}): ApiClient {
 }
 
 describe("ResolutionTab", () => {
-  it("shows evidence and conflicts, then confirms a merge", async () => {
+  it("shows evidence and conflicts, then opens Compare & Merge from a suggestion", async () => {
     const user = userEvent.setup();
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-    const onSelectEntity = vi.fn();
     const client = createClient();
-    render(
-      <ResolutionTab client={client} caseId="c1" onSelectEntity={onSelectEntity} />,
-    );
+    render(<ResolutionTab client={client} caseId="c1" onSelectEntity={vi.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("suggestion-rule")).toHaveTextContent(
-        "same_canonical_value",
-      );
+      expect(screen.getByTestId("suggestion-e1:e2")).toBeInTheDocument();
     });
-    expect(screen.getByTestId("evidence-list")).toHaveTextContent("domain_or_hostname");
+    expect(screen.getByTestId("evidence-list")).toHaveTextContent("example.com");
     expect(screen.getByTestId("conflict-panel")).toHaveTextContent("Alice");
-    expect(screen.getByTestId("conflict-panel")).toHaveTextContent("Bob");
 
-    await user.click(screen.getByTestId("open-entity-e2"));
-    expect(onSelectEntity).toHaveBeenCalledWith("e2");
-
-    await user.click(screen.getByTestId("survivor-e2"));
-    await user.click(screen.getByTestId("confirm-merge-e1:e2"));
+    await user.click(screen.getByTestId("compare-merge-e1:e2"));
     await waitFor(() => {
-      expect(client.mergeResolution).toHaveBeenCalledWith("c1", {
-        entity_ids: ["e1", "e2"],
-        canonical_id: "e2",
-        reason: "shared hostname/domain value",
-      });
+      expect(screen.getByTestId("merge-compare-drawer")).toBeInTheDocument();
     });
-    expect(confirmSpy).toHaveBeenCalled();
-    confirmSpy.mockRestore();
+    expect(screen.getByTestId("compare-survivor")).toHaveValue("e1");
+    expect(screen.getByTestId("compare-absorbed")).toHaveValue("e2");
+    expect(screen.getByTestId("compare-reason")).toHaveValue("shared hostname/domain value");
   });
 
   it("marks a pair as not-same without merging", async () => {
     const user = userEvent.setup();
-    const client = createClient({
-      listResolutionSuggestions: vi
-        .fn()
-        .mockResolvedValueOnce({ suggestions: [suggestion] })
-        .mockResolvedValueOnce({ suggestions: [] }),
-      listEntityMerges: vi
-        .fn()
-        .mockResolvedValue({ merges: [mergeRecord, unmergedRecord] }),
-    });
+    const client = createClient();
     render(<ResolutionTab client={client} caseId="c1" onSelectEntity={vi.fn()} />);
-    await waitFor(() => expect(screen.getByTestId("suggestion-e1:e2")).toBeInTheDocument());
 
+    await waitFor(() => expect(screen.getByTestId("mark-not-same-e1:e2")).toBeInTheDocument());
     await user.click(screen.getByTestId("mark-not-same-e1:e2"));
     await waitFor(() => {
       expect(client.rejectResolution).toHaveBeenCalledWith("c1", {
@@ -194,59 +195,19 @@ describe("ResolutionTab", () => {
         reason: "not the same identity",
       });
     });
-    await waitFor(() => {
-      expect(screen.getByTestId("resolution-banner")).toHaveTextContent("not-same");
-    });
-    expect(client.mergeResolution).not.toHaveBeenCalled();
+    expect(client.mergeEntities).not.toHaveBeenCalled();
   });
 
-  it("renders merge ledger with status badges", async () => {
+  it("embeds the merge ledger studio with status badges", async () => {
     const client = createClient();
     render(<ResolutionTab client={client} caseId="c1" onSelectEntity={vi.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("merge-ledger-panel")).toBeInTheDocument();
+      expect(screen.getByTestId("merge-ledger-studio")).toBeInTheDocument();
     });
-    expect(screen.getByTestId("merge-row-m1")).toHaveTextContent("analyst confirmed same host");
+    await waitFor(() => {
+      expect(screen.getByTestId("merge-row-m1")).toHaveTextContent("analyst confirmed same host");
+    });
     expect(screen.getByTestId("merge-status-m1")).toHaveTextContent("ACTIVE");
-    expect(screen.getByTestId("merge-status-m2")).toHaveTextContent("UNMERGED");
-    expect(screen.getByTestId("merge-row-m2")).toHaveTextContent("false positive");
-    expect(screen.getByTestId("unmerge-m1")).toBeInTheDocument();
-    expect(screen.queryByTestId("unmerge-m2")).not.toBeInTheDocument();
-  });
-
-  it("confirms unmerge via inline panel and refreshes data", async () => {
-    const user = userEvent.setup();
-    const listMerges = vi
-      .fn()
-      .mockResolvedValueOnce({ merges: [mergeRecord] })
-      .mockResolvedValueOnce({ merges: [{ ...mergeRecord, unmerged_at: "2024-01-05T00:00:00Z" }] });
-    const listSuggestions = vi
-      .fn()
-      .mockResolvedValue({ suggestions: [suggestion] });
-    const client = createClient({
-      listEntityMerges: listMerges,
-      listResolutionSuggestions: listSuggestions,
-    });
-    render(<ResolutionTab client={client} caseId="c1" onSelectEntity={vi.fn()} />);
-
-    await waitFor(() => expect(screen.getByTestId("unmerge-m1")).toBeInTheDocument());
-    await user.click(screen.getByTestId("unmerge-m1"));
-    expect(screen.getByTestId("unmerge-confirm-m1")).toBeInTheDocument();
-
-    await user.type(screen.getByTestId("unmerge-reason-m1"), "split identities");
-    await user.click(screen.getByTestId("unmerge-confirm-btn-m1"));
-
-    await waitFor(() => {
-      expect(client.unmergeResolution).toHaveBeenCalledWith("c1", {
-        merge_id: "m1",
-        reason: "split identities",
-      });
-    });
-    await waitFor(() => {
-      expect(listMerges).toHaveBeenCalledTimes(2);
-      expect(listSuggestions).toHaveBeenCalledTimes(2);
-    });
-    expect(screen.getByTestId("resolution-banner")).toHaveTextContent("Restored absorbed");
   });
 });

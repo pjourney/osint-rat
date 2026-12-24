@@ -1088,12 +1088,84 @@
     "/v1/investigations/{id}/resolutions/merges": {
       "get": {
         "summary": "List immutable merge ledger rows (newest first)",
-        "description": "Returns entity_merges records for the investigation with Active/Unmerged status derived from unmerged_at.",
+        "description": "Returns enriched entity_merges views (status, survivor chip, actor/created_at aliases). Alias of GET /v1/investigations/{id}/merges.",
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
         "responses": {
-          "200": { "description": "{ merges: EntityMergeRecord[] }" },
+          "200": { "description": "{ merges: EntityMergeView[] }" },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/merges": {
+      "get": {
+        "summary": "List immutable merge ledger rows (newest first)",
+        "description": "Deterministic V17 entity_merges ledger for the investigation. Each row includes survivor ref/label, absorbed snapshot, reason, created_at/actor aliases, unmerged_at/unmerge_reason, and status active|unmerged. Human-confirmed merges only — never auto-populated.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "{ merges: EntityMergeView[] }" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      },
+      "post": {
+        "summary": "Human-confirmed pairwise reversible merge",
+        "description": "Accepts survivor_id + absorbed_id (UUID or short ref) and a required non-empty analyst rationale. Executes Store::resolve_entities transactionally and returns 201 with the created V17 ledger row plus updated survivor summary. Never auto-invoked. Same-entity → 400; missing entity → 404.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["survivor_id", "absorbed_id", "reason"],
+                "properties": {
+                  "survivor_id": { "type": "string" },
+                  "absorbed_id": { "type": "string" },
+                  "reason": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "{ merge: EntityMergeView, survivor: ObjectSummary }" },
+          "400": { "description": "Blank reason, same-entity pair, or invalid body" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
+          "404": { "description": "Unknown investigation or entity" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/merges/{merge_id}/unmerge": {
+      "post": {
+        "summary": "Safe transactional unmerge by merge id path",
+        "description": "Requires a non-empty analyst rationale. Calls Store::unmerge_entity_merge; restores absorbed entity + assertions; never deletes the ledger row. Already-unmerged / LIFO → 409; unknown merge → 404.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "merge_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["reason"],
+                "properties": {
+                  "reason": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "{ merge: EntityMergeView, restored_entity }" },
+          "400": { "description": "Blank reason or invalid merge_id UUID" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
+          "404": { "description": "Unknown investigation or merge" },
+          "409": { "description": "Already unmerged or LIFO/downstream absorb guard" }
         }
       }
     },

@@ -419,6 +419,13 @@ export default function App() {
         run: () => openGovernanceTab("resolution"),
       },
       {
+        id: "gov:merges",
+        label: "Open Merge Ledger & Safe Unmerge Studio",
+        hint: "governance · reversible entity merges",
+        group: "Governance",
+        run: () => openGovernanceTab("merges"),
+      },
+      {
         id: "gov:schema",
         label: "Open Schema & Conformance Studio",
         hint: "governance · ontology schema",

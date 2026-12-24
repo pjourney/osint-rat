@@ -1,29 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ApiClient } from "../../api/client";
 import type {
-  AbsorbedEntitySnapshot,
-  EntityMergeRecord,
   MatchEvidence,
   ObjectSummary,
   PropertyConflict,
   ResolutionSuggestionView,
 } from "../../api/types";
-import { deriveEntityMergeStatus } from "../../api/types";
 import { ProvenanceBadge } from "../../components/ProvenanceBadge";
+import {
+  MergeLedgerPanel,
+  prefillFromSuggestion,
+  type MergeComparePrefill,
+} from "../merges";
 
 type Props = {
   client: ApiClient;
   caseId: string;
   onSelectEntity: (entityId: string) => void;
 };
-
-function snapshotKindLabel(snapshot: AbsorbedEntitySnapshot): string {
-  return typeof snapshot.kind === "string" ? snapshot.kind : snapshot.kind.other;
-}
-
-function formatEntityId(id: string): string {
-  return id.length > 8 ? `${id.slice(0, 8)}…` : id;
-}
 
 function evidenceLine(evidence: MatchEvidence): string {
   switch (evidence.type) {
@@ -125,35 +119,14 @@ function EntityChip({
   );
 }
 
-function MergeStatusBadge({ record }: { record: EntityMergeRecord }) {
-  const status = deriveEntityMergeStatus(record);
-  const label = status === "active" ? "ACTIVE" : "UNMERGED";
-  const isActive = status === "active";
-  return (
-    <span
-      className="mono rounded-[2px] px-1.5 py-[1px] text-[10px] font-semibold uppercase tracking-wide"
-      style={{
-        background: isActive ? "var(--accent-soft)" : "var(--bg-2)",
-        color: isActive ? "var(--accent)" : "var(--text-faint)",
-        border: `1px solid ${isActive ? "var(--accent)" : "var(--border)"}`,
-      }}
-      data-testid={`merge-status-${record.id}`}
-    >
-      {label}
-    </span>
-  );
-}
-
 export function ResolutionTab({ client, caseId, onSelectEntity }: Props) {
   const [suggestions, setSuggestions] = useState<ResolutionSuggestionView[]>([]);
-  const [merges, setMerges] = useState<EntityMergeRecord[]>([]);
   const [survivors, setSurvivors] = useState<Record<string, string>>({});
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
-  const [unmergeTargetId, setUnmergeTargetId] = useState<string | null>(null);
-  const [unmergeReason, setUnmergeReason] = useState("");
+  const [comparePrefill, setComparePrefill] = useState<MergeComparePrefill | null>(null);
 
   const suggestionKey = (suggestion: ResolutionSuggestionView): string =>
     suggestion.entities
@@ -165,12 +138,8 @@ export function ResolutionTab({ client, caseId, onSelectEntity }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const [page, mergePage] = await Promise.all([
-        client.listResolutionSuggestions(caseId),
-        client.listEntityMerges(caseId),
-      ]);
+      const page = await client.listResolutionSuggestions(caseId);
       setSuggestions(page.suggestions);
-      setMerges(mergePage.merges);
       setSurvivors((prev) => {
         const next = { ...prev };
         for (const suggestion of page.suggestions) {
@@ -195,72 +164,24 @@ export function ResolutionTab({ client, caseId, onSelectEntity }: Props) {
     void reload();
   }, [reload]);
 
-  const onConfirmMerge = async (suggestion: ResolutionSuggestionView) => {
+  const onCompareAndMerge = (suggestion: ResolutionSuggestionView) => {
     const key = suggestionKey(suggestion);
-    const canonicalId = survivors[key] ?? suggestion.entities[0]?.id;
-    if (!canonicalId || suggestion.entities.length < 2) {
+    const survivorId = survivors[key] ?? suggestion.entities[0]?.id;
+    if (!survivorId) {
       setError("pick a survivor entity");
       return;
     }
-    const labels = suggestion.entities
-      .map((entity) => entity.reference || entity.label || entity.value)
-      .join(" + ");
-    const confirmed = window.confirm(
-      `Confirm merge of ${labels} into survivor ${canonicalId.slice(0, 8)}…?\n\nThis writes a resolution bag and cannot be undone without an explicit unresolve.`,
-    );
-    if (!confirmed) {
+    const prefill = prefillFromSuggestion(suggestion, survivorId);
+    if (!prefill) {
+      setError("suggestion needs two entities");
       return;
     }
-    setBusy(true);
+    if (reason.trim()) {
+      prefill.reason = reason.trim();
+    }
+    setComparePrefill(prefill);
     setError(null);
     setBanner(null);
-    try {
-      const result = await client.mergeResolution(caseId, {
-        entity_ids: suggestion.entities.map((entity) => entity.id),
-        canonical_id: canonicalId,
-        reason: reason.trim() || suggestion.reason,
-      });
-      setBanner(
-        `Merged into ${result.resolution.canonical_id.slice(0, 8)}… (${result.conflicts.length} conflict key(s) preserved)`,
-      );
-      setReason("");
-      await reload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "merge failed");
-      setBusy(false);
-    }
-  };
-
-  const onStartUnmerge = (mergeId: string) => {
-    setUnmergeTargetId(mergeId);
-    setUnmergeReason("");
-    setError(null);
-  };
-
-  const onCancelUnmerge = () => {
-    setUnmergeTargetId(null);
-    setUnmergeReason("");
-  };
-
-  const onConfirmUnmerge = async (record: EntityMergeRecord) => {
-    setBusy(true);
-    setError(null);
-    setBanner(null);
-    try {
-      const result = await client.unmergeResolution(caseId, {
-        merge_id: record.id,
-        reason: unmergeReason.trim() || undefined,
-      });
-      setBanner(
-        `Restored absorbed entity ${formatEntityId(result.restored_entity.id)} (${snapshotKindLabel(result.restored_entity)})`,
-      );
-      setUnmergeTargetId(null);
-      setUnmergeReason("");
-      await reload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "unmerge failed");
-      setBusy(false);
-    }
   };
 
   const onMarkNotSame = async (suggestion: ResolutionSuggestionView) => {
@@ -419,11 +340,11 @@ export function ResolutionTab({ client, caseId, onSelectEntity }: Props) {
                   type="button"
                   className="rounded-[3px] px-3 py-1.5 text-[12px] font-medium"
                   style={{ background: "var(--accent)", color: "#f4f8ff" }}
-                  onClick={() => void onConfirmMerge(suggestion)}
+                  onClick={() => onCompareAndMerge(suggestion)}
                   disabled={busy}
-                  data-testid={`confirm-merge-${key}`}
+                  data-testid={`compare-merge-${key}`}
                 >
-                  Confirm Merge
+                  Compare &amp; Merge…
                 </button>
                 <button
                   type="button"
@@ -440,140 +361,15 @@ export function ResolutionTab({ client, caseId, onSelectEntity }: Props) {
           );
         })}
       </ul>
-      <section
-        className="flex min-h-0 flex-col overflow-hidden"
-        data-testid="merge-ledger-panel"
-      >
-        <div
-          className="border-b px-4 py-2"
-          style={{ borderColor: "var(--border)", background: "var(--bg-1)" }}
-        >
-          <h3 className="text-[12px] font-semibold uppercase tracking-wider">
-            Merge Ledger
-          </h3>
-          <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-            Immutable pairwise absorbs — safe unmerge restores the absorbed entity.
-          </p>
-        </div>
-        <ul className="min-h-0 flex-1 overflow-auto" data-testid="merge-ledger-list">
-          {merges.length === 0 && !busy && (
-            <li className="px-4 py-6 text-[12px]" style={{ color: "var(--text-faint)" }}>
-              No recorded merges yet.
-            </li>
-          )}
-          {merges.map((record) => {
-            const absorbed = record.absorbed_entity;
-            const confirming = unmergeTargetId === record.id;
-            const isActive = deriveEntityMergeStatus(record) === "active";
-            return (
-              <li
-                key={record.id}
-                className="border-b px-4 py-3"
-                style={{ borderColor: "var(--border)" }}
-                data-testid={`merge-row-${record.id}`}
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <MergeStatusBadge record={record} />
-                  <span
-                    className="mono text-[10px]"
-                    style={{ color: "var(--text-faint)" }}
-                  >
-                    {new Date(record.merged_at).toLocaleString()}
-                  </span>
-                </div>
-                <div className="mt-2 text-[12px]">
-                  <span className="mono font-medium" data-testid={`kept-${record.id}`}>
-                    {formatEntityId(record.kept_entity_id)}
-                  </span>
-                  <span className="mx-1.5" style={{ color: "var(--text-faint)" }}>
-                    ↔
-                  </span>
-                  <span className="mono font-medium" data-testid={`absorbed-${record.id}`}>
-                    {formatEntityId(record.absorbed_entity_id)}
-                  </span>
-                </div>
-                <div
-                  className="mt-1 mono text-[11px]"
-                  style={{ color: "var(--text-muted)" }}
-                >
-                  {snapshotKindLabel(absorbed)} · {absorbed.canonical_value || absorbed.label}
-                </div>
-                <div className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  {record.reason}
-                </div>
-                <div
-                  className="mt-1 text-[10px]"
-                  style={{ color: "var(--text-faint)" }}
-                >
-                  by {record.merged_by}
-                </div>
-                {isActive && !confirming && (
-                  <button
-                    type="button"
-                    className="mt-2 rounded-[3px] px-2.5 py-1 text-[11px] font-medium"
-                    style={{ border: "1px solid var(--danger)", color: "var(--danger)" }}
-                    onClick={() => onStartUnmerge(record.id)}
-                    disabled={busy}
-                    data-testid={`unmerge-${record.id}`}
-                  >
-                    Unmerge
-                  </button>
-                )}
-                {confirming && (
-                  <div
-                    className="mt-2 space-y-2 rounded-[3px] border px-2 py-2"
-                    style={{ borderColor: "var(--danger)", background: "var(--bg-2)" }}
-                    data-testid={`unmerge-confirm-${record.id}`}
-                  >
-                    <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                      Restore{" "}
-                      <span className="mono">{formatEntityId(record.absorbed_entity_id)}</span> and
-                      reverse repointed assertions for this absorb?
-                    </p>
-                    <input
-                      className="w-full rounded-[3px] border bg-transparent px-2 py-1 text-[11px]"
-                      style={{ borderColor: "var(--border)" }}
-                      placeholder="Optional unmerge reason"
-                      value={unmergeReason}
-                      onChange={(event) => setUnmergeReason(event.target.value)}
-                      data-testid={`unmerge-reason-${record.id}`}
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        className="rounded-[3px] px-2.5 py-1 text-[11px] font-medium"
-                        style={{ background: "var(--danger)", color: "#f4f8ff" }}
-                        onClick={() => void onConfirmUnmerge(record)}
-                        disabled={busy}
-                        data-testid={`unmerge-confirm-btn-${record.id}`}
-                      >
-                        Confirm Unmerge
-                      </button>
-                      <button
-                        type="button"
-                        className="rounded-[3px] px-2.5 py-1 text-[11px]"
-                        style={{ border: "1px solid var(--border)" }}
-                        onClick={onCancelUnmerge}
-                        disabled={busy}
-                        data-testid={`unmerge-cancel-${record.id}`}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
-                {!isActive && record.unmerge_reason && (
-                  <div
-                    className="mt-2 text-[10px] italic"
-                    style={{ color: "var(--text-faint)" }}
-                  >
-                    Unmerged: {record.unmerge_reason}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+      <section className="flex min-h-0 flex-col overflow-hidden" data-testid="merge-ledger-panel">
+        <MergeLedgerPanel
+          client={client}
+          caseId={caseId}
+          comparePrefill={comparePrefill}
+          onComparePrefillConsumed={() => setComparePrefill(null)}
+          onSelectEntity={onSelectEntity}
+          embedded
+        />
       </section>
       </div>
     </div>

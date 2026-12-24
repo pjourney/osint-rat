@@ -9,19 +9,20 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::model::{
-    AgentAction, BridgesReport, CentralityReport, CentralitySort, ChangedProperty,
-    CoOccurrenceOptions, CoOccurrenceReport, CollectorSnapshot, CollectorSnapshotFilter,
-    CommonNeighborsReport, CommunityReport, ComponentsReport, Confidence, CyclesOptions,
-    CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES, DeltaError,
-    EgoDiffOptions, EgoDiffReport, Entity, EntityKind, InvestigationData, LinkPredictError,
-    LinkPredictOptions, LinkPredictionReport, Marking, MatchEvidence, MotifError, MotifsOptions,
-    MotifsReport, ObjectExplorerPivotSummary, ObjectExplorerView, ObjectView, OntologySchema,
-    OqlEvalContext, OqlMatch, PageKind, PageRankParams, PathDirection, PatternOfLifeOptions,
-    PatternOfLifeReport, PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport,
-    PropertyConflict, Proposal, ProposalStatus, Provenance, RefKind, Relationship,
-    SchemaConformanceReport, SchemaValidationOptions, SearchAroundQuery, SearchAroundResult,
-    SearchItemKind, ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis,
-    TemporalQuery, Timestamp, WatchCondition, WatchEvaluationReport, Workspace, build_match_query,
+    AbsorbedEntitySnapshot, AgentAction, BridgesReport, CentralityReport, CentralitySort,
+    ChangedProperty, CoOccurrenceOptions, CoOccurrenceReport, CollectorSnapshot,
+    CollectorSnapshotFilter, CommonNeighborsReport, CommunityReport, ComponentsReport, Confidence,
+    CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
+    DeltaError, EgoDiffOptions, EgoDiffReport, Entity, EntityKind, EntityMergeRecord,
+    EntityMergeStatus, InvestigationData, LinkPredictError, LinkPredictOptions,
+    LinkPredictionReport, Marking, MatchEvidence, MotifError, MotifsOptions, MotifsReport,
+    ObjectExplorerPivotSummary, ObjectExplorerView, ObjectView, OntologySchema, OqlEvalContext,
+    OqlMatch, PageKind, PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport,
+    PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport, PropertyConflict, Proposal,
+    ProposalStatus, Provenance, RefKind, Relationship, SchemaConformanceReport,
+    SchemaValidationOptions, SearchAroundQuery, SearchAroundResult, SearchItemKind,
+    ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery,
+    Timestamp, UnmergeResult, WatchCondition, WatchEvaluationReport, Workspace, build_match_query,
     build_object_explorer_for_entity, build_schema_conformance_report, case_overlaps,
     centrality_report, co_occurrence_report, common_neighbors, connected_components,
     cross_case_matrix, cross_case_overlaps, detect_communities, detect_cycles, detect_motifs,
@@ -84,6 +85,34 @@ pub struct ResolutionSuggestionView {
     pub evidence: Vec<MatchEvidence>,
     pub conflicts: Vec<PropertyConflict>,
     pub entities: Vec<ObjectSummary>,
+}
+
+/// Enriched V17 merge ledger row for API / Merge Studio consumers.
+///
+/// Flattens [`EntityMergeRecord`] and adds derived `status`, survivor chip metadata, and
+/// analyst-facing `actor` / `created_at` aliases. Never invents auto-merge state.
+#[derive(Clone, Debug, Serialize)]
+pub struct EntityMergeView {
+    #[serde(flatten)]
+    pub record: EntityMergeRecord,
+    pub status: EntityMergeStatus,
+    pub survivor: ObjectSummary,
+    pub actor: String,
+    pub created_at: Timestamp,
+}
+
+/// Result of an explicit pairwise merge via `POST …/merges`.
+#[derive(Clone, Debug, Serialize)]
+pub struct MergeEntitiesResult {
+    pub merge: EntityMergeView,
+    pub survivor: ObjectSummary,
+}
+
+/// Result of a safe unmerge with an enriched ledger row.
+#[derive(Clone, Debug, Serialize)]
+pub struct UnmergeEntitiesResult {
+    pub merge: EntityMergeView,
+    pub restored_entity: AbsorbedEntitySnapshot,
 }
 
 /// Parses a user-supplied `--kind` / `?kind=` filter. Typos are errors, not `Other`.
@@ -531,6 +560,64 @@ pub fn resolution_suggestion_views(workspace: &Workspace) -> Vec<ResolutionSugge
             }
         })
         .collect()
+}
+
+/// Build enriched merge-ledger views (newest first; caller supplies that order).
+pub fn entity_merge_views(
+    workspace: &Workspace,
+    merges: &[EntityMergeRecord],
+) -> Vec<EntityMergeView> {
+    merges
+        .iter()
+        .map(|record| entity_merge_view(workspace, record))
+        .collect()
+}
+
+/// Enrich one ledger row with survivor chip metadata and derived status.
+pub fn entity_merge_view(workspace: &Workspace, record: &EntityMergeRecord) -> EntityMergeView {
+    let survivor = survivor_summary(workspace, record);
+    EntityMergeView {
+        status: record.status(),
+        survivor: survivor.clone(),
+        actor: record.merged_by.clone(),
+        created_at: record.merged_at,
+        record: record.clone(),
+    }
+}
+
+/// Map a store unmerge result onto the enriched API shape.
+pub fn unmerge_entities_result(
+    workspace: &Workspace,
+    result: UnmergeResult,
+) -> UnmergeEntitiesResult {
+    UnmergeEntitiesResult {
+        merge: entity_merge_view(workspace, &result.merge),
+        restored_entity: result.restored_entity,
+    }
+}
+
+fn survivor_summary(workspace: &Workspace, record: &EntityMergeRecord) -> ObjectSummary {
+    if let Some(entity) = workspace.entity(record.kept_entity_id) {
+        return object_summary(
+            workspace,
+            entity.id,
+            entity.kind.as_str(),
+            &entity.value,
+            entity.display_name(),
+            entity.provenance.as_str(),
+        );
+    }
+    ObjectSummary {
+        id: record.kept_entity_id,
+        reference: workspace
+            .ref_of(record.kept_entity_id)
+            .map(|reference| reference.to_string())
+            .unwrap_or_default(),
+        kind: String::new(),
+        value: String::new(),
+        label: String::new(),
+        provenance: String::new(),
+    }
 }
 
 /// Stores Actions as pending proposals. Does not apply them.
