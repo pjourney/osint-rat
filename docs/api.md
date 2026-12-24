@@ -47,6 +47,9 @@ token = ""
 | `GET` | `/v1/investigations/{id}/graph/bridges?as_of=…` | Bridges and articulation points |
 | `GET` | `/v1/investigations/{id}/graph/centrality?top=&directed=&as_of=&known_at=&max_marking=` | PageRank, betweenness, k-core (optional marking ceiling) |
 | `GET` | `/v1/investigations/{id}/graph/communities?min_size=&as_of=&known_at=&max_marking=` | Deterministic Label Propagation communities + modularity |
+| `GET` | `/v1/investigations/{id}/graph/motifs?min_star_degree=&min_shared_pivots=&limit=&as_of=&known_at=&max_marking=` | Triangles / stars / shared-pivot bicliques. Out-of-range bounds → **400** |
+| `GET` | `/v1/investigations/{id}/graph/cycles?directed=&undirected=&max_len=&limit=&as_of=&known_at=&max_marking=` | Bounded simple cycles (directed default). `max_len` outside 2..=8 or `limit` outside 1..=500 → **400** |
+| `GET` | `/v1/investigations/{id}/graph/ego-diff?entity=&from=&to=&depth=&axis=&known_at=&max_marking=` | Bi-temporal ego-network diff. Invalid RFC3339, `from > to`, bad depth/axis → **400**; unknown entity → **404** |
 | `GET` | `/v1/investigations/{id}/analytics/pattern-of-life?entity_id=&tz_offset_minutes=&bucket_secs=&z_threshold=&as_of=&max_marking=` | Cadence / quiet gaps / burst anomalies. `bucket_secs=0` or `> MAX_BUCKET_SECS` (~100y), bad `tz_offset_minutes`, or non-positive/NaN `z_threshold` → **400** |
 | `GET` | `/v1/investigations/{id}/analytics/co-occurrence?window_secs=&min_count=&limit=&as_of=&max_marking=` | Temporal co-occurrence pairs (analytical lead only; never auto-links). `window_secs=0` or `> MAX_WINDOW_SECS` (~100y) → **400** |
 | `GET` | `/v1/investigations/{id}/graph/diff?from=…&to=…&known_at=…` | Bi-temporal graph/property diff |

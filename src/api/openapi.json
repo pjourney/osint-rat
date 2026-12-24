@@ -321,6 +321,68 @@
         }
       }
     },
+    "/v1/investigations/{id}/graph/motifs": {
+      "get": {
+        "summary": "Structural motifs (triangles, stars, shared-pivot bicliques)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "min_star_degree", "in": "query", "schema": { "type": "integer", "minimum": 2, "maximum": 10000, "default": 3 } },
+          { "name": "min_shared_pivots", "in": "query", "schema": { "type": "integer", "minimum": 2, "maximum": 1000, "default": 2 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 50 }, "description": "Max motifs per family" },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" }, "description": "TLP ceiling; redacts before analysis" }
+        ],
+        "responses": {
+          "200": { "description": "Motifs report (analytical; deterministic ordering)" },
+          "400": { "description": "Out-of-range parameters or invalid as_of / known_at / max_marking" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/graph/cycles": {
+      "get": {
+        "summary": "Bounded simple cycle detection with canonical deduplication",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "directed", "in": "query", "schema": { "type": "boolean", "default": true } },
+          { "name": "undirected", "in": "query", "schema": { "type": "boolean" }, "description": "When true, undirected cycles of length ≥ 3" },
+          { "name": "max_len", "in": "query", "schema": { "type": "integer", "minimum": 2, "maximum": 8, "default": 5 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 50 } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" }, "description": "TLP ceiling; redacts before analysis" }
+        ],
+        "responses": {
+          "200": { "description": "Cycles report (visit-budget safe on dense graphs)" },
+          "400": { "description": "Out-of-range parameters or invalid as_of / known_at / max_marking" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/graph/ego-diff": {
+      "get": {
+        "summary": "Bi-temporal ego-network diff for a seed entity",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "entity", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Seed entity UUID, short ref, or unique value" },
+          { "name": "from", "in": "query", "required": true, "schema": { "type": "string", "format": "date-time" } },
+          { "name": "to", "in": "query", "required": true, "schema": { "type": "string", "format": "date-time" } },
+          { "name": "depth", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 6, "default": 2 } },
+          { "name": "axis", "in": "query", "schema": { "type": "string", "enum": ["valid_time", "transaction_time"], "default": "valid_time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" }, "description": "Shared transaction-time ceiling when axis=valid_time" },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" }, "description": "TLP ceiling; redacts before analysis" }
+        ],
+        "responses": {
+          "200": { "description": "EgoDiff report with added/removed entities/relationships and changed assertions" },
+          "400": { "description": "Invalid timestamps (including from > to), depth, axis, or max_marking" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or entity" }
+        }
+      }
+    },
     "/v1/investigations/{id}/diff": {
       "get": {
         "summary": "Diff two passive collector snapshots (time-window or source/run)",

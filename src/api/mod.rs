@@ -20,19 +20,22 @@ use crate::config::{ApiConfig, DEFAULT_API_BIND};
 use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
-    AchMatrix, AgentAction, CoOccurrenceOptions, CorroborationReport, DEFAULT_BUCKET_SECS,
-    DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_MIN_CO_OCCURRENCES, DEFAULT_WINDOW_SECS,
-    DEFAULT_Z_THRESHOLD, InvestigationData, MAX_BUCKET_SECS, MAX_TZ_OFFSET_MINUTES,
-    MAX_WINDOW_SECS, MIN_TZ_OFFSET_MINUTES, Marking, ObjectView, OntologySchema,
+    AchMatrix, AgentAction, CoOccurrenceOptions, CorroborationReport, CyclesOptions,
+    DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
+    DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES,
+    DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD,
+    EgoDiffOptions, InvestigationData, MAX_BUCKET_SECS, MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS,
+    MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions, ObjectView, OntologySchema,
     PatternOfLifeOptions, Proposal, SavedView, SchemaValidationOptions, SnapshotDelta,
-    SnapshotDeltaOptions, TemporalQuery, Timestamp, Workspace, ach_matrix,
+    SnapshotDeltaOptions, TemporalAxis, TemporalQuery, Timestamp, Workspace, ach_matrix,
     analyze_corroboration_as_of, diff_graph_as_of, redact_investigation, snapshot_as_of,
     validate_investigation_schema, validate_schema_definition,
 };
 use crate::query::{
     SearchAroundView, bridges_view, centrality_view, co_occurrence_view, common_neighbors_view,
-    communities_view, components_view, delta_error_is_not_found, effective_view_marking,
-    list_objects, object_view_for_ref, parse_entity_seed, pattern_of_life_view, pivot_lookup_view,
+    communities_view, components_view, cycles_view, delta_error_is_not_found,
+    effective_view_marking, ego_diff_view, list_objects, motif_error_is_not_found, motifs_view,
+    object_view_for_ref, parse_entity_seed, pattern_of_life_view, pivot_lookup_view,
     pivot_overlaps_view, propose_actions, resolution_suggestion_views, run_oql_view,
     search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
 };
@@ -190,6 +193,18 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
         .route(
             "/v1/investigations/{id}/graph/diff",
             get(graph_diff_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/graph/motifs",
+            get(graph_motifs_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/graph/cycles",
+            get(graph_cycles_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/graph/ego-diff",
+            get(graph_ego_diff_handler),
         )
         .route("/v1/investigations/{id}/diff", get(snapshot_diff_handler))
         .route(
@@ -809,6 +824,38 @@ struct GraphDiffQuery {
     known_at: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct GraphMotifsQuery {
+    min_star_degree: Option<usize>,
+    min_shared_pivots: Option<usize>,
+    limit: Option<usize>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+    max_marking: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GraphCyclesQuery {
+    directed: Option<bool>,
+    undirected: Option<bool>,
+    max_len: Option<usize>,
+    limit: Option<usize>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+    max_marking: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GraphEgoDiffQuery {
+    entity: String,
+    from: String,
+    to: String,
+    depth: Option<usize>,
+    axis: Option<String>,
+    known_at: Option<String>,
+    max_marking: Option<String>,
+}
+
 fn parse_rfc3339_query(raw: &str, name: &str) -> ApiResult<Timestamp> {
     DateTime::parse_from_rfc3339(raw.trim())
         .map(|parsed| parsed.with_timezone(&Utc).trunc_subsecs(3))
@@ -1117,6 +1164,136 @@ async fn graph_diff_handler(
     let from = TemporalQuery::new(parse_rfc3339_query(&query.from, "from")?, known_at);
     let to = TemporalQuery::new(parse_rfc3339_query(&query.to, "to")?, known_at);
     Ok(Json(diff_graph_as_of(&data, from, to)))
+}
+
+async fn graph_motifs_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<GraphMotifsQuery>,
+) -> ApiResult<Json<crate::query::MotifsReportView>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
+    let max_marking = match query.max_marking.as_deref() {
+        None => None,
+        Some(raw) => Some(Marking::parse(raw).map_err(|error| {
+            ApiError::bad_request(color_eyre::eyre::eyre!("invalid max_marking: {error}"))
+        })?),
+    };
+    let options = MotifsOptions {
+        min_star_degree: query.min_star_degree.unwrap_or(DEFAULT_MIN_STAR_DEGREE),
+        min_shared_pivots: query.min_shared_pivots.unwrap_or(DEFAULT_MIN_SHARED_PIVOTS),
+        max_motifs: query.limit.unwrap_or(DEFAULT_MAX_MOTIFS),
+        max_marking,
+    };
+    let report = motifs_view(&workspace, options).map_err(|error| {
+        if motif_error_is_not_found(&error) {
+            ApiError::not_found(color_eyre::eyre::eyre!("{error}"))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!("{error}"))
+        }
+    })?;
+    Ok(Json(report))
+}
+
+async fn graph_cycles_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<GraphCyclesQuery>,
+) -> ApiResult<Json<crate::query::CyclesReportView>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
+    let max_marking = match query.max_marking.as_deref() {
+        None => None,
+        Some(raw) => Some(Marking::parse(raw).map_err(|error| {
+            ApiError::bad_request(color_eyre::eyre::eyre!("invalid max_marking: {error}"))
+        })?),
+    };
+    let directed = if query.undirected == Some(true) {
+        false
+    } else {
+        query.directed.unwrap_or(true)
+    };
+    let options = CyclesOptions {
+        directed,
+        max_cycle_len: query.max_len.unwrap_or(DEFAULT_MAX_CYCLE_LEN),
+        max_cycles: query.limit.unwrap_or(DEFAULT_MAX_CYCLES),
+        step_budget: DEFAULT_CYCLE_STEP_BUDGET,
+        max_marking,
+    };
+    let report = cycles_view(&workspace, options).map_err(|error| {
+        if motif_error_is_not_found(&error) {
+            ApiError::not_found(color_eyre::eyre::eyre!("{error}"))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!("{error}"))
+        }
+    })?;
+    Ok(Json(report))
+}
+
+async fn graph_ego_diff_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<GraphEgoDiffQuery>,
+) -> ApiResult<Json<crate::query::EgoDiffReportView>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    let max_marking = match query.max_marking.as_deref() {
+        None => None,
+        Some(raw) => Some(Marking::parse(raw).map_err(|error| {
+            ApiError::bad_request(color_eyre::eyre::eyre!("invalid max_marking: {error}"))
+        })?),
+    };
+    let axis = match query.axis.as_deref() {
+        Some(raw) => TemporalAxis::parse(raw)
+            .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!("{error}")))?,
+        None => TemporalAxis::ValidTime,
+    };
+    let options = EgoDiffOptions {
+        entity_id: Uuid::nil(),
+        from: parse_rfc3339_query(&query.from, "from")?,
+        to: parse_rfc3339_query(&query.to, "to")?,
+        depth: query.depth.unwrap_or(DEFAULT_EGO_DEPTH),
+        axis,
+        known_at: query
+            .known_at
+            .as_deref()
+            .map(|value| parse_rfc3339_query(value, "known_at"))
+            .transpose()?,
+        max_marking,
+    };
+    let report = ego_diff_view(&workspace, &query.entity, options).map_err(|error| {
+        let text = error.to_string();
+        if text.contains("unknown entity") || text.contains("no entity") {
+            ApiError::not_found(error)
+        } else {
+            ApiError::bad_request(error)
+        }
+    })?;
+    Ok(Json(report))
 }
 
 #[derive(Debug, Deserialize)]
@@ -2280,6 +2457,105 @@ mod tests {
             .await
             .expect("as_of ok");
         assert_eq!(as_of_ok.status(), reqwest::StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn graph_motifs_cycles_ego_diff_endpoints() {
+        let store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let motifs = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/motifs?limit=10&min_star_degree=2"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("motifs");
+        assert_eq!(motifs.status(), reqwest::StatusCode::OK);
+        let motifs_body: serde_json::Value =
+            serde_json::from_slice(&motifs.bytes().await.expect("bytes")).expect("json");
+        assert!(motifs_body["triangles"].is_array(), "{motifs_body}");
+        assert!(motifs_body["stars"].is_array(), "{motifs_body}");
+        let motifs_bad = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/motifs?min_star_degree=1"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("motifs bad");
+        assert_eq!(motifs_bad.status(), reqwest::StatusCode::BAD_REQUEST);
+        let cycles = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/cycles?directed=true&max_len=5&limit=10"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("cycles");
+        assert_eq!(cycles.status(), reqwest::StatusCode::OK);
+        let cycles_bad = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/cycles?max_len=99"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("cycles bad");
+        assert_eq!(cycles_bad.status(), reqwest::StatusCode::BAD_REQUEST);
+        let ego = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/ego-diff?entity=E-1&from=2024-01-01T00:00:00Z&to=2024-12-01T00:00:00Z&depth=2"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("ego");
+        assert_eq!(ego.status(), reqwest::StatusCode::OK);
+        let ego_body: serde_json::Value =
+            serde_json::from_slice(&ego.bytes().await.expect("bytes")).expect("json");
+        assert!(ego_body["counts"].is_object(), "{ego_body}");
+        let ego_bad_range = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/ego-diff?entity=E-1&from=2024-12-01T00:00:00Z&to=2024-01-01T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("ego bad range");
+        assert_eq!(ego_bad_range.status(), reqwest::StatusCode::BAD_REQUEST);
+        let ego_bad_ts = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/ego-diff?entity=E-1&from=yesterday&to=2024-01-01T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("ego bad ts");
+        assert_eq!(ego_bad_ts.status(), reqwest::StatusCode::BAD_REQUEST);
+        let ego_missing = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/ego-diff?entity=missing&from=2024-01-01T00:00:00Z&to=2024-12-01T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("ego missing");
+        assert_eq!(ego_missing.status(), reqwest::StatusCode::NOT_FOUND);
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/graph/motifs"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

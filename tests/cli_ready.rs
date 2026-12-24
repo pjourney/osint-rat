@@ -301,6 +301,100 @@ fn graph_pattern_of_life_and_co_occurrence_json() {
 }
 
 #[test]
+fn graph_motifs_cycles_ego_diff_json_and_validation() {
+    let (_dir, config, data) = sandbox();
+    import_demo(&config, &data);
+    let motifs = run(
+        &config,
+        &data,
+        &[
+            "--json",
+            "graph",
+            "motifs",
+            "Example Corp",
+            "--min-star-degree",
+            "2",
+            "--limit",
+            "25",
+        ],
+    );
+    assert!(motifs.status.success(), "{}", stderr(&motifs));
+    let motifs_json: serde_json::Value = serde_json::from_str(&stdout(&motifs)).expect("motifs");
+    assert!(motifs_json["triangles"].is_array(), "{motifs_json}");
+    assert!(motifs_json["stars"].is_array(), "{motifs_json}");
+    assert!(motifs_json["shared_pivots"].is_array(), "{motifs_json}");
+    let motifs_bad = run(
+        &config,
+        &data,
+        &["graph", "motifs", "Example Corp", "--min-star-degree", "1"],
+    );
+    assert!(!motifs_bad.status.success());
+    let cycles = run(
+        &config,
+        &data,
+        &[
+            "--json",
+            "graph",
+            "cycles",
+            "Example Corp",
+            "--undirected",
+            "--max-len",
+            "5",
+            "--limit",
+            "25",
+        ],
+    );
+    assert!(cycles.status.success(), "{}", stderr(&cycles));
+    let cycles_json: serde_json::Value = serde_json::from_str(&stdout(&cycles)).expect("cycles");
+    assert_eq!(cycles_json["directed"], false);
+    assert!(cycles_json["cycles"].is_array(), "{cycles_json}");
+    let cycles_bad = run(
+        &config,
+        &data,
+        &["graph", "cycles", "Example Corp", "--max-len", "99"],
+    );
+    assert!(!cycles_bad.status.success());
+    let ego = run(
+        &config,
+        &data,
+        &[
+            "--json",
+            "graph",
+            "ego-diff",
+            "Example Corp",
+            "E-1",
+            "--from",
+            "2020-01-01T00:00:00Z",
+            "--to",
+            "2030-01-01T00:00:00Z",
+            "--depth",
+            "2",
+        ],
+    );
+    assert!(ego.status.success(), "{}", stderr(&ego));
+    let ego_json: serde_json::Value = serde_json::from_str(&stdout(&ego)).expect("ego");
+    assert!(ego_json["counts"].is_object(), "{ego_json}");
+    assert!(ego_json["seed"].is_object(), "{ego_json}");
+    let ego_bad = run(
+        &config,
+        &data,
+        &[
+            "graph",
+            "ego-diff",
+            "Example Corp",
+            "E-1",
+            "--from",
+            "2030-01-01T00:00:00Z",
+            "--to",
+            "2020-01-01T00:00:00Z",
+        ],
+    );
+    assert!(!ego_bad.status.success());
+    let doctor = run(&config, &data, &["--json", "doctor"]);
+    assert!(doctor.status.success(), "{}", stderr(&doctor));
+}
+
+#[test]
 fn config_json_returns_paths() {
     let (_dir, config, data) = sandbox();
     let output = run(&config, &data, &["--json", "config"]);
