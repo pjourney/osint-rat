@@ -101,6 +101,8 @@ import type {
   AssertionConflictStudioView,
   ReleaseReadinessQuery,
   ReleaseReadinessView,
+  CaseCompareQuery,
+  CaseCompareView,
   EvidenceVaultView,
   BulkTriageRequest,
   BulkTriageView,
@@ -1701,6 +1703,38 @@ export class ApiClient {
     const suffix = params.toString();
     return this.getJson<ReleaseReadinessView>(
       `/v1/investigations/${encodeURIComponent(id)}/readiness/studio${suffix ? `?${suffix}` : ""}`,
+      signal,
+    );
+  }
+
+  async getCaseCompareStudio(
+    id: string,
+    otherId: string,
+    query: CaseCompareQuery = {},
+    signal?: AbortSignal,
+  ): Promise<CaseCompareView> {
+    const params = new URLSearchParams();
+    if (query.marking_ceiling) {
+      params.set("marking_ceiling", query.marking_ceiling);
+    }
+    if (query.max_marking) {
+      params.set("max_marking", query.max_marking);
+    }
+    if (query.match_mode) {
+      params.set("match_mode", query.match_mode);
+    }
+    if (query.entity_kind) {
+      params.set("entity_kind", query.entity_kind);
+    }
+    if (query.q) {
+      params.set("q", query.q);
+    }
+    if (query.limit !== undefined) {
+      params.set("limit", String(query.limit));
+    }
+    const suffix = params.toString();
+    return this.getJson<CaseCompareView>(
+      `/v1/investigations/${encodeURIComponent(id)}/compare-case/${encodeURIComponent(otherId)}/studio${suffix ? `?${suffix}` : ""}`,
       signal,
     );
   }

@@ -978,6 +978,7 @@ export type AppView =
   | "evidenceVault"
   | "assertionConflicts"
   | "releaseReadiness"
+  | "caseCompare"
   | "blueprints"
   | "auditChain";
 
@@ -4385,4 +4386,111 @@ export interface ReleaseReadinessQuery {
   target_marking?: Marking;
   marking_ceiling?: Marking;
   max_marking?: Marking;
+}
+
+export type CaseCompareMatchMode = "exact" | "normalized" | "identifier";
+
+export type CaseCompareMatchReason = "same_id" | "canonical_label" | "shared_identifier";
+
+export type CaseCompareDiffKind = "conflict" | "left_only" | "right_only";
+
+export interface CaseCompareAttributeDiff {
+  key: string;
+  left_value?: string | null;
+  right_value?: string | null;
+  diff_kind: CaseCompareDiffKind;
+}
+
+export interface CaseCompareEntitySide {
+  id: string;
+  kind: string;
+  label: string;
+  value: string;
+  marking: Marking;
+  provenance: string;
+  provenance_badge: string;
+  confidence: string;
+  degree: number;
+}
+
+export interface CaseCompareMatchedPair {
+  match_reason: CaseCompareMatchReason;
+  left: CaseCompareEntitySide;
+  right: CaseCompareEntitySide;
+  attribute_diffs: CaseCompareAttributeDiff[];
+  divergent: boolean;
+}
+
+export interface CaseCompareExclusiveEntity {
+  entity: CaseCompareEntitySide;
+}
+
+export interface CaseCompareSharedEvidence {
+  match_key: string;
+  match_kind: string;
+  left_id: string;
+  right_id: string;
+  left_title: string;
+  right_title: string;
+  left_provenance: string;
+  right_provenance: string;
+  left_provenance_badge: string;
+  right_provenance_badge: string;
+  left_nato_grade?: string | null;
+  right_nato_grade?: string | null;
+  content_hash?: string | null;
+  canonical_uri?: string | null;
+}
+
+export interface CaseCompareKindBreakdown {
+  kind: string;
+  shared: number;
+  left_only: number;
+  right_only: number;
+}
+
+export interface CaseCompareKpis {
+  left_entity_count: number;
+  right_entity_count: number;
+  shared_entity_count: number;
+  left_only_entity_count: number;
+  right_only_entity_count: number;
+  divergent_entity_count: number;
+  total_attribute_conflicts: number;
+  shared_evidence_count: number;
+  entity_jaccard_pct: number;
+  evidence_jaccard_pct: number;
+  kind_breakdown: CaseCompareKindBreakdown[];
+}
+
+export interface CaseCompareView {
+  left_investigation_id: string;
+  right_investigation_id: string;
+  left_investigation_name: string;
+  right_investigation_name: string;
+  left_marking: Marking;
+  right_marking: Marking;
+  marking_ceiling?: Marking | null;
+  match_mode: CaseCompareMatchMode;
+  entity_kind?: string | null;
+  q?: string | null;
+  limit: number;
+  truncated: boolean;
+  kpis: CaseCompareKpis;
+  matched: CaseCompareMatchedPair[];
+  left_only: CaseCompareExclusiveEntity[];
+  right_only: CaseCompareExclusiveEntity[];
+  shared_evidence: CaseCompareSharedEvidence[];
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
+}
+
+export interface CaseCompareQuery {
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
+  match_mode?: CaseCompareMatchMode;
+  entity_kind?: string;
+  q?: string;
+  limit?: number;
 }
