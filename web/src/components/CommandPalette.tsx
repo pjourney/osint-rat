@@ -26,9 +26,9 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "ontology", label: "Open Ontology Explorer", hint: "entities" },
   { id: "audit", label: "Open Audit & Custody Log", hint: "hash chain" },
   { id: "graph", label: "Switch to Graph Workbench", hint: "link analysis" },
-  { id: "ach", label: "ACH (coming soon)", hint: "UI PR 3" },
-  { id: "oql", label: "OQL (coming soon)", hint: "UI PR 3" },
-  { id: "intel", label: "Intel (coming soon)", hint: "UI PR 2" },
+  { id: "ach", label: "Open ACH Matrix", hint: "competing hypotheses" },
+  { id: "oql", label: "Open OQL Console", hint: "saved views" },
+  { id: "intel", label: "Open Pattern-of-Life & Pivot", hint: "analytics" },
   { id: "governance", label: "Governance (coming soon)", hint: "UI PR 4" },
 ];
 

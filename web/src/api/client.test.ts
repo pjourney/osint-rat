@@ -98,6 +98,78 @@ describe("ApiClient", () => {
     expect(actual.entry_count).toBe(2);
   });
 
+  it("calls ACH, OQL, analytics, and pivot contracts", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/hypotheses/matrix")) {
+        return new Response(JSON.stringify({ hypotheses: [], evidence: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.endsWith("/oql") && init?.method === "POST") {
+        return new Response(JSON.stringify({ matches: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.includes("/analytics/pattern-of-life")) {
+        return new Response(
+          JSON.stringify({
+            entity_id: null,
+            tz_offset_minutes: 0,
+            observation_count: 0,
+            hour_of_day: Array(24).fill(0),
+            day_of_week: Array(7).fill(0),
+            hour_of_week: Array.from({ length: 7 }, () => Array(24).fill(0)),
+            peak_hours: [],
+            peak_days: [],
+            active_span: null,
+            cadence_entropy_bits: 0,
+            quiet_gaps: [],
+            bursts: [],
+            analytical_lead_only: true,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.includes("/pivot/overlaps")) {
+        return new Response(JSON.stringify({ min_cases: 2, shared_keys: 0, clusters: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const client = new ApiClient({ token: "secret", fetchImpl: fetchImpl as unknown as typeof fetch });
+    await client.getAchMatrix("case");
+    await client.evaluateOql("case", { query: "kind = domain" });
+    await client.patternOfLife("case", { entityId: "e1" });
+    await client.pivotOverlaps({ caseId: "case", maxMarking: "tlp:green" });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/hypotheses/matrix",
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/oql",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ query: "kind = domain" }),
+      }),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining("/analytics/pattern-of-life?entity_id=e1"),
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining("/v1/pivot/overlaps?"),
+      expect.any(Object),
+    );
+  });
+
   it("calls graph path and ego-diff with query contracts", async () => {
     const fetchImpl = vi.fn(async (url: string) => {
       if (String(url).includes("/graph/path")) {

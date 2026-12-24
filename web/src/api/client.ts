@@ -1,21 +1,39 @@
 import type {
+  AchMatrix,
   AssertionsResponse,
   AuditListResponse,
   AuditVerifyReport,
   BridgesReport,
   CentralityReport,
   CommunityReport,
+  CoOccurrenceReport,
+  CorroborationReport,
   CyclesReport,
   EgoDiffReport,
   EntitiesResponse,
   Entity,
+  EvidenceKind,
+  EvidenceStance,
+  EvidenceWeight,
   EventsResponse,
   FindingsResponse,
   HypothesesResponse,
+  Hypothesis,
+  HypothesisEvidence,
+  HypothesisEvidenceResponse,
+  HypothesisStatus,
   Investigation,
   InvestigationsResponse,
+  Marking,
   MotifsReport,
+  OqlResponse,
+  PatternOfLifeReport,
+  PivotLookupReport,
+  PivotReport,
   RelationshipsResponse,
+  RunViewResponse,
+  SavedView,
+  SavedViewsResponse,
   SearchAroundView,
   SearchPage,
   ShortestPathsReport,
@@ -107,6 +125,275 @@ export class ApiClient {
     return this.getJson<HypothesesResponse>(
       `/v1/investigations/${encodeURIComponent(id)}/hypotheses`,
     );
+  }
+
+  async getAchMatrix(id: string): Promise<AchMatrix> {
+    return this.getJson<AchMatrix>(
+      `/v1/investigations/${encodeURIComponent(id)}/hypotheses/matrix`,
+    );
+  }
+
+  async listHypothesisEvidence(id: string): Promise<HypothesisEvidenceResponse> {
+    return this.getJson<HypothesisEvidenceResponse>(
+      `/v1/investigations/${encodeURIComponent(id)}/hypotheses/evidence`,
+    );
+  }
+
+  async createHypothesis(
+    id: string,
+    body: { title: string; statement?: string; marking?: Marking },
+  ): Promise<Hypothesis> {
+    return this.sendJson<Hypothesis>(
+      `/v1/investigations/${encodeURIComponent(id)}/hypotheses`,
+      "POST",
+      body,
+    );
+  }
+
+  async updateHypothesisStatus(
+    id: string,
+    hypothesisId: string,
+    status: HypothesisStatus,
+  ): Promise<Hypothesis> {
+    return this.sendJson<Hypothesis>(
+      `/v1/investigations/${encodeURIComponent(id)}/hypotheses/${encodeURIComponent(hypothesisId)}`,
+      "PATCH",
+      { status },
+    );
+  }
+
+  async scoreHypothesisEvidence(
+    id: string,
+    hypothesisId: string,
+    body: {
+      evidence_kind: EvidenceKind;
+      evidence_id: string;
+      stance: EvidenceStance;
+      weight?: EvidenceWeight;
+      rationale?: string;
+    },
+  ): Promise<HypothesisEvidence> {
+    return this.sendJson<HypothesisEvidence>(
+      `/v1/investigations/${encodeURIComponent(id)}/hypotheses/${encodeURIComponent(hypothesisId)}/evidence`,
+      "PUT",
+      body,
+    );
+  }
+
+  async unlinkHypothesisEvidence(
+    id: string,
+    hypothesisId: string,
+    evidenceKind: EvidenceKind,
+    evidenceId: string,
+  ): Promise<HypothesisEvidence> {
+    const params = new URLSearchParams();
+    params.set("evidence_kind", evidenceKind);
+    params.set("evidence_id", evidenceId);
+    return this.sendJson<HypothesisEvidence>(
+      `/v1/investigations/${encodeURIComponent(id)}/hypotheses/${encodeURIComponent(hypothesisId)}/evidence?${params}`,
+      "DELETE",
+    );
+  }
+
+  async getCorroboration(
+    id: string,
+    options: { maxMarking?: Marking; asOf?: string; knownAt?: string } = {},
+  ): Promise<CorroborationReport> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<CorroborationReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/corroboration${suffix}`,
+    );
+  }
+
+  async evaluateOql(
+    id: string,
+    body: { query: string; as_of?: string; known_at?: string; max_marking?: Marking },
+  ): Promise<OqlResponse> {
+    return this.sendJson<OqlResponse>(
+      `/v1/investigations/${encodeURIComponent(id)}/oql`,
+      "POST",
+      body,
+    );
+  }
+
+  async listViews(id: string): Promise<SavedViewsResponse> {
+    return this.getJson<SavedViewsResponse>(
+      `/v1/investigations/${encodeURIComponent(id)}/views`,
+    );
+  }
+
+  async saveView(
+    id: string,
+    body: {
+      name: string;
+      query: string;
+      description?: string;
+      default_max_marking?: Marking;
+    },
+  ): Promise<SavedView> {
+    return this.sendJson<SavedView>(
+      `/v1/investigations/${encodeURIComponent(id)}/views`,
+      "POST",
+      body,
+    );
+  }
+
+  async runView(
+    id: string,
+    name: string,
+    options: { asOf?: string; knownAt?: string; maxMarking?: Marking } = {},
+  ): Promise<RunViewResponse> {
+    const params = new URLSearchParams();
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<RunViewResponse>(
+      `/v1/investigations/${encodeURIComponent(id)}/views/${encodeURIComponent(name)}/run${suffix}`,
+    );
+  }
+
+  async deleteView(id: string, name: string): Promise<SavedView> {
+    return this.sendJson<SavedView>(
+      `/v1/investigations/${encodeURIComponent(id)}/views/${encodeURIComponent(name)}`,
+      "DELETE",
+    );
+  }
+
+  async patternOfLife(
+    id: string,
+    options: {
+      entityId?: string;
+      tzOffsetMinutes?: number;
+      bucketSecs?: number;
+      zThreshold?: number;
+      asOf?: string;
+      knownAt?: string;
+      maxMarking?: Marking;
+    } = {},
+  ): Promise<PatternOfLifeReport> {
+    const params = new URLSearchParams();
+    if (options.entityId) {
+      params.set("entity_id", options.entityId);
+    }
+    if (options.tzOffsetMinutes !== undefined) {
+      params.set("tz_offset_minutes", String(options.tzOffsetMinutes));
+    }
+    if (options.bucketSecs !== undefined) {
+      params.set("bucket_secs", String(options.bucketSecs));
+    }
+    if (options.zThreshold !== undefined) {
+      params.set("z_threshold", String(options.zThreshold));
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<PatternOfLifeReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/analytics/pattern-of-life${suffix}`,
+    );
+  }
+
+  async coOccurrence(
+    id: string,
+    options: {
+      windowSecs?: number;
+      minCount?: number;
+      limit?: number;
+      asOf?: string;
+      knownAt?: string;
+      maxMarking?: Marking;
+    } = {},
+  ): Promise<CoOccurrenceReport> {
+    const params = new URLSearchParams();
+    if (options.windowSecs !== undefined) {
+      params.set("window_secs", String(options.windowSecs));
+    }
+    if (options.minCount !== undefined) {
+      params.set("min_count", String(options.minCount));
+    }
+    if (options.limit !== undefined) {
+      params.set("limit", String(options.limit));
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<CoOccurrenceReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/analytics/co-occurrence${suffix}`,
+    );
+  }
+
+  async pivotLookup(
+    value: string,
+    options: { kind?: string; maxMarking?: Marking } = {},
+  ): Promise<PivotLookupReport> {
+    const params = new URLSearchParams();
+    params.set("value", value);
+    if (options.kind) {
+      params.set("kind", options.kind);
+    }
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    return this.getJson<PivotLookupReport>(`/v1/pivot/lookup?${params}`);
+  }
+
+  async pivotOverlaps(
+    options: {
+      caseId?: string;
+      kind?: string;
+      minCases?: number;
+      limit?: number;
+      maxMarking?: Marking;
+    } = {},
+  ): Promise<PivotReport> {
+    const params = new URLSearchParams();
+    if (options.caseId) {
+      params.set("case_id", options.caseId);
+    }
+    if (options.kind) {
+      params.set("kind", options.kind);
+    }
+    if (options.minCases !== undefined) {
+      params.set("min_cases", String(options.minCases));
+    }
+    if (options.limit !== undefined) {
+      params.set("limit", String(options.limit));
+    }
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<PivotReport>(`/v1/pivot/overlaps${suffix}`);
   }
 
   async search(
@@ -368,23 +655,40 @@ export class ApiClient {
   }
 
   private async getJson<T>(path: string): Promise<T> {
+    return this.sendJson<T>(path, "GET");
+  }
+
+  private async sendJson<T>(
+    path: string,
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+    body?: unknown,
+  ): Promise<T> {
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      Authorization: `Bearer ${this.token}`,
+    };
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
     const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${this.token}`,
-      },
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!response.ok) {
       let message = `request failed (${response.status})`;
       try {
-        const body = (await response.json()) as { error?: string };
-        if (body.error) {
-          message = body.error;
+        const payload = (await response.json()) as { error?: string };
+        if (payload.error) {
+          message = payload.error;
         }
       } catch {
         // keep status message
       }
       throw new ApiError(response.status, message);
+    }
+    if (response.status === 204) {
+      return undefined as T;
     }
     return (await response.json()) as T;
   }

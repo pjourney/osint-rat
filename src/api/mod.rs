@@ -7,7 +7,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use color_eyre::eyre::{Result, WrapErr, bail};
 use serde::Deserialize;
@@ -24,13 +24,14 @@ use crate::model::{
     CyclesOptions, DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET,
     DEFAULT_EGO_DEPTH, DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS,
     DEFAULT_MIN_CO_OCCURRENCES, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
-    DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, EgoDiffOptions, InvestigationData, MAX_BUCKET_SECS,
-    MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions,
-    ObjectView, OntologySchema, PatternOfLifeOptions, Proposal, SavedView, SchemaValidationOptions,
-    SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery, Timestamp, WatchCondition,
-    WatchEvaluationReport, WatchRule, WatchSeverity, Workspace, ach_matrix,
-    analyze_corroboration_as_of, diff_graph_as_of, redact_investigation, snapshot_as_of,
-    validate_investigation_schema, validate_schema_definition,
+    DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, EgoDiffOptions, EvidenceKind, EvidenceStance,
+    EvidenceWeight, Hypothesis, HypothesisEvidence, HypothesisStatus, InvestigationData,
+    MAX_BUCKET_SECS, MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS, MIN_TZ_OFFSET_MINUTES, Marking,
+    MotifsOptions, ObjectView, OntologySchema, PatternOfLifeOptions, Proposal, Provenance,
+    SavedView, SchemaValidationOptions, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis,
+    TemporalQuery, Timestamp, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity,
+    Workspace, ach_matrix, analyze_corroboration_as_of, diff_graph_as_of, redact_investigation,
+    snapshot_as_of, validate_investigation_schema, validate_schema_definition,
 };
 use crate::query::{
     SearchAroundView, bridges_view, centrality_view, co_occurrence_view, common_neighbors_view,
@@ -41,7 +42,7 @@ use crate::query::{
     resolution_suggestion_views, run_oql_view, search_around_view, search_case_view,
     shortest_paths_view, snapshot_delta_view,
 };
-use crate::storage::{SearchPage, Store};
+use crate::storage::{LinkHypothesisEvidence, SearchPage, Store};
 
 const OPENAPI_JSON: &str = include_str!("openapi.json");
 const API_MAX_BODY_BYTES: usize = 1024 * 1024;
@@ -260,11 +261,23 @@ pub fn router_with_ui(
         .route("/v1/investigations/{id}/diff", get(snapshot_diff_handler))
         .route(
             "/v1/investigations/{id}/hypotheses",
-            get(list_hypotheses_handler),
+            get(list_hypotheses_handler).post(create_hypothesis_handler),
         )
         .route(
             "/v1/investigations/{id}/hypotheses/matrix",
             get(hypotheses_matrix_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/hypotheses/evidence",
+            get(list_hypothesis_evidence_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/hypotheses/{hid}",
+            patch(update_hypothesis_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/hypotheses/{hid}/evidence",
+            put(score_hypothesis_evidence_handler).delete(unlink_hypothesis_evidence_handler),
         )
         .route(
             "/v1/investigations/{id}/corroboration",
@@ -1538,6 +1551,102 @@ async fn list_hypotheses_handler(
     Ok(Json(serde_json::json!({ "hypotheses": hypotheses })))
 }
 
+#[derive(Debug, Deserialize)]
+struct CreateHypothesisBody {
+    title: String,
+    #[serde(default)]
+    statement: String,
+    marking: Option<String>,
+}
+
+async fn create_hypothesis_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<CreateHypothesisBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<Hypothesis>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let marking = match body.marking.as_deref() {
+        None => Marking::Unmarked,
+        Some(raw) => Marking::parse(raw)
+            .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+    };
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let hypothesis = store
+        .add_hypothesis(
+            investigation.id,
+            &body.title,
+            &body.statement,
+            marking,
+            Provenance::Analyst,
+        )
+        .map_err(|error| {
+            let message = error.to_string();
+            if message.contains("cannot modify") || message.contains("reader") {
+                ApiError::forbidden(error)
+            } else {
+                ApiError::bad_request(error)
+            }
+        })?;
+    Ok((StatusCode::CREATED, Json(hypothesis)))
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateHypothesisBody {
+    status: String,
+}
+
+async fn update_hypothesis_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, hid)): Path<(String, String)>,
+    body: Result<Json<UpdateHypothesisBody>, JsonRejection>,
+) -> ApiResult<Json<Hypothesis>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let status = HypothesisStatus::require(&body.status)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let hypothesis_id = Uuid::parse_str(hid.trim())
+        .map_err(|_| ApiError::bad_request(color_eyre::eyre::eyre!("invalid hypothesis id")))?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let hypothesis = store
+        .set_hypothesis_status(investigation.id, hypothesis_id, status)
+        .map_err(|error| {
+            let message = error.to_string();
+            if message.contains("does not exist") || message.contains("does not belong") {
+                ApiError::not_found(error)
+            } else if message.contains("cannot modify") || message.contains("reader") {
+                ApiError::forbidden(error)
+            } else {
+                ApiError::bad_request(error)
+            }
+        })?;
+    Ok(Json(hypothesis))
+}
+
+async fn list_hypothesis_evidence_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let evidence = store
+        .list_hypothesis_evidence(investigation.id)
+        .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::json!({ "evidence": evidence })))
+}
+
 async fn hypotheses_matrix_handler(
     headers: HeaderMap,
     State(state): State<ApiState>,
@@ -1555,6 +1664,108 @@ async fn hypotheses_matrix_handler(
         &data.hypotheses,
         &data.hypothesis_evidence,
     )))
+}
+
+#[derive(Debug, Deserialize)]
+struct ScoreHypothesisEvidenceBody {
+    evidence_kind: String,
+    evidence_id: String,
+    stance: String,
+    weight: Option<String>,
+    #[serde(default)]
+    rationale: String,
+}
+
+async fn score_hypothesis_evidence_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, hid)): Path<(String, String)>,
+    body: Result<Json<ScoreHypothesisEvidenceBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<HypothesisEvidence>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let hypothesis_id = Uuid::parse_str(hid.trim())
+        .map_err(|_| ApiError::bad_request(color_eyre::eyre::eyre!("invalid hypothesis id")))?;
+    let evidence_kind = EvidenceKind::require(&body.evidence_kind)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let evidence_id = Uuid::parse_str(body.evidence_id.trim())
+        .map_err(|_| ApiError::bad_request(color_eyre::eyre::eyre!("invalid evidence_id")))?;
+    let stance = EvidenceStance::require(&body.stance)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let weight = match body.weight.as_deref() {
+        None => EvidenceWeight::Medium,
+        Some(raw) => EvidenceWeight::require(raw)
+            .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+    };
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let link = store
+        .score_hypothesis_evidence(
+            investigation.id,
+            LinkHypothesisEvidence {
+                hypothesis_id,
+                evidence_kind,
+                evidence_id,
+                stance,
+                weight,
+                rationale: body.rationale,
+                provenance: Provenance::Analyst,
+            },
+        )
+        .map_err(|error| {
+            let message = error.to_string();
+            if message.contains("does not exist") || message.contains("does not belong") {
+                ApiError::not_found(error)
+            } else if message.contains("cannot modify") || message.contains("reader") {
+                ApiError::forbidden(error)
+            } else {
+                ApiError::bad_request(error)
+            }
+        })?;
+    Ok((StatusCode::OK, Json(link)))
+}
+
+#[derive(Debug, Deserialize)]
+struct UnlinkHypothesisEvidenceQuery {
+    evidence_kind: String,
+    evidence_id: String,
+}
+
+async fn unlink_hypothesis_evidence_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, hid)): Path<(String, String)>,
+    Query(query): Query<UnlinkHypothesisEvidenceQuery>,
+) -> ApiResult<Json<HypothesisEvidence>> {
+    authorize(&headers, &state.token)?;
+    let hypothesis_id = Uuid::parse_str(hid.trim())
+        .map_err(|_| ApiError::bad_request(color_eyre::eyre::eyre!("invalid hypothesis id")))?;
+    let evidence_kind = EvidenceKind::require(&query.evidence_kind)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let evidence_id = Uuid::parse_str(query.evidence_id.trim())
+        .map_err(|_| ApiError::bad_request(color_eyre::eyre::eyre!("invalid evidence_id")))?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let link = store
+        .unlink_hypothesis_evidence(investigation.id, hypothesis_id, evidence_kind, evidence_id)
+        .map_err(|error| {
+            let message = error.to_string();
+            if message.contains("does not exist")
+                || message.contains("does not belong")
+                || message.contains("is not linked")
+            {
+                ApiError::not_found(error)
+            } else if message.contains("cannot modify") || message.contains("reader") {
+                ApiError::forbidden(error)
+            } else {
+                ApiError::bad_request(error)
+            }
+        })?;
+    Ok(Json(link))
 }
 
 #[derive(Debug, Deserialize)]
@@ -3731,6 +3942,131 @@ mod tests {
             .await
             .expect("list");
         assert_eq!(list.status(), reqwest::StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn hypothesis_write_routes_create_score_and_unlink() {
+        let store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let source_id = store
+            .load_investigation(id)
+            .expect("load")
+            .sources
+            .first()
+            .expect("source")
+            .id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let created = client
+            .post(format!("{base}/v1/investigations/{id}/hypotheses"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "title": "Compromised registrar",
+                    "statement": "Registrar account takeover"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("create");
+        assert_eq!(created.status(), reqwest::StatusCode::CREATED);
+        let hypothesis: Hypothesis =
+            serde_json::from_slice(&created.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(hypothesis.title, "Compromised registrar");
+        assert_eq!(hypothesis.status, HypothesisStatus::Open);
+        let scored = client
+            .put(format!(
+                "{base}/v1/investigations/{id}/hypotheses/{}/evidence",
+                hypothesis.id
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "evidence_kind": "source",
+                    "evidence_id": source_id,
+                    "stance": "supports",
+                    "weight": "high"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("score");
+        assert_eq!(scored.status(), reqwest::StatusCode::OK);
+        let updated = client
+            .put(format!(
+                "{base}/v1/investigations/{id}/hypotheses/{}/evidence",
+                hypothesis.id
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "evidence_kind": "source",
+                    "evidence_id": source_id,
+                    "stance": "refutes",
+                    "weight": "medium"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("rescore");
+        assert_eq!(updated.status(), reqwest::StatusCode::OK);
+        let status = client
+            .patch(format!(
+                "{base}/v1/investigations/{id}/hypotheses/{}",
+                hypothesis.id
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"status":"supported"}"#)
+            .send()
+            .await
+            .expect("status");
+        assert_eq!(status.status(), reqwest::StatusCode::OK);
+        let evidence = client
+            .get(format!("{base}/v1/investigations/{id}/hypotheses/evidence"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("evidence");
+        assert_eq!(evidence.status(), reqwest::StatusCode::OK);
+        let evidence_body: serde_json::Value =
+            serde_json::from_slice(&evidence.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(
+            evidence_body["evidence"][0]["stance"],
+            serde_json::json!("refutes")
+        );
+        let unlinked = client
+            .delete(format!(
+                "{base}/v1/investigations/{id}/hypotheses/{}/evidence?evidence_kind=source&evidence_id={source_id}",
+                hypothesis.id
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("unlink");
+        assert_eq!(unlinked.status(), reqwest::StatusCode::OK);
+        let matrix = client
+            .get(format!("{base}/v1/investigations/{id}/hypotheses/matrix"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("matrix");
+        assert_eq!(matrix.status(), reqwest::StatusCode::OK);
+        let body: AchMatrix =
+            serde_json::from_slice(&matrix.bytes().await.expect("bytes")).expect("json");
+        assert!(body.evidence.is_empty());
     }
 
     #[tokio::test]

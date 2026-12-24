@@ -254,16 +254,229 @@ export interface AssertionsResponse {
   assertions: PropertyAssertion[];
 }
 
+export type HypothesisStatus = "open" | "supported" | "refuted" | "archived";
+
+export type EvidenceKind = "source" | "finding" | "entity" | "event" | "note";
+
+export type EvidenceStance = "supports" | "refutes" | "neutral";
+
+export type EvidenceWeight = "low" | "medium" | "high";
+
+export interface Hypothesis {
+  id: string;
+  investigation_id: string;
+  seq: number;
+  title: string;
+  statement: string;
+  status: HypothesisStatus;
+  marking: Marking;
+  provenance: Provenance;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HypothesisEvidence {
+  id: string;
+  investigation_id: string;
+  hypothesis_id: string;
+  evidence_kind: EvidenceKind;
+  evidence_id: string;
+  stance: EvidenceStance;
+  weight: EvidenceWeight;
+  rationale: string;
+  provenance: Provenance;
+  created_at: string;
+}
+
+export interface AchHypothesisRow {
+  hypothesis_id: string;
+  seq: number;
+  title: string;
+  status: HypothesisStatus;
+  supports_count: number;
+  refutes_count: number;
+  neutral_count: number;
+  inconsistency_score: number;
+  support_score: number;
+  rank: number;
+}
+
+export interface AchEvidenceCell {
+  hypothesis_id: string;
+  stance: EvidenceStance;
+  weight: EvidenceWeight;
+}
+
+export interface AchEvidenceRow {
+  evidence_kind: EvidenceKind;
+  evidence_id: string;
+  diagnostic: boolean;
+  diagnosticity_score: number;
+  cells: AchEvidenceCell[];
+}
+
+export interface AchMatrix {
+  hypotheses: AchHypothesisRow[];
+  evidence: AchEvidenceRow[];
+}
+
 export interface HypothesesResponse {
-  hypotheses: Array<{
-    id: string;
-    investigation_id: string;
-    seq: number;
-    title: string;
-    status: string;
-    provenance: Provenance;
-    created_at: string;
-  }>;
+  hypotheses: Hypothesis[];
+}
+
+export interface HypothesisEvidenceResponse {
+  evidence: HypothesisEvidence[];
+}
+
+export interface OqlMatch {
+  entity_id: string;
+  kind: string;
+  value: string;
+  label: string;
+  degree: number;
+  created_at: string;
+}
+
+export interface OqlResponse {
+  matches: OqlMatch[];
+}
+
+export interface SavedView {
+  id: string;
+  investigation_id: string;
+  name: string;
+  description?: string;
+  query: string;
+  default_max_marking?: Marking | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SavedViewsResponse {
+  views: SavedView[];
+}
+
+export interface RunViewResponse {
+  view: SavedView;
+  matches: OqlMatch[];
+}
+
+export interface ActiveSpan {
+  first: string;
+  last: string;
+  total_observations: number;
+  active_days: number;
+}
+
+export interface QuietGap {
+  start: string;
+  end: string;
+  duration_secs: number;
+}
+
+export interface BurstWindow {
+  bucket_start: string;
+  bucket_end: string;
+  count: number;
+  baseline_mean: number;
+  z_score: number;
+  entity_ids: string[];
+}
+
+export interface PatternOfLifeReport {
+  entity_id: string | null;
+  tz_offset_minutes: number;
+  observation_count: number;
+  hour_of_day: number[];
+  day_of_week: number[];
+  hour_of_week: number[][];
+  peak_hours: number[];
+  peak_days: number[];
+  active_span: ActiveSpan | null;
+  cadence_entropy_bits: number;
+  quiet_gaps: QuietGap[];
+  bursts: BurstWindow[];
+  analytical_lead_only: true;
+}
+
+export interface CoOccurrencePair {
+  entity_a: string;
+  entity_b: string;
+  co_occurrence_count: number;
+  entity_a_count: number;
+  entity_b_count: number;
+  jaccard: number;
+  first_co_occurrence: string;
+  last_co_occurrence: string;
+  min_delta_secs: number;
+  sample_timestamps: string[];
+}
+
+export interface CoOccurrenceReport {
+  window_secs: number;
+  min_co_occurrences: number;
+  pair_count: number;
+  pairs: CoOccurrencePair[];
+  analytical_lead_only: true;
+  never_auto_link: true;
+  never_writes_store: true;
+}
+
+export interface PivotOccurrence {
+  investigation_id: string;
+  investigation_name: string;
+  entity_id: string;
+  entity_seq: number;
+  entity_value: string;
+  entity_label: string;
+}
+
+export interface PivotCluster {
+  kind: string;
+  normalized_value: string;
+  case_count: number;
+  occurrences: PivotOccurrence[];
+}
+
+export interface PivotReport {
+  min_cases: number;
+  shared_keys: number;
+  clusters: PivotCluster[];
+}
+
+export interface PivotLookupReport {
+  value: string;
+  kind: string | null;
+  case_count: number;
+  occurrences: PivotOccurrence[];
+}
+
+export type CorroborationStatus =
+  | "corroborated"
+  | "single_origin_echo"
+  | "uncorroborated";
+
+export interface CorroborationClaim {
+  kind: "assertion" | "finding";
+  claim_key: string;
+  entity_id: string | null;
+  assertion_ids: string[];
+  finding_ids: string[];
+  source_ids: string[];
+  origins: string[];
+  distinct_sources: number;
+  distinct_origins: number;
+  status: CorroborationStatus;
+  strongest_admiralty?: string | null;
+  circular_warnings: string[];
+}
+
+export interface CorroborationReport {
+  claims: CorroborationClaim[];
+  corroborated: number;
+  single_origin_echo: number;
+  uncorroborated: number;
+  circular_warning_count: number;
 }
 
 export type AppView =

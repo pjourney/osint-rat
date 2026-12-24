@@ -378,6 +378,186 @@ impl Store {
         transaction.commit()?;
         Ok(link)
     }
+
+    /// Insert or update an ACH cell (stance/weight/rationale) for interactive scoring.
+    ///
+    /// Does not change schema; updates the existing unique
+    /// `(hypothesis_id, evidence_kind, evidence_id)` row when present.
+    pub fn score_hypothesis_evidence(
+        &mut self,
+        investigation_id: Uuid,
+        input: LinkHypothesisEvidence,
+    ) -> Result<HypothesisEvidence> {
+        Provenance::require(input.provenance.as_str()).map_err(|error| eyre!(error.to_string()))?;
+        self.assert_can_mutate(investigation_id)?;
+        let identity = self.identity.clone();
+        let transaction = self.connection_mut().transaction()?;
+        let hypothesis = hypothesis_by_id(&transaction, input.hypothesis_id)?
+            .ok_or_else(|| eyre!("hypothesis {} does not exist", input.hypothesis_id))?;
+        if hypothesis.investigation_id != investigation_id {
+            bail!("hypothesis does not belong to this investigation");
+        }
+        if !evidence_belongs_to_investigation(
+            &transaction,
+            investigation_id,
+            input.evidence_kind,
+            input.evidence_id,
+        )? {
+            bail!(
+                "evidence {} {} does not belong to this investigation",
+                input.evidence_kind.as_str(),
+                input.evidence_id
+            );
+        }
+        let existing = transaction
+            .query_row(
+                "SELECT id, investigation_id, hypothesis_id, evidence_kind, evidence_id, stance,
+                        weight, rationale, provenance, created_at
+                 FROM hypothesis_evidence
+                 WHERE hypothesis_id = ?1 AND evidence_kind = ?2 AND evidence_id = ?3",
+                params![
+                    id(&input.hypothesis_id),
+                    input.evidence_kind.as_str(),
+                    id(&input.evidence_id)
+                ],
+                map_hypothesis_evidence,
+            )
+            .optional()?;
+        let link = if let Some(previous) = existing.as_ref() {
+            transaction.execute(
+                "UPDATE hypothesis_evidence
+                 SET stance = ?1, weight = ?2, rationale = ?3, provenance = ?4
+                 WHERE id = ?5",
+                params![
+                    input.stance.as_str(),
+                    input.weight.as_str(),
+                    input.rationale,
+                    input.provenance.as_str(),
+                    id(&previous.id),
+                ],
+            )?;
+            HypothesisEvidence {
+                id: previous.id,
+                investigation_id,
+                hypothesis_id: input.hypothesis_id,
+                evidence_kind: input.evidence_kind,
+                evidence_id: input.evidence_id,
+                stance: input.stance,
+                weight: input.weight,
+                rationale: input.rationale,
+                provenance: input.provenance,
+                created_at: previous.created_at,
+            }
+        } else {
+            let link = HypothesisEvidence {
+                id: Uuid::new_v4(),
+                investigation_id,
+                hypothesis_id: input.hypothesis_id,
+                evidence_kind: input.evidence_kind,
+                evidence_id: input.evidence_id,
+                stance: input.stance,
+                weight: input.weight,
+                rationale: input.rationale,
+                provenance: input.provenance,
+                created_at: now(),
+            };
+            insert_hypothesis_evidence_record(&transaction, &link)?;
+            link
+        };
+        let mut details = Fields::new();
+        details.push("evidence_kind", input.evidence_kind.as_str());
+        details.push("stance", input.stance.as_str());
+        details.push("weight", input.weight.as_str());
+        details.push(
+            "mode",
+            if existing.is_some() {
+                "updated"
+            } else {
+                "created"
+            },
+        );
+        append_audit_on(
+            &transaction,
+            investigation_id,
+            &identity,
+            AuditKind::HypothesisEvidenceLinked,
+            &format!(
+                "Scored {} {} on hypothesis {} ({})",
+                input.evidence_kind.as_str(),
+                input.evidence_id,
+                hypothesis.short_ref(),
+                input.stance.as_str()
+            ),
+            details,
+            vec![input.hypothesis_id, input.evidence_id],
+        )?;
+        touch_investigation(&transaction, investigation_id)?;
+        transaction.commit()?;
+        Ok(link)
+    }
+
+    /// Remove an ACH cell so the matrix shows an unscored (`—`) stance.
+    pub fn unlink_hypothesis_evidence(
+        &mut self,
+        investigation_id: Uuid,
+        hypothesis_id: Uuid,
+        evidence_kind: EvidenceKind,
+        evidence_id: Uuid,
+    ) -> Result<HypothesisEvidence> {
+        self.assert_can_mutate(investigation_id)?;
+        let identity = self.identity.clone();
+        let transaction = self.connection_mut().transaction()?;
+        let hypothesis = hypothesis_by_id(&transaction, hypothesis_id)?
+            .ok_or_else(|| eyre!("hypothesis {hypothesis_id} does not exist"))?;
+        if hypothesis.investigation_id != investigation_id {
+            bail!("hypothesis does not belong to this investigation");
+        }
+        let existing = transaction
+            .query_row(
+                "SELECT id, investigation_id, hypothesis_id, evidence_kind, evidence_id, stance,
+                        weight, rationale, provenance, created_at
+                 FROM hypothesis_evidence
+                 WHERE hypothesis_id = ?1 AND evidence_kind = ?2 AND evidence_id = ?3",
+                params![id(&hypothesis_id), evidence_kind.as_str(), id(&evidence_id)],
+                map_hypothesis_evidence,
+            )
+            .optional()?
+            .ok_or_else(|| {
+                eyre!(
+                    "evidence {} {} is not linked to hypothesis {}",
+                    evidence_kind.as_str(),
+                    evidence_id,
+                    hypothesis.short_ref()
+                )
+            })?;
+        if existing.investigation_id != investigation_id {
+            bail!("evidence link does not belong to this investigation");
+        }
+        transaction.execute(
+            "DELETE FROM hypothesis_evidence WHERE id = ?1",
+            params![id(&existing.id)],
+        )?;
+        let mut details = Fields::new();
+        details.push("evidence_kind", evidence_kind.as_str());
+        details.push("stance", existing.stance.as_str());
+        append_audit_on(
+            &transaction,
+            investigation_id,
+            &identity,
+            AuditKind::HypothesisEvidenceLinked,
+            &format!(
+                "Unlinked {} {} from hypothesis {}",
+                evidence_kind.as_str(),
+                evidence_id,
+                hypothesis.short_ref()
+            ),
+            details,
+            vec![hypothesis_id, evidence_id],
+        )?;
+        touch_investigation(&transaction, investigation_id)?;
+        transaction.commit()?;
+        Ok(existing)
+    }
 }
 
 /// Input for linking evidence into a hypothesis ACH cell.
@@ -432,5 +612,65 @@ mod tests {
             error.to_string().contains("does not belong"),
             "unexpected error: {error}"
         );
+    }
+
+    #[test]
+    fn score_updates_existing_ach_cell_without_duplicate() {
+        let mut store = Store::open_in_memory().expect("store");
+        let case = store.create_investigation("Case", "").expect("case");
+        let source = store
+            .add_source(NewSourceRecord {
+                investigation_id: case.id,
+                page_id: None,
+                job_id: None,
+                source: NewSource::collected(SourceKind::Http, "http", "page"),
+            })
+            .expect("source");
+        let hypothesis = store
+            .add_hypothesis(case.id, "H1", "", Marking::Unmarked, Provenance::Analyst)
+            .expect("hypothesis");
+        let first = store
+            .score_hypothesis_evidence(
+                case.id,
+                LinkHypothesisEvidence {
+                    hypothesis_id: hypothesis.id,
+                    evidence_kind: EvidenceKind::Source,
+                    evidence_id: source.id,
+                    stance: EvidenceStance::Supports,
+                    weight: EvidenceWeight::Medium,
+                    rationale: String::new(),
+                    provenance: Provenance::Analyst,
+                },
+            )
+            .expect("score create");
+        let second = store
+            .score_hypothesis_evidence(
+                case.id,
+                LinkHypothesisEvidence {
+                    hypothesis_id: hypothesis.id,
+                    evidence_kind: EvidenceKind::Source,
+                    evidence_id: source.id,
+                    stance: EvidenceStance::Refutes,
+                    weight: EvidenceWeight::High,
+                    rationale: "updated".into(),
+                    provenance: Provenance::Analyst,
+                },
+            )
+            .expect("score update");
+        assert_eq!(first.id, second.id);
+        assert_eq!(second.stance, EvidenceStance::Refutes);
+        assert_eq!(second.weight, EvidenceWeight::High);
+        assert_eq!(second.rationale, "updated");
+        let links = store
+            .list_hypothesis_evidence(case.id)
+            .expect("list evidence");
+        assert_eq!(links.len(), 1);
+        store
+            .unlink_hypothesis_evidence(case.id, hypothesis.id, EvidenceKind::Source, source.id)
+            .expect("unlink");
+        let cleared = store
+            .list_hypothesis_evidence(case.id)
+            .expect("list after unlink");
+        assert!(cleared.is_empty());
     }
 }

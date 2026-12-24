@@ -20,8 +20,11 @@ import { InspectorDrawer } from "./components/InspectorDrawer";
 import { LeftRail } from "./components/LeftRail";
 import { TokenGate } from "./components/TokenGate";
 import { TopBar } from "./components/TopBar";
+import { AchMatrixView } from "./features/ach";
 import { GraphWorkbench } from "./features/graph";
 import type { OverlayFlags } from "./features/graph";
+import { IntelWorkbench } from "./features/intel";
+import { OqlConsole } from "./features/oql";
 import { AuditView } from "./views/AuditView";
 import { OntologyView } from "./views/OntologyView";
 import { OverviewView } from "./views/OverviewView";
@@ -222,7 +225,12 @@ export default function App() {
 
   const inspectorOpen =
     selectedEntityId !== null &&
-    (view === "ontology" || view === "workspace" || view === "graph");
+    (view === "ontology" ||
+      view === "workspace" ||
+      view === "graph" ||
+      view === "ach" ||
+      view === "oql" ||
+      view === "intel");
 
   const graphPaletteActions = useMemo<PaletteItem[]>(
     () => [
@@ -408,25 +416,37 @@ export default function App() {
                 fitRequestToken={fitRequestToken}
               />
             )}
-            {view === "ach" && (
-              <PlaceholderView
-                title="ACH Matrix"
-                pr="UI PR 3"
-                summary="Competing hypotheses and diagnostic evidence scoring will land here."
+            {activeInvestigation && view === "ach" && (
+              <AchMatrixView
+                client={client}
+                caseId={activeInvestigation.id}
+                entities={bundle.entities}
+                sources={bundle.sources}
+                findings={bundle.findings}
+                events={bundle.events}
+                onSelectEntity={setSelectedEntityId}
               />
             )}
-            {view === "oql" && (
-              <PlaceholderView
-                title="Ontology Query Language"
-                pr="UI PR 3"
-                summary="Live OQL editor with saved views will land here."
+            {activeInvestigation && view === "oql" && (
+              <OqlConsole
+                client={client}
+                caseId={activeInvestigation.id}
+                entities={bundle.entities}
+                onSelectEntity={setSelectedEntityId}
+                onOpenInGraph={(entityId) => {
+                  setSelectedEntityId(entityId);
+                  setView("graph");
+                  setSearchAroundRequest({ entityId });
+                }}
               />
             )}
-            {view === "intel" && (
-              <PlaceholderView
-                title="Graph Intelligence"
-                pr="UI PR 2"
-                summary="Motifs, bridges, communities, and ego diffs will land here."
+            {activeInvestigation && view === "intel" && (
+              <IntelWorkbench
+                client={client}
+                caseId={activeInvestigation.id}
+                entities={bundle.entities}
+                caseMarking={activeInvestigation.marking}
+                onSelectEntity={setSelectedEntityId}
               />
             )}
             {view === "governance" && (
