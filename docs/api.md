@@ -1,14 +1,15 @@
 # Ontology HTTP API
 
-`os-int serve` exposes a **localhost** ontology bus: read Object View / Search Around / suggestions, and **propose** Actions. Proposals stay pending until an analyst accepts them in the workbench. The API never silently writes findings, merges identities, or runs collectors.
+`os-int serve` and `os-int ui` expose a **localhost** ontology bus: read Object View / Search Around / suggestions, and **propose** Actions. Proposals stay pending until an analyst accepts them in the workbench. The API never silently writes findings, merges identities, or runs collectors. Both commands also serve the embedded SPA at `/` with a strict Content-Security-Policy (no external CDNs).
 
-Bind defaults to **`127.0.0.1:8743`**. Unauthorized requests to data routes return **401**.
+Bind defaults to **`127.0.0.1:8743`** for `serve` and **`127.0.0.1:8787`** for `ui`. Unauthorized requests to data routes return **401**.
 
 ## Start
 
 ```bash
 os-int serve
 os-int serve --bind 127.0.0.1:8743 --token "$OS_INT_API_TOKEN"
+os-int ui --case "Example Corp" --no-open
 # Non-loopback binds are refused unless you pass --allow-non-loopback.
 ```
 
@@ -35,6 +36,14 @@ token = ""
 | `GET` | `/v1/pivot/lookup?value=…&kind=…&max_marking=…` | Cross-case entity lookup (normalized value; optional kind + marking ceiling). Empty value / bad kind / bad marking → **400** |
 | `GET` | `/v1/pivot/overlaps?case_id=…&kind=…&min_cases=…&limit=…&max_marking=…` | Cross-case entity overlaps (`min_cases` default 2). Unknown `case_id` → **404**; `min_cases < 2` / bad kind / bad marking → **400** |
 | `GET` | `/v1/investigations/{id}` | One case |
+| `GET` | `/ui/bootstrap` | SPA bootstrap (`token`, optional `default_case`); no Bearer required on loopback |
+| `GET` | `/` | Embedded web UI (`text/html` + CSP) |
+| `GET` | `/v1/investigations/{id}/entities` | Full entity records |
+| `GET` | `/v1/investigations/{id}/relationships` | Relationship records |
+| `GET` | `/v1/investigations/{id}/sources` | Source records |
+| `GET` | `/v1/investigations/{id}/findings` | Finding records |
+| `GET` | `/v1/investigations/{id}/events` | Event records |
+| `GET` | `/v1/investigations/{id}/audit` | Append-only custody log |
 | `GET` | `/v1/investigations/{id}/objects?kind=domain` | Visible entities |
 | `GET` | `/v1/investigations/{id}/objects/{ref}` | **Object View** (`E-1` or `P-1`) |
 | `GET` | `/v1/investigations/{id}/entities/{entity_id}/assertions?include_history=false` | Property assertions (active, or full history) |

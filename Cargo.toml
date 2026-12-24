@@ -64,6 +64,7 @@ webpki-roots = "1.0.10"
 x509-parser = "0.18.1"
 ed25519-dalek = { version = "3.0", features = ["rand_core"] }
 getrandom = { version = "0.4", features = ["sys_rng"] }
+rust-embed = { version = "8.14.0", features = ["mime-guess"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -32,12 +32,13 @@ cargo run -- --data-dir /tmp/os-int-dev --config /tmp/os-int-dev/config.toml
 Checks this repository expects, and that CI runs on every pull request (`.github/workflows/ci.yml`):
 
 ```bash
+cd web && npm ci && npm run typecheck && npm test && npm run build && cd ..
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test --all-targets
 ```
 
-These three commands stay required. CI also runs `cargo audit`. The [phased roadmap](PHASED_ROADMAP.md) is complete; new work is ordinary pull requests against `main`, still bound by the [cross-phase rules](PHASED_ROADMAP.md#cross-phase-rules). Any pull request that adds or changes a model or storage path must include tests for that path in the same PR.
+Frontend checks run before Cargo so `web/dist` is embedded into the binary under test. Rust-only local builds still compile when `web/dist` is missing (`build.rs` writes a placeholder). CI also runs `cargo audit`. The [phased roadmap](PHASED_ROADMAP.md) is complete; new work is ordinary pull requests against `main`, still bound by the [cross-phase rules](PHASED_ROADMAP.md#cross-phase-rules). Any pull request that adds or changes a model or storage path must include tests for that path in the same PR.
 
 To publish an external collector or playbook, copy [`examples/community/`](examples/community/) and follow [docs/plugins.md](docs/plugins.md). Title the pull request `community-plugin: <id> — <one-line description>`.
 
@@ -53,6 +54,7 @@ To publish an external collector or playbook, copy [`examples/community/`](examp
 | File ingest (STIX, MISP, CSV, batch) | `src/ingest/` and [docs/connectors.md](docs/connectors.md) |
 | STIX / GraphML / CSV / HTML export | `src/export/`, `src/ingest/stix_export.rs`, `os-int export --format stix\|graphml\|csv\|html` |
 | Localhost HTTP API | `src/api/`, `os-int serve`, [docs/api.md](docs/api.md) |
+| Embedded web UI | `web/`, `src/ui.rs`, `os-int ui` / `os-int serve` |
 | Incremental UI store / scale benches | `src/model/workspace.rs`, `src/storage/delta.rs`, [docs/scale.md](docs/scale.md) |
 | A playbook or watch set | YAML under `playbooks/`, code in `src/playbook/`, [docs/playbooks.md](docs/playbooks.md) |
 | An external sidecar | `[[collectors.external]]` emitting Evidence Batch JSON; example under `examples/connectors/` |

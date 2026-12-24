@@ -683,7 +683,9 @@ The directory contains `investigation.osint.json` (format `os-int-investigation`
 
 ## HTTP API and scriptable CLI
 
-`os-int serve` binds **`127.0.0.1:8743`** by default and requires a Bearer token for `/v1/…` routes. A non-loopback bind is refused unless you pass `--allow-non-loopback`. It serves Object View JSON and accepts Action **proposals** only. Details: [api.md](api.md). Scale limits: [scale.md](scale.md).
+`os-int serve` binds **`127.0.0.1:8743`** by default and requires a Bearer token for `/v1/…` routes. A non-loopback bind is refused unless you pass `--allow-non-loopback`. It serves Object View JSON, the embedded web UI at `/`, and accepts Action **proposals** only. Details: [api.md](api.md). Scale limits: [scale.md](scale.md).
+
+`os-int ui` launches the same stack on **`127.0.0.1:8787`** with the Gotham-grade SPA selected for interactive use (`--case` pre-selects an investigation; `--no-open` skips the browser).
 
 ```bash
 os-int get "Example Corp" E-1
@@ -696,6 +698,7 @@ os-int search "Example Corp" example.com
 os-int resolve suggest "Example Corp"
 os-int resolve merge "Example Corp" E-1 E-2 --dry-run
 os-int serve --token "$OS_INT_API_TOKEN"
+os-int ui --case "Example Corp" --no-open
 ```
 
 Common TUI mutations (add a finding, set a marking) stay under **50 ms** after the case is loaded, including at ~100k objects. Opening a large case still loads the full snapshot once.
@@ -762,7 +765,8 @@ os-int [OPTIONS] [COMMAND]
 | `schema show\|set\|clear\|validate` | Per-case ontology schema (object/link types) and conformance validation (`--strict-exit`, `--max-marking`, `--as-of`) |
 | `search <name> <query> [--kind entity\|source\|finding\|note\|event] [--limit N] [--cursor …]` | Case-wide FTS5 search (JSON with `--json`) |
 | `resolve suggest\|propose\|merge\|unresolve\|reject` | Suggestions include structured evidence; `propose` is pending; `merge [--dry-run]` / `reject` are analyst actions |
-| `serve [--bind 127.0.0.1:8743]` | Localhost ontology HTTP API |
+| `serve [--bind 127.0.0.1:8743]` | Localhost ontology HTTP API + embedded UI at `/` |
+| `ui [--bind 127.0.0.1:8787] [--case NAME] [--no-open]` | Launch embedded web UI (loopback) |
 | `bench [--sizes 1000,10000,100000]` | Load/query timings for synthetic graphs |
 | `import <path> [--rename]` | Import an export directory |
 | `marking get\|set <name> [TLP:…]` | Show or set the case (or `--entity`) marking (`get` supports `--json`) |

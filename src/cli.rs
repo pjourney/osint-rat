@@ -441,6 +441,24 @@ pub enum Command {
         #[arg(long)]
         allow_non_loopback: bool,
     },
+    /// Launch the embedded Gotham-grade web UI (API + SPA on loopback).
+    Ui {
+        /// Bind address. Defaults to `127.0.0.1:8787`.
+        #[arg(long, default_value = "127.0.0.1:8787")]
+        bind: String,
+        /// Investigation name, UUID, or unique UUID prefix to select on launch.
+        #[arg(long)]
+        case: Option<String>,
+        /// Bearer token. Defaults to `[api].token`, then `OS_INT_API_TOKEN`, then an ephemeral token.
+        #[arg(long, env = "OS_INT_API_TOKEN")]
+        token: Option<String>,
+        /// Do not open a system browser.
+        #[arg(long)]
+        no_open: bool,
+        /// Allow binding to a non-loopback address. Refused by default.
+        #[arg(long)]
+        allow_non_loopback: bool,
+    },
     /// Measure load/query times for synthetic graphs (1k / 10k / 100k).
     Bench {
         /// Comma-separated entity counts. Default: `1000,10000,100000`.
@@ -1638,6 +1656,23 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
             ref token,
             allow_non_loopback,
         }) => serve_command(&cli, bind.as_deref(), token.as_deref(), allow_non_loopback).await,
+        Some(Command::Ui {
+            ref bind,
+            ref case,
+            ref token,
+            no_open,
+            allow_non_loopback,
+        }) => {
+            ui_command(
+                &cli,
+                bind,
+                case.as_deref(),
+                token.as_deref(),
+                no_open,
+                allow_non_loopback,
+            )
+            .await
+        }
         Some(Command::Bench { ref sizes }) => bench_command(&cli, sizes.as_deref()),
         Some(Command::Theme { ref command }) => theme_command(&cli, command),
         Some(Command::Case { ref investigation }) => case_command(&cli, investigation),
@@ -6616,6 +6651,84 @@ async fn serve_command(
     crate::api::serve(runtime.store, options).await
 }
 
+async fn ui_command(
+    cli: &Cli,
+    bind: &str,
+    case: Option<&str>,
+    token: Option<&str>,
+    no_open: bool,
+    allow_non_loopback: bool,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let mut options = crate::api::ServeOptions::from_config(&runtime.config.api, Some(bind), token)
+        .map_err(user_err)?;
+    options.allow_non_loopback = allow_non_loopback;
+    options.ui_mode = true;
+    options.default_case = case.map(str::to_string);
+    let url = format!("http://{}", options.bind);
+    let open_url = match case {
+        Some(name) => format!("{url}/?case={}", urlencoding_lite(name)),
+        None => url.clone(),
+    };
+    if !no_open && should_open_browser() {
+        let _ = open_system_browser(&open_url);
+    }
+    crate::api::serve(runtime.store, options).await
+}
+
+fn should_open_browser() -> bool {
+    if std::env::var_os("CI").is_some() {
+        return false;
+    }
+    if std::env::var_os("DISPLAY").is_none()
+        && std::env::var_os("WAYLAND_DISPLAY").is_none()
+        && cfg!(target_os = "linux")
+    {
+        return false;
+    }
+    true
+}
+
+fn open_system_browser(url: &str) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(url)
+            .spawn()
+            .map_err(|error| user_err(format!("could not open browser: {error}")))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn()
+            .map_err(|error| user_err(format!("could not open browser: {error}")))?;
+        return Ok(());
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(url)
+            .spawn()
+            .map_err(|error| user_err(format!("could not open browser: {error}")))?;
+        Ok(())
+    }
+}
+
+fn urlencoding_lite(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char);
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
 fn bench_command(cli: &Cli, sizes: Option<&str>) -> Result<()> {
     let mut runtime = Runtime::load(cli)?;
     let counts = parse_bench_sizes(sizes)?;
@@ -7178,6 +7291,31 @@ mod tests {
                 allow_non_loopback, ..
             }) => assert!(!allow_non_loopback),
             other => panic!("expected serve {other:?}"),
+        }
+        let ui = Cli::try_parse_from([
+            "os-int",
+            "ui",
+            "--bind",
+            "127.0.0.1:8787",
+            "--case",
+            "Example Corp",
+            "--no-open",
+        ])
+        .expect("ui");
+        match ui.command {
+            Some(Command::Ui {
+                ref bind,
+                ref case,
+                no_open,
+                allow_non_loopback,
+                ..
+            }) => {
+                assert_eq!(bind, "127.0.0.1:8787");
+                assert_eq!(case.as_deref(), Some("Example Corp"));
+                assert!(no_open);
+                assert!(!allow_non_loopback);
+            }
+            other => panic!("expected ui {other:?}"),
         }
         let plain = Cli::try_parse_from(["os-int", "--plain"]).expect("plain");
         assert!(plain.plain);
