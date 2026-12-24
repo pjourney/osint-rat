@@ -52,6 +52,7 @@ pub mod pattern_of_life;
 pub mod pivot;
 pub mod playbook;
 pub mod playbook_studio;
+pub mod portfolio;
 pub mod proposal_studio;
 pub mod redaction;
 pub mod relationship;
@@ -275,6 +276,14 @@ pub use playbook_studio::{
     PlaybookCatalogStep, PlaybookCollectionHistory, PlaybookPassiveSafety, PlaybookPlanEntity,
     PlaybookPlanOptions, PlaybookPlanReport, PlaybookPlanStep, PlaybookRunHistoryItem,
     PlaybookRunReport, PlaybookSkipReason, group_skip_reasons, playbook_run_history_item,
+};
+pub use portfolio::{
+    PORTFOLIO_HOTSPOT_CAP, PRESSURE_ALERT_WEIGHT, PRESSURE_BROKEN_AUDIT_PENALTY,
+    PRESSURE_CRITICAL_THRESHOLD, PRESSURE_ELEVATED_THRESHOLD, PRESSURE_PROPOSAL_WEIGHT,
+    PRESSURE_RESOLUTION_WEIGHT, PortfolioCaseRow, PortfolioMatrixView, PortfolioOverlapCell,
+    PortfolioProvenanceMix, PortfolioSharedHotspot, PortfolioSort, PortfolioTlpBucket,
+    PortfolioTotals, PortfolioVisibleCase, build_portfolio_matrix, original_audit_chain_ok,
+    pressure_score_and_band,
 };
 pub use proposal_studio::{
     BatchDecideOutcome, BatchDecideOutcomeStatus, BatchDecideReport, MAX_BATCH_DECIDE,

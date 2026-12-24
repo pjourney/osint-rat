@@ -26,6 +26,7 @@ type Props = {
 const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "workspace", label: "Open Workspace Overview", hint: "case KPIs" },
   { id: "mission", label: "Open Mission Control", hint: "multi-case operations portfolio" },
+  { id: "portfolio", label: "Open Portfolio Operations Studio", hint: "matrix · overlap · TLP posture" },
   { id: "ontology", label: "Open Ontology Explorer", hint: "entities" },
   { id: "triad", label: "Open Synchronized Triad", hint: "graph · map · timeline" },
   { id: "timeline", label: "Open Chronological Timeline", hint: "events · findings" },

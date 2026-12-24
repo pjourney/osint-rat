@@ -26,9 +26,10 @@ use crate::model::{
     ObjectExplorerView, ObjectView, OntologySchema, OperationsKpis, OperationsOverviewView,
     OqlEvalContext, OqlMatch, PageKind, PageRankParams, PathDirection, PatternOfLifeOptions,
     PatternOfLifeReport, PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport,
-    PropertyConflict, Proposal, ProposalStatus, ProposalStudioOptions, ProposalStudioView,
-    Provenance, RecentAuditActivityItem, RedactionCounts, RedactionManifest, RefKind, Relationship,
-    ReleaseExportView, ReleasePreviewView, ResolutionStudioOptions, ResolutionStudioView,
+    PortfolioMatrixView, PortfolioSort, PortfolioVisibleCase, PropertyConflict, Proposal,
+    ProposalStatus, ProposalStudioOptions, ProposalStudioView, Provenance, RecentAuditActivityItem,
+    RedactionCounts, RedactionManifest, RefKind, Relationship, ReleaseExportView,
+    ReleasePreviewView, ResolutionStudioOptions, ResolutionStudioView,
     STUDIO_ARCHIVE_FORMAT_VERSION, SavedView, SchemaConformanceReport, SchemaValidationOptions,
     SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
     SidecarManifestValidationReport, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
@@ -36,13 +37,14 @@ use crate::model::{
     ViewsStudioView, WatchCondition, WatchEvaluationReport, WorkbenchLayoutsOptions,
     WorkbenchLayoutsView, Workspace, archive_payload_sha256_hex, build_case_timeline,
     build_dossier_export_payload, build_graph_workbench, build_intelligence_dossier,
-    build_match_query, build_object_explorer_for_entity, build_schema_conformance_report,
-    case_exceeds_release_ceiling, case_overlaps, centrality_report, co_occurrence_report,
-    common_neighbors, connected_components, cross_case_matrix, cross_case_overlaps,
-    custody_audit_report_view, detect_communities, detect_cycles, detect_motifs,
-    detect_property_conflicts, diff_graph_as_of, diff_snapshot, dossier_filename, ego_diff,
-    evaluate_oql, find_bridges_and_articulations, list_collector_snapshots, marking_from_fields,
-    parse_oql, pattern_of_life_report, payload_sha256_hex, pivot_lookup, predict_missing_links,
+    build_match_query, build_object_explorer_for_entity, build_portfolio_matrix,
+    build_schema_conformance_report, case_exceeds_release_ceiling, case_overlaps,
+    centrality_report, co_occurrence_report, common_neighbors, connected_components,
+    cross_case_matrix, cross_case_overlaps, custody_audit_report_view, detect_communities,
+    detect_cycles, detect_motifs, detect_property_conflicts, diff_graph_as_of, diff_snapshot,
+    dossier_filename, ego_diff, evaluate_oql, find_bridges_and_articulations,
+    list_collector_snapshots, marking_from_fields, original_audit_chain_ok, parse_oql,
+    pattern_of_life_report, payload_sha256_hex, pivot_lookup, predict_missing_links,
     preview_saved_view, redact_investigation, release_filename, release_preview_view,
     search_around, shortest_paths, signature_verify_view, snapshot_as_of, stricter_marking,
     suggest_resolutions, summarize_pivot_for_case, tlp_distribution, validate_batch_decide,
@@ -1801,6 +1803,58 @@ pub fn views_studio_error_is_not_found(error: &color_eyre::eyre::Report) -> bool
     message.contains("withheld") || message.contains("does not exist")
 }
 
+/// Store-wide portfolio analytics matrix under an optional TLP ceiling.
+///
+/// Investigations whose marking exceeds `max_marking` are omitted entirely and counted
+/// only in `redacted_case_count`. Visible cases are passed through [`redact_investigation`]
+/// before entity / link / evidence / proposal / alert / hypothesis counts and cross-case
+/// overlap math. Audit-chain integrity is verified on the original (pre-redaction) log so
+/// resealing cannot hide tampering. `q` filters case names; `sort` reorders the case rows.
+pub fn portfolio_matrix_view(
+    store: &Store,
+    max_marking: Option<Marking>,
+    query: Option<&str>,
+    sort: Option<&str>,
+) -> Result<PortfolioMatrixView> {
+    let sort = match sort {
+        None => PortfolioSort::Risk,
+        Some(raw) => PortfolioSort::parse(raw).map_err(|error| eyre!(error))?,
+    };
+    let summaries = store.list_investigations()?;
+    let mut redacted_case_count = 0usize;
+    let mut visible = Vec::new();
+    for summary in summaries {
+        let raw = store.load_investigation(summary.investigation.id)?;
+        if let Some(ceiling) = max_marking
+            && raw.investigation.marking.exceeds(ceiling)
+        {
+            redacted_case_count += 1;
+            continue;
+        }
+        let audit_chain_ok = original_audit_chain_ok(&raw);
+        let data = match max_marking {
+            Some(ceiling) => redact_investigation(&raw, ceiling).0,
+            None => raw,
+        };
+        visible.push(PortfolioVisibleCase {
+            data,
+            audit_chain_ok,
+        });
+    }
+    Ok(build_portfolio_matrix(
+        &visible,
+        redacted_case_count,
+        max_marking,
+        query,
+        sort,
+    ))
+}
+
+/// True when a portfolio matrix error should be mapped to HTTP 400.
+pub fn portfolio_matrix_error_is_bad_request(error: &color_eyre::eyre::Report) -> bool {
+    error.to_string().contains("unknown sort")
+}
+
 /// Loads every investigation snapshot for cross-case pivot queries.
 pub fn load_all_investigations(store: &Store) -> Result<Vec<InvestigationData>> {
     let summaries = store.list_investigations()?;
@@ -2924,5 +2978,132 @@ mod tests {
         assert!(unfiltered.doctor.chains.iter().any(
             |row| row.investigation_id == hidden.id && row.status == AuditChainStatus::Tampered
         ));
+    }
+
+    #[test]
+    fn portfolio_matrix_view_redacts_cases_and_blocks_phantom_overlaps() {
+        use crate::model::{EvidenceBatch, NewSource, SourceKind};
+        use crate::storage::ApplyContext;
+
+        let mut store = Store::open_in_memory().expect("store");
+        let alpha = store
+            .create_investigation("Alpha Green", "")
+            .expect("alpha");
+        let bravo = store
+            .create_investigation("Bravo Green", "")
+            .expect("bravo");
+        let charlie = store
+            .create_investigation("Charlie Red Secret", "")
+            .expect("charlie");
+        store
+            .set_marking(alpha.id, Marking::TlpGreen)
+            .expect("alpha green");
+        store
+            .set_marking(bravo.id, Marking::TlpGreen)
+            .expect("bravo green");
+        store
+            .set_marking(charlie.id, Marking::TlpRed)
+            .expect("charlie red");
+        for case_id in [alpha.id, bravo.id, charlie.id] {
+            let mut batch = EvidenceBatch::new();
+            let source = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+            batch.entity(EntityKind::Domain, "shared-bridge.example", Some(source));
+            store
+                .apply_batch(
+                    ApplyContext {
+                        investigation_id: case_id,
+                        page_id: None,
+                        job_id: None,
+                    },
+                    &batch,
+                )
+                .expect("apply shared");
+        }
+        let mut phantom = EvidenceBatch::new();
+        let phantom_source =
+            phantom.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        phantom.entity(
+            EntityKind::Domain,
+            "phantom-overlap.example",
+            Some(phantom_source),
+        );
+        store
+            .apply_batch(
+                ApplyContext {
+                    investigation_id: alpha.id,
+                    page_id: None,
+                    job_id: None,
+                },
+                &phantom,
+            )
+            .expect("apply phantom alpha");
+        store
+            .apply_batch(
+                ApplyContext {
+                    investigation_id: bravo.id,
+                    page_id: None,
+                    job_id: None,
+                },
+                &phantom,
+            )
+            .expect("apply phantom bravo");
+        let red_entity = store
+            .load_investigation(alpha.id)
+            .expect("load alpha")
+            .entities
+            .into_iter()
+            .find(|entity| entity.value == "phantom-overlap.example")
+            .expect("phantom entity");
+        store
+            .set_entity_marking(red_entity.id, Marking::TlpRed)
+            .expect("mark phantom red");
+
+        let open = portfolio_matrix_view(&store, None, None, Some("name")).expect("open");
+        assert_eq!(open.totals.visible_cases, 3);
+        assert_eq!(open.redacted_case_count, 0);
+        assert!(
+            open.shared_hotspots
+                .iter()
+                .any(|hotspot| hotspot.value == "phantom-overlap.example")
+        );
+
+        let green = portfolio_matrix_view(&store, Some(Marking::TlpGreen), None, Some("name"))
+            .expect("green");
+        assert_eq!(green.redacted_case_count, 1);
+        assert_eq!(green.totals.visible_cases, 2);
+        assert_eq!(green.cases.len(), 2);
+        let encoded = serde_json::to_string(&green).expect("json");
+        assert!(
+            !encoded.contains("Charlie Red Secret"),
+            "above-ceiling name leaked: {encoded}"
+        );
+        assert!(
+            !encoded.contains(&charlie.id.to_string()),
+            "above-ceiling id leaked: {encoded}"
+        );
+        assert!(
+            !green
+                .shared_hotspots
+                .iter()
+                .any(|hotspot| hotspot.value == "phantom-overlap.example"),
+            "above-ceiling entity must not create a phantom overlap: {green:?}"
+        );
+        assert!(
+            green
+                .shared_hotspots
+                .iter()
+                .any(|hotspot| hotspot.value == "shared-bridge.example")
+        );
+        for cell in &green.overlap_matrix {
+            assert_ne!(cell.case_a_id, charlie.id);
+            assert_ne!(cell.case_b_id, charlie.id);
+        }
+        let first = portfolio_matrix_view(&store, Some(Marking::TlpGreen), None, Some("risk"))
+            .expect("first");
+        let second = portfolio_matrix_view(&store, Some(Marking::TlpGreen), None, Some("risk"))
+            .expect("second");
+        assert_eq!(first, second);
+        let bad = portfolio_matrix_view(&store, None, None, Some("nope")).expect_err("bad sort");
+        assert!(portfolio_matrix_error_is_bad_request(&bad));
     }
 }

@@ -67,6 +67,7 @@ describe("reduceChord", () => {
     const expected: Record<string, string> = {
       o: "workspace",
       c: "mission",
+      u: "portfolio",
       t: "triad",
       g: "graph",
       m: "map",
