@@ -737,6 +737,11 @@ describe("ApiClient", () => {
       note: "looking",
     });
     await client.listResolutionSuggestions("case");
+    await client.getResolutionStudio("case", {
+      maxMarking: "tlp:amber",
+      minScore: 0.5,
+      entityKind: "person",
+    });
     await client.mergeResolution("case", {
       entity_ids: ["e1", "e2"],
       canonical_id: "e1",

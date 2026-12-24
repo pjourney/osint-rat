@@ -7,7 +7,6 @@ import { MergeLedgerPanel } from "../merges";
 import { SchemaStudioPanel } from "../schema/SchemaStudioPanel";
 import { WatchTriagePanel } from "../watches";
 import { ReleaseTab } from "./ReleaseTab";
-import { ResolutionTab } from "./ResolutionTab";
 
 type Props = {
   client: ApiClient;
@@ -21,7 +20,6 @@ type Props = {
 
 const TABS: Array<{ id: GovernanceTab; label: string }> = [
   { id: "watchlists", label: "Watchlists & Alerts" },
-  { id: "resolution", label: "Resolution" },
   { id: "merges", label: "Merge Ledger" },
   { id: "schema", label: "Schema Studio" },
   { id: "ingest", label: "Ingest Studio" },
@@ -66,7 +64,7 @@ export function GovernanceStudio({
             Governance Studio
           </h2>
           <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-muted)" }}>
-            Watches, resolution review, reversible merge ledger, schema editor &amp; conformance, structured ingest, marking-ceiling release, and cryptographic custody studio.
+            Watches, reversible merge ledger, schema editor &amp; conformance, structured ingest, marking-ceiling release, and cryptographic custody studio.
           </p>
         </div>
         <div className="flex gap-1" data-testid="governance-tabs">
@@ -94,13 +92,6 @@ export function GovernanceStudio({
           client={client}
           caseId={caseId}
           caseMarking={caseMarking}
-          onSelectEntity={onSelectEntity}
-        />
-      )}
-      {tab === "resolution" && (
-        <ResolutionTab
-          client={client}
-          caseId={caseId}
           onSelectEntity={onSelectEntity}
         />
       )}

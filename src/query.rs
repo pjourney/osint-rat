@@ -24,11 +24,11 @@ use crate::model::{
     PatternOfLifeReport, PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport,
     PropertyConflict, Proposal, ProposalStatus, ProposalStudioOptions, ProposalStudioView,
     Provenance, RecentAuditActivityItem, RedactionCounts, RedactionManifest, RefKind, Relationship,
-    ReleaseExportView, ReleasePreviewView, SchemaConformanceReport, SchemaValidationOptions,
-    SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
-    SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery,
-    Timestamp, UnmergeResult, WatchCondition, WatchEvaluationReport, Workspace,
-    build_case_timeline, build_dossier_export_payload, build_intelligence_dossier,
+    ReleaseExportView, ReleasePreviewView, ResolutionStudioOptions, ResolutionStudioView,
+    SchemaConformanceReport, SchemaValidationOptions, SearchAroundQuery, SearchAroundResult,
+    SearchItemKind, ShortestPathsReport, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
+    TemporalAxis, TemporalQuery, Timestamp, UnmergeResult, WatchCondition, WatchEvaluationReport,
+    Workspace, build_case_timeline, build_dossier_export_payload, build_intelligence_dossier,
     build_match_query, build_object_explorer_for_entity, build_schema_conformance_report,
     case_exceeds_release_ceiling, case_overlaps, centrality_report, co_occurrence_report,
     common_neighbors, connected_components, cross_case_matrix, cross_case_overlaps,
@@ -708,6 +708,18 @@ pub fn proposal_studio_view(
     options: &ProposalStudioOptions,
 ) -> ProposalStudioView {
     crate::model::build_proposal_studio(data, options)
+}
+
+/// Read-only Entity Resolution & Conflict Triage Studio. Never writes SQLite.
+///
+/// Callers supply the V17 merge ledger separately because those rows are local
+/// and are not part of the investigation archive snapshot.
+pub fn resolution_studio_view(
+    data: &InvestigationData,
+    merges: &[crate::model::EntityMergeRecord],
+    options: &ResolutionStudioOptions,
+) -> ResolutionStudioView {
+    crate::model::build_resolution_studio(data, merges, options)
 }
 
 /// Guarded batch decision. Each proposal is processed through [`decide_proposal_with_rationale`].

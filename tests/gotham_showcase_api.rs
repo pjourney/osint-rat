@@ -2282,3 +2282,385 @@ async fn gotham_showcase_proposal_studio() {
     assert!(kinds.contains(&"action_accepted"), "{audit}");
     assert!(kinds.contains(&"action_rejected"), "{audit}");
 }
+
+#[tokio::test]
+async fn gotham_showcase_resolution_studio() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let token = "gotham-resolution-studio-token";
+    let (mut store, case_id) = import_showcase_store(directory.path());
+    let investigation_id = uuid::Uuid::parse_str(&case_id).expect("case uuid");
+
+    let left = store
+        .add_entity(
+            investigation_id,
+            os_int::model::EntityKind::Person,
+            "Jordan Hale",
+            os_int::model::Provenance::Analyst,
+            None,
+        )
+        .expect("left person");
+    let right = store
+        .add_entity(
+            investigation_id,
+            os_int::model::EntityKind::Person,
+            "Hale, Jordan",
+            os_int::model::Provenance::Analyst,
+            None,
+        )
+        .expect("right person");
+    store
+        .assert_property(
+            investigation_id,
+            os_int::model::NewPropertyAssertion::new(
+                left,
+                "marking",
+                "tlp:green",
+                os_int::model::Provenance::Analyst,
+            ),
+        )
+        .expect("left marking");
+    store
+        .assert_property(
+            investigation_id,
+            os_int::model::NewPropertyAssertion::new(
+                right,
+                "marking",
+                "tlp:green",
+                os_int::model::Provenance::Analyst,
+            ),
+        )
+        .expect("right marking");
+    store
+        .assert_property(
+            investigation_id,
+            os_int::model::NewPropertyAssertion::new(
+                left,
+                "email",
+                "jordan@examplecorp.com",
+                os_int::model::Provenance::Collected,
+            )
+            .with_admiralty(os_int::model::AdmiraltyRating::parse("A1").ok()),
+        )
+        .expect("left email");
+    store
+        .assert_property(
+            investigation_id,
+            os_int::model::NewPropertyAssertion::new(
+                right,
+                "email",
+                "jordan@examplecorp.com",
+                os_int::model::Provenance::External,
+            )
+            .with_admiralty(os_int::model::AdmiraltyRating::parse("B2").ok()),
+        )
+        .expect("right email");
+
+    let hidden_left = store
+        .add_entity(
+            investigation_id,
+            os_int::model::EntityKind::Person,
+            "Vault Alias",
+            os_int::model::Provenance::Analyst,
+            None,
+        )
+        .expect("hidden left");
+    let hidden_right = store
+        .add_entity(
+            investigation_id,
+            os_int::model::EntityKind::Person,
+            "Alias, Vault",
+            os_int::model::Provenance::Analyst,
+            None,
+        )
+        .expect("hidden right");
+    store
+        .assert_property(
+            investigation_id,
+            os_int::model::NewPropertyAssertion::new(
+                hidden_left,
+                "marking",
+                "tlp:amber",
+                os_int::model::Provenance::Analyst,
+            ),
+        )
+        .expect("hidden left marking");
+    store
+        .assert_property(
+            investigation_id,
+            os_int::model::NewPropertyAssertion::new(
+                hidden_right,
+                "marking",
+                "tlp:amber",
+                os_int::model::Provenance::Analyst,
+            ),
+        )
+        .expect("hidden right marking");
+
+    let org_keep = store
+        .add_entity(
+            investigation_id,
+            os_int::model::EntityKind::Organization,
+            "Conflict Keep LLC",
+            os_int::model::Provenance::Analyst,
+            None,
+        )
+        .expect("org keep");
+    let org_absorb = store
+        .add_entity(
+            investigation_id,
+            os_int::model::EntityKind::Organization,
+            "Conflict Absorb LLC",
+            os_int::model::Provenance::Analyst,
+            None,
+        )
+        .expect("org absorb");
+    store
+        .assert_property(
+            investigation_id,
+            os_int::model::NewPropertyAssertion::new(
+                org_keep,
+                "registrar",
+                "Northwind",
+                os_int::model::Provenance::Collected,
+            )
+            .with_admiralty(os_int::model::AdmiraltyRating::parse("A2").ok()),
+        )
+        .expect("keep registrar");
+    store
+        .assert_property(
+            investigation_id,
+            os_int::model::NewPropertyAssertion::new(
+                org_absorb,
+                "registrar",
+                "Southwind",
+                os_int::model::Provenance::Agent,
+            )
+            .with_admiralty(os_int::model::AdmiraltyRating::parse("C3").ok()),
+        )
+        .expect("absorb registrar");
+    store
+        .resolve_entities(
+            investigation_id,
+            &[org_keep, org_absorb],
+            org_keep,
+            "seed property conflict for studio",
+            "analyst",
+        )
+        .expect("seed merge");
+
+    let entities_before = store
+        .load_investigation(investigation_id)
+        .expect("load before")
+        .entities
+        .len();
+    let merges_before = store
+        .list_entity_merges(investigation_id)
+        .expect("merges before")
+        .len();
+
+    let router = router_with_ui(
+        store,
+        token,
+        "127.0.0.1".into(),
+        Some(case_id.clone()),
+        true,
+    );
+    let base = spawn_router(router).await;
+    let client = reqwest::Client::new();
+    let case = case_id.as_str();
+
+    let (status, studio) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/resolution/studio"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{studio}");
+    assert_eq!(studio["kpis"]["never_auto_merge"], true);
+    assert_eq!(studio["kpis"]["reversible_v17_ledger"], true);
+    assert!(
+        studio["kpis"]["candidate_pair_count"].as_u64().unwrap_or(0) >= 1,
+        "{studio}"
+    );
+    assert!(
+        studio["kpis"]["high_confidence_pair_count"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
+        "{studio}"
+    );
+    assert!(
+        studio["kpis"]["property_conflict_count"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
+        "{studio}"
+    );
+    assert!(
+        studio["kpis"]["active_merge_ledger_count"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
+        "{studio}"
+    );
+
+    let candidates = studio["candidates"].as_array().expect("candidates");
+    let jordan = candidates
+        .iter()
+        .find(|candidate| {
+            let left_label = candidate["left"]["label"].as_str().unwrap_or("");
+            let right_label = candidate["right"]["label"].as_str().unwrap_or("");
+            left_label.contains("Jordan") || right_label.contains("Jordan")
+        })
+        .expect("jordan candidate");
+    assert!(jordan["score"].as_f64().unwrap_or(0.0) >= 0.75, "{jordan}");
+    assert!(jordan["breakdown"]["name_similarity"].as_f64().is_some());
+    assert!(jordan["breakdown"]["shared_identifiers"].is_array());
+    assert_eq!(jordan["merge_preview"]["zero_writeback"], true);
+    assert!(jordan["merge_preview"]["conflicting_fields"].is_array());
+
+    let conflicts = studio["property_conflicts"]
+        .as_array()
+        .expect("property conflicts");
+    let registrar = conflicts
+        .iter()
+        .find(|row| row["key"] == "registrar")
+        .expect("registrar conflict");
+    let badges: Vec<&str> = registrar["assertions"]
+        .as_array()
+        .expect("assertions")
+        .iter()
+        .filter_map(|item| item["provenance_badge"].as_str())
+        .collect();
+    assert!(badges.contains(&"COL"), "{registrar}");
+    assert!(badges.contains(&"AI"), "{registrar}");
+    assert!(
+        registrar["assertions"]
+            .as_array()
+            .expect("assertions")
+            .iter()
+            .any(|item| item["admiralty"] == "A2" || item["admiralty"] == "C3"),
+        "{registrar}"
+    );
+
+    let (status, entities_after) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/entities"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{entities_after}");
+    assert_eq!(
+        entities_after["entities"]
+            .as_array()
+            .expect("entities")
+            .len(),
+        entities_before,
+        "studio GET must not write entities"
+    );
+    let (status, merges_after) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/merges"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{merges_after}");
+    assert_eq!(
+        merges_after["merges"].as_array().expect("merges").len(),
+        merges_before,
+        "studio GET must not write the merge ledger"
+    );
+
+    let (status, suggestions) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/resolutions/suggestions"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{suggestions}");
+    assert!(suggestions["suggestions"].as_array().is_some());
+
+    for path in [
+        format!("/v1/investigations/{case}/resolution/studio?min_score=1.5"),
+        format!("/v1/investigations/{case}/resolution/studio?min_score=-0.2"),
+        format!("/v1/investigations/{case}/resolution/studio?entity_kind=spaceship"),
+        format!("/v1/investigations/{case}/resolution/studio?max_marking=purple"),
+    ] {
+        let (status, body) = get_json(&client, &base, token, &path).await;
+        assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{path} {body}");
+    }
+
+    let (status, missing) = get_json(
+        &client,
+        &base,
+        token,
+        "/v1/investigations/00000000-0000-0000-0000-000000000099/resolution/studio",
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{missing}");
+
+    let (status, redacted) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/resolution/studio?max_marking=tlp:green"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{redacted}");
+    let redacted_text = redacted.to_string();
+    assert!(
+        !redacted_text.contains("Vault Alias") && !redacted_text.contains("Alias, Vault"),
+        "TLP redaction leaked hidden entity: {redacted_text}"
+    );
+    assert!(
+        !redacted_text.contains("Alex Rivera"),
+        "TLP redaction leaked amber showcase person: {redacted_text}"
+    );
+
+    let (status, rejected) = post_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/resolutions/reject"),
+        serde_json::json!({
+            "entity_a": left.to_string(),
+            "entity_b": right.to_string(),
+            "reason": "analyst confirmed distinct operators"
+        }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{rejected}");
+
+    let (status, after_reject) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/resolution/studio"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{after_reject}");
+    let remaining = after_reject["candidates"].as_array().expect("candidates");
+    let left_id = left.to_string();
+    let right_id = right.to_string();
+    assert!(
+        remaining.iter().all(|candidate| {
+            let candidate_left = candidate["left"]["id"].as_str().unwrap_or("");
+            let candidate_right = candidate["right"]["id"].as_str().unwrap_or("");
+            let pair = [candidate_left, candidate_right];
+            !(pair.contains(&left_id.as_str()) && pair.contains(&right_id.as_str()))
+        }),
+        "{after_reject}"
+    );
+    assert!(
+        after_reject["rejections"]
+            .as_array()
+            .expect("rejections")
+            .iter()
+            .any(|row| row["reason"] == "analyst confirmed distinct operators"),
+        "{after_reject}"
+    );
+}

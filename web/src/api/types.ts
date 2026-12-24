@@ -745,6 +745,7 @@ export type AppView =
   | "playbooks"
   | "governance"
   | "proposals"
+  | "resolution"
   | "audit"
   | "stix";
 
@@ -1506,6 +1507,134 @@ export interface ResolutionRejection {
   created_at: string;
 }
 
+export interface ResolutionStudioKpis {
+  candidate_pair_count: number;
+  high_confidence_pair_count: number;
+  not_same_rejection_count: number;
+  active_merge_ledger_count: number;
+  property_conflict_count: number;
+  never_auto_merge: boolean;
+  reversible_v17_ledger: boolean;
+}
+
+export interface ResolutionStudioField {
+  key: string;
+  value: string;
+}
+
+export interface ResolutionStudioEntitySnapshot {
+  id: string;
+  short_ref: string;
+  kind: string;
+  value: string;
+  label: string;
+  marking: Marking;
+  provenance: Provenance;
+  provenance_badge: string;
+  identifier_summary: ResolutionStudioField[];
+  neighbor_count: number;
+}
+
+export interface ResolutionStudioSharedIdentifier {
+  key: string;
+  canonical: string;
+  left_value: string;
+  right_value: string;
+}
+
+export interface ResolutionStudioSharedNeighbors {
+  shared_count: number;
+  neighbor_ids: string[];
+  sample_neighbors: string[];
+}
+
+export interface ResolutionStudioFieldDelta {
+  key: string;
+  left_value?: string | null;
+  right_value?: string | null;
+}
+
+export interface ResolutionStudioScoreBreakdown {
+  shared_identifiers: ResolutionStudioSharedIdentifier[];
+  name_similarity: number;
+  shared_neighbors: ResolutionStudioSharedNeighbors;
+  field_matches: ResolutionStudioFieldDelta[];
+  field_conflicts: ResolutionStudioFieldDelta[];
+}
+
+export interface ResolutionStudioEdgePreview {
+  relationship_id: string;
+  kind: string;
+  from_id: string;
+  to_id: string;
+  from_label: string;
+  to_label: string;
+}
+
+export interface ResolutionStudioMergePreview {
+  consolidating_fields: ResolutionStudioFieldDelta[];
+  conflicting_fields: ResolutionStudioFieldDelta[];
+  consolidating_edges: ResolutionStudioEdgePreview[];
+  zero_writeback: boolean;
+}
+
+export interface ResolutionStudioCandidate {
+  pair_id: string;
+  score: number;
+  high_confidence: boolean;
+  rule: string;
+  reason: string;
+  evidence: MatchEvidence[];
+  left: ResolutionStudioEntitySnapshot;
+  right: ResolutionStudioEntitySnapshot;
+  breakdown: ResolutionStudioScoreBreakdown;
+  merge_preview: ResolutionStudioMergePreview;
+}
+
+export interface ResolutionStudioRejection {
+  entity_a: string;
+  entity_b: string;
+  label_a: string;
+  label_b: string;
+  kind_a: string;
+  kind_b: string;
+  reason?: string | null;
+  created_at: string;
+}
+
+export interface ResolutionStudioConflictAssertion {
+  assertion_id: string;
+  entity_id: string;
+  value: string;
+  provenance: Provenance;
+  provenance_badge: string;
+  admiralty?: string | null;
+  confidence: Confidence;
+  asserted_at: string;
+  source_id?: string | null;
+  assertion_ref: string;
+}
+
+export interface ResolutionStudioPropertyConflict {
+  entity_id: string;
+  entity_label: string;
+  entity_kind: string;
+  entity_marking: Marking;
+  key: string;
+  assertions: ResolutionStudioConflictAssertion[];
+}
+
+export interface ResolutionStudioView {
+  investigation_id: string;
+  max_marking?: Marking | null;
+  min_score: number;
+  entity_kind?: string | null;
+  kpis: ResolutionStudioKpis;
+  candidates: ResolutionStudioCandidate[];
+  rejections: ResolutionStudioRejection[];
+  property_conflicts: ResolutionStudioPropertyConflict[];
+}
+
 export interface MergeResolutionResponse {
   resolution: Resolution;
   conflicts: PropertyConflict[];
@@ -1748,7 +1877,6 @@ export interface ArchiveManifest {
 
 export type GovernanceTab =
   | "watchlists"
-  | "resolution"
   | "merges"
   | "schema"
   | "release"
