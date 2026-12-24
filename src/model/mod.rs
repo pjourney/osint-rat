@@ -31,6 +31,7 @@ pub mod job;
 pub mod marking;
 pub mod note;
 pub mod ontology;
+pub mod oql;
 pub mod page;
 pub mod playbook;
 pub mod redaction;
@@ -113,6 +114,11 @@ pub use ontology::{
     ACTION_TYPES, ActionType, CataloguedLink, LINK_TYPES, LinkDirection, LinkType, OBJECT_TYPES,
     ObjectType, ObjectView, action_type, inverse_of, link_group_label, link_type, local_actor,
     object_type,
+};
+pub use oql::{
+    MAX_DEPTH, MAX_HOPS, MIN_HOPS, OqlEvalContext, OqlEvalError, OqlExpr, OqlMatch, OqlOrderDir,
+    OqlOrderKey, OqlParseError, OqlPredicate, OqlQuery, SavedView, evaluate_oql, parse_oql,
+    run_oql, stricter_marking,
 };
 pub use page::{Page, PageKind};
 pub use playbook::{

@@ -289,6 +289,115 @@
         }
       }
     },
+    "/v1/investigations/{id}/oql": {
+      "post": {
+        "summary": "Evaluate a typed Ontology Query Language (OQL) expression",
+        "description": "Applies optional as_of/known_at snapshot and max_marking redaction before evaluation so degree and hop predicates cannot leak redacted neighbors.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["query"],
+                "properties": {
+                  "query": { "type": "string" },
+                  "as_of": { "type": "string", "format": "date-time" },
+                  "known_at": { "type": "string", "format": "date-time" },
+                  "max_marking": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Matching entities" },
+          "400": { "description": "Parse or validation error" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/views": {
+      "get": {
+        "summary": "List saved OQL views",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Saved views" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      },
+      "post": {
+        "summary": "Create or update a saved OQL view",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "query"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "query": { "type": "string" },
+                  "description": { "type": "string" },
+                  "default_max_marking": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Saved view" },
+          "400": { "description": "Invalid OQL or marking" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/views/{name}/run": {
+      "get": {
+        "summary": "Run a saved OQL view",
+        "description": "Caller max_marking cannot widen past the view default_max_marking; the stricter ceiling wins.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "name", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } },
+          { "name": "max_marking", "in": "query", "required": false, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "View plus matches" },
+          "400": { "description": "Parse or validation error" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or view" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/views/{name}": {
+      "delete": {
+        "summary": "Delete a saved OQL view",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "name", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Deleted view" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
+          "404": { "description": "Unknown investigation or view" }
+        }
+      }
+    },
     "/v1/investigations/{id}/entities/{entity_id}/conflicts": {
       "get": {
         "summary": "Unresolved property conflicts on an entity (post-merge inspection)",

@@ -290,6 +290,28 @@ pub enum Command {
         #[arg(long)]
         known_at: Option<String>,
     },
+    /// Run a typed Ontology Query Language (OQL) expression over visible entities.
+    Oql {
+        /// OQL expression (`kind = domain AND degree >= 1`).
+        query: String,
+        /// Investigation name, UUID, or unique UUID prefix.
+        #[arg(long = "case")]
+        case: Option<String>,
+        /// Valid-time as-of (RFC3339).
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339); requires `--as-of`.
+        #[arg(long)]
+        known_at: Option<String>,
+        /// Strip records above this TLP ceiling before evaluation.
+        #[arg(long)]
+        max_marking: Option<String>,
+    },
+    /// Save, list, run, or delete named OQL views.
+    View {
+        #[command(subcommand)]
+        command: ViewCommand,
+    },
     /// Print Object View JSON for an entity (`E-n`) or page (`P-n`).
     Get {
         /// Investigation name, UUID, or unique UUID prefix.
@@ -721,6 +743,58 @@ pub enum AssertionCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum ViewCommand {
+    /// Persist an OQL query as a named view.
+    Save {
+        /// View name (unique per case).
+        name: String,
+        /// OQL expression to store.
+        #[arg(long)]
+        query: String,
+        /// Optional description.
+        #[arg(long, default_value = "")]
+        description: String,
+        /// Optional default TLP ceiling when the view is run.
+        #[arg(long)]
+        max_marking: Option<String>,
+        /// Investigation name, UUID, or unique UUID prefix.
+        #[arg(long = "case")]
+        case: Option<String>,
+    },
+    /// List saved views for a case.
+    List {
+        /// Investigation name, UUID, or unique UUID prefix.
+        #[arg(long = "case")]
+        case: Option<String>,
+    },
+    /// Run a saved view (caller `--max-marking` cannot widen past the view default).
+    Run {
+        /// View name.
+        name: String,
+        /// Investigation name, UUID, or unique UUID prefix.
+        #[arg(long = "case")]
+        case: Option<String>,
+        /// Valid-time as-of (RFC3339).
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339); requires `--as-of`.
+        #[arg(long)]
+        known_at: Option<String>,
+        /// Optional caller TLP ceiling (stricter of view default and this value wins).
+        #[arg(long)]
+        max_marking: Option<String>,
+    },
+    /// Delete a saved view.
+    Delete {
+        /// View name.
+        name: String,
+        /// Investigation name, UUID, or unique UUID prefix.
+        #[arg(long = "case")]
+        case: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum HypothesisCommand {
     /// Add a competing hypothesis.
     Add {
@@ -1064,6 +1138,21 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
             as_of.as_deref(),
             known_at.as_deref(),
         ),
+        Some(Command::Oql {
+            ref query,
+            ref case,
+            ref as_of,
+            ref known_at,
+            ref max_marking,
+        }) => oql_command(
+            &cli,
+            query,
+            case.as_deref(),
+            as_of.as_deref(),
+            known_at.as_deref(),
+            max_marking.as_deref(),
+        ),
+        Some(Command::View { ref command }) => view_command(&cli, command),
         Some(Command::Get {
             ref investigation,
             ref reference,
@@ -3014,6 +3103,220 @@ fn corroboration_command(
             println!("    ! {warning}");
         }
     }
+    Ok(())
+}
+
+fn require_case(store: &Store, case: Option<&str>) -> Result<crate::model::Investigation> {
+    match case {
+        Some(query) => store.require_investigation(query),
+        None => {
+            let listed = store.list_investigations()?;
+            match listed.as_slice() {
+                [only] => Ok(only.investigation.clone()),
+                [] => Err(user_err(
+                    "no investigation exists; pass --case <name-or-id>",
+                )),
+                _ => Err(user_err(
+                    "multiple investigations exist; pass --case <name-or-id>",
+                )),
+            }
+        }
+    }
+}
+
+fn oql_command(
+    cli: &Cli,
+    query: &str,
+    case: Option<&str>,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+    max_marking: Option<&str>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = require_case(&runtime.store, case)?;
+    let known_at_ts = parse_optional_rfc3339(known_at, "--known-at")?;
+    let as_of_ts = as_of
+        .map(|value| parse_rfc3339_arg(value, "--as-of"))
+        .transpose()?;
+    if known_at_ts.is_some() && as_of_ts.is_none() {
+        return Err(user_err(
+            "--known-at requires --as-of (transaction time is only meaningful with a valid-time)",
+        ));
+    }
+    let workspace = Workspace::new(runtime.store.load_investigation(investigation.id)?);
+    let ceiling = parse_max_marking(max_marking)?;
+    let matches = crate::query::run_oql_view(&workspace, query, as_of_ts, known_at_ts, ceiling)
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&matches);
+    }
+    println!("OQL  {} match(es)", matches.len());
+    for item in &matches {
+        let reference = workspace
+            .ref_of(item.entity_id)
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| item.entity_id.to_string());
+        let label = if item.label.trim().is_empty() {
+            item.value.as_str()
+        } else {
+            item.label.as_str()
+        };
+        println!(
+            "  {reference}  {}  {label}  degree={}",
+            item.kind, item.degree
+        );
+    }
+    Ok(())
+}
+
+fn view_command(cli: &Cli, command: &ViewCommand) -> Result<()> {
+    match command {
+        ViewCommand::Save {
+            name,
+            query,
+            description,
+            max_marking,
+            case,
+        } => view_save_command(
+            cli,
+            name,
+            query,
+            description,
+            max_marking.as_deref(),
+            case.as_deref(),
+        ),
+        ViewCommand::List { case } => view_list_command(cli, case.as_deref()),
+        ViewCommand::Run {
+            name,
+            case,
+            as_of,
+            known_at,
+            max_marking,
+        } => view_run_command(
+            cli,
+            name,
+            case.as_deref(),
+            as_of.as_deref(),
+            known_at.as_deref(),
+            max_marking.as_deref(),
+        ),
+        ViewCommand::Delete { name, case } => view_delete_command(cli, name, case.as_deref()),
+    }
+}
+
+fn view_save_command(
+    cli: &Cli,
+    name: &str,
+    query: &str,
+    description: &str,
+    max_marking: Option<&str>,
+    case: Option<&str>,
+) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = require_case(&runtime.store, case)?;
+    let ceiling = parse_max_marking(max_marking)?;
+    let view = runtime
+        .store
+        .save_view(investigation.id, name, description, query, ceiling)
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&view);
+    }
+    println!("saved view {} ({})", view.name, view.id);
+    Ok(())
+}
+
+fn view_list_command(cli: &Cli, case: Option<&str>) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = require_case(&runtime.store, case)?;
+    let views = runtime.store.list_saved_views(investigation.id)?;
+    if cli.json {
+        return print_json(&views);
+    }
+    if views.is_empty() {
+        println!("No saved views.");
+        return Ok(());
+    }
+    for view in &views {
+        let marking = view
+            .default_max_marking
+            .map(|value| value.as_str())
+            .unwrap_or("-");
+        println!(
+            "{}\tmarking={}\t{}",
+            view.name,
+            marking,
+            view.query.replace('\n', " ")
+        );
+    }
+    Ok(())
+}
+
+fn view_run_command(
+    cli: &Cli,
+    name: &str,
+    case: Option<&str>,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+    max_marking: Option<&str>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = require_case(&runtime.store, case)?;
+    let view = runtime
+        .store
+        .get_saved_view(investigation.id, name)?
+        .ok_or_else(|| user_err(format!("saved view {name:?} does not exist")))?;
+    let known_at_ts = parse_optional_rfc3339(known_at, "--known-at")?;
+    let as_of_ts = as_of
+        .map(|value| parse_rfc3339_arg(value, "--as-of"))
+        .transpose()?;
+    if known_at_ts.is_some() && as_of_ts.is_none() {
+        return Err(user_err(
+            "--known-at requires --as-of (transaction time is only meaningful with a valid-time)",
+        ));
+    }
+    let workspace = Workspace::new(runtime.store.load_investigation(investigation.id)?);
+    let caller = parse_max_marking(max_marking)?;
+    let ceiling = crate::query::effective_view_marking(view.default_max_marking, caller);
+    let matches =
+        crate::query::run_oql_view(&workspace, &view.query, as_of_ts, known_at_ts, ceiling)
+            .map_err(user_err)?;
+    if cli.json {
+        return print_json(&serde_json::json!({
+            "view": view,
+            "matches": matches,
+        }));
+    }
+    println!("VIEW  {}  {} match(es)", view.name, matches.len());
+    for item in &matches {
+        let reference = workspace
+            .ref_of(item.entity_id)
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| item.entity_id.to_string());
+        let label = if item.label.trim().is_empty() {
+            item.value.as_str()
+        } else {
+            item.label.as_str()
+        };
+        println!(
+            "  {reference}  {}  {label}  degree={}",
+            item.kind, item.degree
+        );
+    }
+    Ok(())
+}
+
+fn view_delete_command(cli: &Cli, name: &str, case: Option<&str>) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = require_case(&runtime.store, case)?;
+    let view = runtime
+        .store
+        .delete_saved_view(investigation.id, name)
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&view);
+    }
+    println!("deleted view {}", view.name);
     Ok(())
 }
 

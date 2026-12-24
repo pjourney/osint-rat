@@ -314,6 +314,7 @@ os-int marking set "Example Corp" TLP:AMBER
 os-int audit list "Example Corp"
 os-int audit verify "Example Corp"
 os-int audit verify
+```
 
 Competing hypotheses use Analysis of Competing Hypotheses (ACH). Add theories, link evidence with a stance (`supports` / `refutes` / `neutral`), then rank by fewest weighted inconsistencies:
 
@@ -327,8 +328,25 @@ os-int hypothesis status "Example Corp" H-1 supported
 ```
 
 Palette **ACH matrix** opens the same ranking in the workbench. AI may only propose via `PROPOSE_HYPOTHESIS` (Review accept required; accepted rows keep `agent` provenance). Reports include a **Competing Hypotheses (ACH Matrix)** section when the case has hypotheses.
+
+```bash
 os-int team add "Example Corp" bob --role analyst
 ```
+
+### Ontology Query Language (OQL)
+
+Typed boolean queries over visible, non-absorbed entities. Precedence is `OR` < `AND` < `NOT` < `(…)`. Optional `ORDER BY label|kind|degree|created_at [ASC|DESC]` (UUID tie-break) and `LIMIT n`. Predicates include `kind`, `label`, `provenance` (`COL`/`EXT`/`ANL`/`AI`), `marking` / `marking <=`, `tag`, `prop.<key>`, `admiralty >= A1..F6`, `degree`, `has rel <kind>`, and `within N hops of "<uuid-or-label>"` (`N` in 1..=6). Apply `--as-of` / `--known-at` and `--max-marking` **before** evaluation so redacted neighbors cannot inflate `degree` or hop reachability.
+
+```bash
+os-int oql 'kind = domain AND degree >= 1' --case "Example Corp"
+os-int oql 'within 2 hops of "Example Corp" ORDER BY degree DESC LIMIT 10' --case "Example Corp" --json
+os-int view save domains --query 'kind = domain' --max-marking tlp:green --case "Example Corp"
+os-int view list --case "Example Corp"
+os-int view run domains --case "Example Corp" --max-marking tlp:amber
+os-int view delete domains --case "Example Corp"
+```
+
+When a saved view has a default marking ceiling and the caller also passes `--max-marking`, the **stricter** (lower) ceiling wins.
 
 A shared `--data-dir` plus roles is optional. Empty membership is single-user owner. Conflict policy is last-write-wins with audit. Threat model and handoff: [collaboration.md](collaboration.md). Configure `[identity]` so audit rows name the operator.
 
@@ -665,6 +683,8 @@ os-int [OPTIONS] [COMMAND]
 | `graph bridges <name>` | Bridges and articulation points (`--json` supported) |
 | `graph centrality <name> [--top N] [--directed] [--max-marking …]` | PageRank / betweenness / k-core (`--json` supported) |
 | `graph communities <name> [--min-size N] [--max-marking …]` | Label Propagation communities (`--json` supported) |
+| `oql <query> [--case …] [--as-of …] [--known-at …] [--max-marking …]` | Typed OQL over visible entities (`--json` supported) |
+| `view save\|list\|run\|delete` | Persist and run named OQL views (stricter marking ceiling wins on run) |
 | `search <name> <query> [--kind entity\|source\|finding\|note\|event] [--limit N] [--cursor …]` | Case-wide FTS5 search (JSON with `--json`) |
 | `resolve suggest\|propose\|merge\|unresolve\|reject` | Suggestions include structured evidence; `propose` is pending; `merge [--dry-run]` / `reject` are analyst actions |
 | `serve [--bind 127.0.0.1:8743]` | Localhost ontology HTTP API |

@@ -9,12 +9,13 @@ use uuid::Uuid;
 
 use crate::model::{
     AgentAction, BridgesReport, CentralityReport, CentralitySort, CommonNeighborsReport,
-    CommunityReport, ComponentsReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, EntityKind,
-    MatchEvidence, ObjectView, PageRankParams, PathDirection, PropertyConflict, Proposal, RefKind,
-    SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport, Workspace,
-    centrality_report, common_neighbors, connected_components, detect_communities,
-    detect_property_conflicts, find_bridges_and_articulations, search_around, shortest_paths,
-    suggest_resolutions,
+    CommunityReport, ComponentsReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, EntityKind, Marking,
+    MatchEvidence, ObjectView, OqlEvalContext, OqlMatch, PageRankParams, PathDirection,
+    PropertyConflict, Proposal, RefKind, SearchAroundQuery, SearchAroundResult, SearchItemKind,
+    ShortestPathsReport, TemporalQuery, Timestamp, Workspace, centrality_report, common_neighbors,
+    connected_components, detect_communities, detect_property_conflicts, evaluate_oql,
+    find_bridges_and_articulations, parse_oql, redact_investigation, search_around, shortest_paths,
+    snapshot_as_of, stricter_marking, suggest_resolutions,
 };
 use crate::storage::{SearchOptions, SearchPage, Store};
 
@@ -507,6 +508,39 @@ fn search_view(workspace: &Workspace, result: &SearchAroundResult) -> SearchArou
         nodes,
         edges,
     }
+}
+
+/// Runs OQL over investigation data after optional as-of snapshot and marking-ceiling redaction.
+pub fn run_oql_view(
+    workspace: &Workspace,
+    query: &str,
+    as_of: Option<Timestamp>,
+    known_at: Option<Timestamp>,
+    max_marking: Option<Marking>,
+) -> Result<Vec<OqlMatch>> {
+    let parsed = parse_oql(query).map_err(|error| eyre!(error))?;
+    let data = match as_of {
+        Some(valid_at) => snapshot_as_of(&workspace.data, TemporalQuery::new(valid_at, known_at)),
+        None => {
+            if known_at.is_some() {
+                return Err(eyre!("known_at requires as_of"));
+            }
+            workspace.data.clone()
+        }
+    };
+    let data = match max_marking {
+        Some(ceiling) => redact_investigation(&data, ceiling).0,
+        None => data,
+    };
+    evaluate_oql(&data, &parsed, OqlEvalContext { known_at }).map_err(|error| eyre!(error))
+}
+
+/// Combines a saved view's default marking ceiling with a caller ceiling (stricter wins).
+pub fn effective_view_marking(
+    view_default: Option<Marking>,
+    caller: Option<Marking>,
+) -> Option<Marking> {
+    stricter_marking(view_default, caller)
 }
 
 fn object_summary(

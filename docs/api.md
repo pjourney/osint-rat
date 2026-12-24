@@ -48,6 +48,11 @@ token = ""
 | `GET` | `/v1/investigations/{id}/graph/diff?from=…&to=…&known_at=…` | Bi-temporal graph/property diff |
 | `GET` | `/v1/investigations/{id}/hypotheses` | Competing hypotheses |
 | `GET` | `/v1/investigations/{id}/hypotheses/matrix` | ACH matrix (ranked hypotheses + diagnostic evidence) |
+| `POST` | `/v1/investigations/{id}/oql` | Evaluate OQL (`query`, optional `as_of` / `known_at` / `max_marking`). **400** on parse/validation errors |
+| `GET` | `/v1/investigations/{id}/views` | List saved OQL views |
+| `POST` | `/v1/investigations/{id}/views` | Create/update a saved view (`name`, `query`, optional `description` / `default_max_marking`) |
+| `GET` | `/v1/investigations/{id}/views/{name}/run` | Run a saved view (caller `max_marking` cannot widen past the view default) |
+| `DELETE` | `/v1/investigations/{id}/views/{name}` | Delete a saved view (**404** if missing) |
 | `GET` | `/v1/investigations/{id}/resolutions/suggestions` | Scored merge suggestions with `evidence` + pre-merge `conflicts` (never applied; `/resolutions/suggest` is an alias) |
 | `POST` | `/v1/investigations/{id}/actions` | Propose Actions; **202** with `status: pending` |
 | `GET` | `/v1/investigations/{id}/proposals` | List proposals |
@@ -74,6 +79,9 @@ A `reader` on a shared-data-dir case receives **403** on POST.
 ## Scriptable CLI (same helpers)
 
 ```bash
+os-int oql 'kind = domain' --case CASE
+os-int view save domains --query 'kind = domain' --case CASE
+os-int view run domains --case CASE --json
 os-int objects CASE
 os-int get CASE E-1
 os-int entity assertions CASE E-1

@@ -298,6 +298,7 @@ fn reassign_ids(data: &mut InvestigationData) {
     let mut assertions = HashMap::new();
     let mut hypotheses = HashMap::new();
     let mut hypothesis_evidence = HashMap::new();
+    let mut saved_views = HashMap::new();
     let mut threads = HashMap::new();
     for page in &mut data.pages {
         page.id = next_id(&mut pages, page.id);
@@ -367,6 +368,10 @@ fn reassign_ids(data: &mut InvestigationData) {
     for link in &mut data.hypothesis_evidence {
         link.id = next_id(&mut hypothesis_evidence, link.id);
         link.investigation_id = new_investigation;
+    }
+    for view in &mut data.saved_views {
+        view.id = next_id(&mut saved_views, view.id);
+        view.investigation_id = new_investigation;
     }
     for member in &mut data.members {
         member.investigation_id = new_investigation;
@@ -459,6 +464,7 @@ fn reassign_ids(data: &mut InvestigationData) {
         remap_uuid_list(&audit, &mut entry.target_ids);
         remap_uuid_list(&assertions, &mut entry.target_ids);
         remap_uuid_list(&hypotheses, &mut entry.target_ids);
+        remap_uuid_list(&saved_views, &mut entry.target_ids);
     }
 }
 
@@ -691,6 +697,83 @@ mod tests {
             serde_json::from_value(older).expect("older format-5 still imports");
         assert!(without_hypotheses.data.hypotheses.is_empty());
         assert!(without_hypotheses.data.hypothesis_evidence.is_empty());
+    }
+
+    #[test]
+    fn format5_archive_round_trips_saved_views_without_version_bump() {
+        use crate::model::{Marking, SavedView};
+        let stamp = now();
+        let investigation_id = uuid::Uuid::from_u128(52);
+        let view_id = uuid::Uuid::from_u128(53);
+        let mut data = InvestigationData::empty(Investigation {
+            id: investigation_id,
+            name: "Views Case".into(),
+            description: String::new(),
+            tags: Vec::new(),
+            marking: Marking::Unmarked,
+            created_at: stamp,
+            updated_at: stamp,
+        });
+        data.saved_views.push(SavedView {
+            id: view_id,
+            investigation_id,
+            name: "domains".into(),
+            description: "all domains".into(),
+            query: "kind = domain".into(),
+            default_max_marking: Some(Marking::TlpGreen),
+            created_at: stamp,
+            updated_at: stamp,
+        });
+        let directory = tempfile::tempdir().expect("tempdir");
+        let files_root = directory.path().join("files-root");
+        fs::create_dir_all(&files_root).expect("dirs");
+        let export_dir = directory.path().join("archive");
+        export_data(&data, &files_root, &export_dir).expect("export");
+        let manifest: ArchiveManifest = serde_json::from_str(
+            &fs::read_to_string(export_dir.join(MANIFEST_NAME)).expect("manifest"),
+        )
+        .expect("parse");
+        assert_eq!(manifest.format_version, FORMAT_VERSION);
+        assert_eq!(FORMAT_VERSION, 5);
+        assert_eq!(manifest.data.saved_views.len(), 1);
+        let mut target = Store::open_in_memory().expect("target");
+        let paths = crate::paths::AppPaths::new(
+            directory.path().join("cfg"),
+            directory.path().join("data"),
+        );
+        paths.ensure_dirs().expect("dirs");
+        let imported =
+            import_investigation(&mut target, &export_dir, &paths, false).expect("import");
+        assert_eq!(imported.saved_views.len(), 1);
+        assert_eq!(imported.saved_views[0].name, "domains");
+        assert_eq!(imported.saved_views[0].query, "kind = domain");
+        assert_eq!(
+            imported.saved_views[0].default_max_marking,
+            Some(Marking::TlpGreen)
+        );
+        let older = serde_json::json!({
+            "format": "os-int-investigation",
+            "format_version": 5,
+            "exported_at": stamp.to_rfc3339(),
+            "data": {
+                "investigation": imported.investigation,
+                "pages": [],
+                "sources": [],
+                "findings": [],
+                "entities": [],
+                "relationships": [],
+                "notes": [],
+                "artifacts": [],
+                "timeline": [],
+                "jobs": [],
+                "agent_runs": [],
+                "proposals": [],
+                "page_entities": []
+            }
+        });
+        let without_views: ArchiveManifest =
+            serde_json::from_value(older).expect("older format-5 still imports");
+        assert!(without_views.data.saved_views.is_empty());
     }
 
     #[test]
@@ -1495,6 +1578,7 @@ mod tests {
             property_assertions: Vec::new(),
             hypotheses: Vec::new(),
             hypothesis_evidence: Vec::new(),
+            saved_views: Vec::new(),
             resolution_rejections: Vec::new(),
         };
         let manifest = ArchiveManifest {

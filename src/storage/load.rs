@@ -28,6 +28,7 @@ use super::hypotheses::{
 use super::pages::{insert_note, insert_page, list_notes, list_pages};
 use super::resolution::{insert_resolution_record, list_resolution_rejections, list_resolutions};
 use super::rows::{id, json, ts};
+use super::views::{insert_saved_view_record, list_saved_views};
 use crate::model::{InvestigationData, Provenance};
 
 pub(crate) fn load_investigation_on(
@@ -63,6 +64,7 @@ pub(crate) fn load_investigation_on(
         property_assertions: list_investigation_assertions(connection, investigation_id)?,
         hypotheses: list_hypotheses(connection, investigation_id)?,
         hypothesis_evidence: list_hypothesis_evidence(connection, investigation_id)?,
+        saved_views: list_saved_views(connection, investigation_id)?,
         resolution_rejections: list_resolution_rejections(connection, investigation_id)?,
     })
 }
@@ -227,6 +229,9 @@ impl Store {
             Provenance::require(link.provenance.as_str())
                 .map_err(|error| eyre!(error.to_string()))?;
             insert_hypothesis_evidence_record(&transaction, link)?;
+        }
+        for view in &data.saved_views {
+            insert_saved_view_record(&transaction, view)?;
         }
         for entry in &data.audit {
             insert_sealed_audit_record(&transaction, entry)?;
