@@ -87,6 +87,10 @@ import type {
   Confidence,
   Provenance,
   GeoView,
+  DossierRequest,
+  DossierExportRequest,
+  IntelligenceDossierView,
+  DossierExportView,
 } from "./types";
 
 export class ApiError extends Error {
@@ -335,6 +339,30 @@ export class ApiClient {
     input: CustodyVerifyRequest,
   ): Promise<SignatureVerifyView> {
     return this.sendJson<SignatureVerifyView>("/v1/custody/verify", "POST", input);
+  }
+
+  async previewDossier(
+    id: string,
+    body: DossierRequest,
+    signal?: AbortSignal,
+  ): Promise<IntelligenceDossierView> {
+    return this.sendJson<IntelligenceDossierView>(
+      `/v1/investigations/${encodeURIComponent(id)}/dossier/preview`,
+      "POST",
+      body,
+      signal,
+    );
+  }
+
+  async exportDossier(
+    id: string,
+    body: DossierExportRequest,
+  ): Promise<DossierExportView> {
+    return this.sendJson<DossierExportView>(
+      `/v1/investigations/${encodeURIComponent(id)}/dossier/export`,
+      "POST",
+      body,
+    );
   }
 
   async previewIngest(
@@ -1461,6 +1489,22 @@ function exportFilename(id: string, format: ExportFormat): string {
 function safeFilename(id: string): string {
   const trimmed = id.trim().replace(/[^a-zA-Z0-9._-]+/g, "-");
   return trimmed.slice(0, 64) || "case";
+}
+
+/** Build an in-memory download from a server dossier export payload. */
+export function buildDossierExportDownload(
+  exportView: DossierExportView,
+): ExportDownload {
+  return {
+    blob: new Blob([exportView.payload], { type: exportView.content_type }),
+    filename: exportView.filename,
+    contentType: exportView.content_type,
+  };
+}
+
+/** Download a server-rendered briefing via an in-memory Blob. */
+export function downloadDossierExportFile(exportView: DossierExportView): void {
+  triggerBlobDownload(buildDossierExportDownload(exportView));
 }
 
 /** Trigger a browser download from an in-memory blob (no navigation). */

@@ -28,35 +28,36 @@ use crate::model::{
     DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH, DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES,
     DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES, DEFAULT_MIN_COMMON_NEIGHBORS,
     DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE, DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS,
-    DEFAULT_Z_THRESHOLD, EgoDiffOptions, Entity, EntityKind, EvidenceKind, EvidenceStance,
-    EvidenceWeight, Fields, Finding, GeoView, Hypothesis, HypothesisEvidence, HypothesisStatus,
-    IngestCommitReport, IngestEntityRef, IngestPreviewReport, InvestigationData,
-    LinkPredictOptions, LinkPredictRankBy, MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES,
-    MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS, MAX_PREDICT_LIMIT, MAX_TZ_OFFSET_MINUTES,
-    MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions,
-    ObjectExplorerView, OntologySchema, OntologySchemaPage, OntologySchemaSaveResult,
-    PatternOfLifeOptions, Proposal, ProposalStatus, Provenance, Relationship, ReleaseExportView,
-    ReleasePreviewView, ResolutionRejection, SavedView, SchemaConformanceReport,
-    SchemaValidationOptions, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
-    StructuredIngestFormat, StructuredIngestOptions, TemporalAxis, TemporalQuery, Timestamp,
-    WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity, Workspace, ach_matrix,
-    analyze_corroboration_as_of, build_ingest_batch, parse_ingest_provenance,
-    plan_structured_ingest, redact_investigation, snapshot_as_of, validate_investigation_schema,
-    validate_schema_definition,
+    DEFAULT_Z_THRESHOLD, DossierComposeResult, DossierExportError, DossierExportView,
+    DossierFormat, DossierRequest, DossierSection, EgoDiffOptions, Entity, EntityKind,
+    EvidenceKind, EvidenceStance, EvidenceWeight, Fields, Finding, GeoView, Hypothesis,
+    HypothesisEvidence, HypothesisStatus, IngestCommitReport, IngestEntityRef, IngestPreviewReport,
+    IntelligenceDossierView, InvestigationData, LinkPredictOptions, LinkPredictRankBy,
+    MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES, MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS,
+    MAX_PREDICT_LIMIT, MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS, MIN_PREDICT_LIMIT,
+    MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions, ObjectExplorerView, OntologySchema,
+    OntologySchemaPage, OntologySchemaSaveResult, PatternOfLifeOptions, Proposal, ProposalStatus,
+    Provenance, Relationship, ReleaseExportView, ReleasePreviewView, ResolutionRejection,
+    SavedView, SchemaConformanceReport, SchemaValidationOptions, SignatureVerifyView,
+    SnapshotDelta, SnapshotDeltaOptions, StructuredIngestFormat, StructuredIngestOptions,
+    TemporalAxis, TemporalQuery, Timestamp, WatchCondition, WatchEvaluationReport, WatchRule,
+    WatchSeverity, Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
+    parse_ingest_provenance, plan_structured_ingest, redact_investigation, snapshot_as_of,
+    validate_investigation_schema, validate_schema_definition,
 };
 use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, bridges_view,
-    build_custody_release_payload, centrality_view, co_occurrence_view, common_neighbors_view,
-    communities_view, components_view, custody_audit_view, custody_release_preview_view,
-    custody_signature_verify_view, cycles_view, decide_proposal, delta_error_is_not_found,
-    effective_view_marking, ego_diff_view, entity_merge_view, entity_merge_views,
-    evaluate_watches_view, geo_view, graph_as_of_view, graph_temporal_diff_view,
-    link_predict_error_is_not_found, list_collector_snapshots_view, list_objects,
-    motif_error_is_not_found, motifs_view, object_explorer_view_for_ref, operations_overview_view,
-    parse_entity_seed, pattern_of_life_view, pivot_lookup_view, pivot_matrix_view,
-    pivot_overlaps_view, propose_actions, resolution_suggestion_views, run_oql_view,
-    schema_conformance_view, search_all_cases_view, search_around_view, search_case_view,
-    shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
+    build_custody_release_payload, build_dossier_export, centrality_view, co_occurrence_view,
+    common_neighbors_view, communities_view, components_view, custody_audit_view,
+    custody_release_preview_view, custody_signature_verify_view, cycles_view, decide_proposal,
+    delta_error_is_not_found, dossier_preview_view, effective_view_marking, ego_diff_view,
+    entity_merge_view, entity_merge_views, evaluate_watches_view, geo_view, graph_as_of_view,
+    graph_temporal_diff_view, link_predict_error_is_not_found, list_collector_snapshots_view,
+    list_objects, motif_error_is_not_found, motifs_view, object_explorer_view_for_ref,
+    operations_overview_view, parse_entity_seed, pattern_of_life_view, pivot_lookup_view,
+    pivot_matrix_view, pivot_overlaps_view, propose_actions, resolution_suggestion_views,
+    run_oql_view, schema_conformance_view, search_all_cases_view, search_around_view,
+    search_case_view, shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -442,6 +443,14 @@ pub fn router_with_ui(
             post(custody_release_export_handler),
         )
         .route("/v1/custody/verify", post(custody_verify_handler))
+        .route(
+            "/v1/investigations/{id}/dossier/preview",
+            post(dossier_preview_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/dossier/export",
+            post(dossier_export_handler),
+        )
         .layer(DefaultBodyLimit::max(API_MAX_BODY_BYTES))
         .with_state(state);
     let ui = crate::ui::ui_router(crate::ui::UiState {
@@ -3734,6 +3743,152 @@ async fn custody_release_export_handler(
     details.push("reason", reason);
     let entry = store
         .record_custody_release_export(investigation.id, details)
+        .map_err(map_authoring_store_error)?;
+    Ok((StatusCode::CREATED, Json(built.into_view(entry.id))))
+}
+
+#[derive(Debug, Deserialize)]
+struct DossierBody {
+    #[serde(default)]
+    ceiling: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    sections: Vec<String>,
+    #[serde(default)]
+    focus_entity_ids: Vec<String>,
+    #[serde(default)]
+    max_timeline_events: Option<usize>,
+    #[serde(default)]
+    format: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+fn parse_dossier_request(body: &DossierBody) -> Result<DossierRequest, ApiError> {
+    let ceiling = match body.ceiling.as_deref() {
+        None => None,
+        Some(value) if value.trim().is_empty() => None,
+        Some(value) => Some(
+            Marking::parse(value)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    let mut sections = Vec::new();
+    for section in &body.sections {
+        sections.push(
+            DossierSection::parse(section)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        );
+    }
+    let mut focus_entity_ids = Vec::new();
+    for raw in &body.focus_entity_ids {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let id = Uuid::parse_str(trimmed).map_err(|_| {
+            ApiError::bad_request(color_eyre::eyre::eyre!(format!(
+                "invalid focus entity UUID {trimmed:?}"
+            )))
+        })?;
+        focus_entity_ids.push(id);
+    }
+    Ok(DossierRequest {
+        ceiling,
+        title: body.title.clone(),
+        sections,
+        focus_entity_ids,
+        max_timeline_events: body.max_timeline_events,
+    })
+}
+
+async fn dossier_preview_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<DossierBody>, JsonRejection>,
+) -> ApiResult<Json<IntelligenceDossierView>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let request = parse_dossier_request(&body)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    match dossier_preview_view(&data, request)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?
+    {
+        DossierComposeResult::Ok(view) => Ok(Json(*view)),
+        DossierComposeResult::CaseExceedsCeiling { reason, .. } => Err(ApiError {
+            status: StatusCode::FORBIDDEN,
+            message: reason,
+        }),
+    }
+}
+
+async fn dossier_export_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<DossierBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<DossierExportView>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let format = DossierFormat::parse(body.format.as_deref().unwrap_or(""))
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let reason = body
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            ApiError::bad_request(color_eyre::eyre::eyre!(
+                "analyst reason is required for dossier export"
+            ))
+        })?;
+    let request = parse_dossier_request(&body)?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let built = match build_dossier_export(&data, request, format) {
+        Ok(payload) => payload,
+        Err(DossierExportError::CaseExceedsCeiling { reason, .. }) => {
+            return Err(ApiError {
+                status: StatusCode::FORBIDDEN,
+                message: reason,
+            });
+        }
+        Err(DossierExportError::Invalid(message)) => {
+            return Err(ApiError::bad_request(color_eyre::eyre::eyre!(message)));
+        }
+    };
+    let mut details = Fields::new();
+    details.push("format", format.as_str());
+    details.push("payload_sha256", &built.payload_sha256);
+    details.push("byte_length", built.byte_length.to_string());
+    details.push("filename", &built.filename);
+    details.push("reason", reason);
+    if let Some(ceiling) = built.ceiling {
+        details.push("ceiling", ceiling.as_str());
+    }
+    if let Some(title) = body
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        details.push("title", title);
+    }
+    let entry = store
+        .record_dossier_export(investigation.id, details)
         .map_err(map_authoring_store_error)?;
     Ok((StatusCode::CREATED, Json(built.into_view(entry.id))))
 }
@@ -8475,5 +8630,245 @@ mod tests {
             .await
             .expect("private refused");
         assert_eq!(private_refused.status(), reqwest::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn dossier_briefing_studio_preview_export_ceiling_and_xss() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Briefing Studio", "")
+            .expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark green");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let key = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let domain = batch.entity(EntityKind::Domain, "clear.example", Some(key));
+        let ip = batch.entity(EntityKind::Ip, "203.0.113.44", Some(key));
+        batch.relate(&domain, relation::RESOLVES_TO, &ip, Some(key));
+        // Plant a red-marked entity so ceiling redaction is observable.
+        let red = batch.entity(EntityKind::Domain, "red.example", Some(key));
+        batch.annotate(&red, "marking", "tlp:red");
+        store.apply_batch(context, &batch).expect("apply");
+
+        let case_id = investigation.id.to_string();
+        let app = router(store, "secret-token");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("serve");
+        });
+        let base = format!("http://{addr}");
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/dossier/preview"
+            ))
+            .header("content-type", "application/json")
+            .body("{}")
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let bad_section = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/dossier/preview"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "sections": ["not_a_section"]
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("bad section");
+        assert_eq!(bad_section.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let preview = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/dossier/preview"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "ceiling": "tlp:green",
+                    "title": "Green Brief",
+                    "sections": [
+                        "executive_summary",
+                        "key_entities",
+                        "custody_attestation"
+                    ]
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("preview");
+        assert_eq!(preview.status(), reqwest::StatusCode::OK);
+        let preview_body: serde_json::Value =
+            serde_json::from_slice(&preview.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(preview_body["title"], "Green Brief");
+        assert_eq!(preview_body["ceiling"], "tlp:green");
+        assert!(
+            preview_body["redacted_entity_count"].as_u64().unwrap_or(0) >= 1,
+            "{preview_body}"
+        );
+        assert!(preview_body["executive_summary"].is_object());
+        assert!(preview_body["key_entities"].is_array());
+        assert!(
+            preview_body["custody_attestation"]["chain_valid"]
+                .as_bool()
+                .unwrap_or(false)
+        );
+
+        let mut red_store = Store::open_in_memory().expect("red store");
+        let red_case = red_store
+            .create_investigation("Red Briefing", "")
+            .expect("red case");
+        red_store
+            .set_marking(red_case.id, Marking::TlpRed)
+            .expect("mark red");
+        let red_id = red_case.id.to_string();
+        let red_app = router(red_store, "secret-token");
+        let red_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind red");
+        let red_addr = red_listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            axum::serve(red_listener, red_app).await.expect("serve");
+        });
+        let red_base = format!("http://{red_addr}");
+        let forbidden = client
+            .post(format!(
+                "{red_base}/v1/investigations/{red_id}/dossier/preview"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "ceiling": "tlp:clear"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("forbidden preview");
+        assert_eq!(forbidden.status(), reqwest::StatusCode::FORBIDDEN);
+
+        let missing_reason = client
+            .post(format!("{base}/v1/investigations/{case_id}/dossier/export"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "format": "markdown",
+                    "ceiling": "tlp:green"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("missing reason");
+        assert_eq!(missing_reason.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let export_md = client
+            .post(format!("{base}/v1/investigations/{case_id}/dossier/export"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "format": "markdown",
+                    "ceiling": "tlp:green",
+                    "title": "Green Brief",
+                    "reason": "executive handoff"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("export md");
+        assert_eq!(export_md.status(), reqwest::StatusCode::CREATED);
+        let export_md_body: serde_json::Value =
+            serde_json::from_slice(&export_md.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(export_md_body["format"], "markdown");
+        assert_eq!(
+            export_md_body["payload_sha256"]
+                .as_str()
+                .unwrap_or_default()
+                .len(),
+            64
+        );
+        assert!(
+            export_md_body["payload"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("Green Brief"),
+            "{export_md_body}"
+        );
+
+        let export_html = client
+            .post(format!("{base}/v1/investigations/{case_id}/dossier/export"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "format": "html",
+                    "ceiling": "tlp:green",
+                    "title": "<img src=x onerror=alert(1)>",
+                    "reason": "xss escape check"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("export html");
+        assert_eq!(export_html.status(), reqwest::StatusCode::CREATED);
+        let export_html_body: serde_json::Value =
+            serde_json::from_slice(&export_html.bytes().await.expect("bytes")).expect("json");
+        let html = export_html_body["payload"].as_str().unwrap_or_default();
+        assert!(
+            html.contains("&lt;img src=x onerror=alert(1)&gt;"),
+            "{html}"
+        );
+        assert!(!html.contains("<img src=x"), "{html}");
+        assert!(
+            !html.contains("<script")
+                && !html.contains("<link")
+                && !html.contains("src=\"http")
+                && !html.contains("href=\"http")
+                && !html.contains("url(http"),
+            "{html}"
+        );
+
+        let audit = client
+            .get(format!("{base}/v1/investigations/{case_id}/audit"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("audit");
+        assert_eq!(audit.status(), reqwest::StatusCode::OK);
+        let audit_body: serde_json::Value =
+            serde_json::from_slice(&audit.bytes().await.expect("bytes")).expect("json");
+        assert!(
+            audit_body["audit"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["kind"] == "dossier_export"),
+            "expected dossier_export audit: {audit_body}"
+        );
     }
 }

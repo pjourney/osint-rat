@@ -558,6 +558,7 @@ export type AppView =
   | "oql"
   | "intel"
   | "dossier"
+  | "briefing"
   | "snapshots"
   | "governance"
   | "proposals"
@@ -1782,4 +1783,139 @@ export interface GeoView {
   geolocated_arcs: number;
   total_entities: number;
   bounds: GeoBounds | null;
+}
+
+export type DossierSection =
+  | "executive_summary"
+  | "key_entities"
+  | "competing_hypotheses"
+  | "corroboration_and_conflicts"
+  | "timeline"
+  | "custody_attestation";
+
+export type DossierFormat = "markdown" | "html";
+
+export interface DossierRequest {
+  ceiling?: Marking | string;
+  title?: string;
+  sections?: DossierSection[];
+  focus_entity_ids?: string[];
+  max_timeline_events?: number;
+}
+
+export interface DossierExportRequest extends DossierRequest {
+  format: DossierFormat;
+  reason: string;
+}
+
+export interface DossierCentralEntity {
+  id: string;
+  name: string;
+  kind: string;
+  degree: number;
+  pagerank: number;
+}
+
+export interface DossierSchemaStatus {
+  configured: boolean;
+  conformance_pct: number;
+  violation_count: number;
+  total_checked: number;
+}
+
+export interface DossierExecutiveSummary {
+  total_entities: number;
+  total_relationships: number;
+  total_evidence: number;
+  total_findings: number;
+  total_hypotheses: number;
+  top_central_entities: DossierCentralEntity[];
+  schema_status?: DossierSchemaStatus | null;
+  custody_chain_valid: boolean;
+  custody_head_hash: string;
+}
+
+export interface DossierEntityRow {
+  id: string;
+  name: string;
+  kind: string;
+  provenance: Provenance;
+  marking: Marking;
+  confidence: Confidence;
+  degree: number;
+  corroborated_count: number;
+}
+
+export interface DossierAchSection {
+  hypotheses: AchHypothesisRow[];
+  diagnostic_evidence: AchEvidenceRow[];
+}
+
+export interface AdmiraltyBucket {
+  grade: string;
+  count: number;
+}
+
+export interface DossierPropertyConflict {
+  entity_id: string;
+  entity_name: string;
+  key: string;
+  distinct_values: number;
+  assertion_count: number;
+}
+
+export interface DossierCorroborationSection {
+  corroborated: number;
+  single_origin_echo: number;
+  uncorroborated: number;
+  circular_warning_count: number;
+  admiralty_distribution: AdmiraltyBucket[];
+  open_conflicts: DossierPropertyConflict[];
+}
+
+export interface DossierTimelineEvent {
+  occurred_at: string;
+  kind: string;
+  summary: string;
+  subject_id?: string | null;
+  marking: Marking;
+}
+
+export interface DossierCustodyAttestation {
+  audit_entry_count: number;
+  chain_valid: boolean;
+  genesis_hash: string;
+  head_hash: string;
+  dossier_sha256?: string | null;
+}
+
+export interface IntelligenceDossierView {
+  investigation_id: string;
+  case_name: string;
+  title: string;
+  effective_marking: Marking;
+  ceiling?: Marking | null;
+  generated_at: string;
+  redacted_entity_count: number;
+  redacted_evidence_count: number;
+  redacted_relationship_count: number;
+  sections: DossierSection[];
+  executive_summary?: DossierExecutiveSummary | null;
+  key_entities?: DossierEntityRow[] | null;
+  competing_hypotheses?: DossierAchSection | null;
+  corroboration_and_conflicts?: DossierCorroborationSection | null;
+  timeline?: DossierTimelineEvent[] | null;
+  custody_attestation?: DossierCustodyAttestation | null;
+}
+
+export interface DossierExportView {
+  investigation_id: string;
+  format: string;
+  filename: string;
+  content_type: string;
+  payload_sha256: string;
+  byte_length: number;
+  payload: string;
+  audit_entry_id: string;
+  ceiling?: Marking | null;
 }

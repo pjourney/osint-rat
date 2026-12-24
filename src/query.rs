@@ -14,25 +14,27 @@ use crate::model::{
     CollectorSnapshot, CollectorSnapshotFilter, CommonNeighborsReport, CommunityReport,
     ComponentsReport, Confidence, CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions,
     CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
-    DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, EgoDiffOptions, EgoDiffReport, Entity, EntityKind,
-    EntityMergeRecord, EntityMergeStatus, InvestigationData, LinkPredictError, LinkPredictOptions,
-    LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence, MotifError,
-    MotifsOptions, MotifsReport, ObjectExplorerPivotSummary, ObjectExplorerView, ObjectView,
-    OntologySchema, OperationsKpis, OperationsOverviewView, OqlEvalContext, OqlMatch, PageKind,
-    PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport, PivotLookupReport,
-    PivotMatrixReport, PivotOptions, PivotReport, PropertyConflict, Proposal, ProposalStatus,
-    Provenance, RecentAuditActivityItem, RedactionCounts, RedactionManifest, RefKind, Relationship,
-    ReleaseExportView, ReleasePreviewView, SchemaConformanceReport, SchemaValidationOptions,
-    SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
-    SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery,
-    Timestamp, UnmergeResult, WatchCondition, WatchEvaluationReport, Workspace, build_match_query,
+    DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, DossierComposeResult, DossierExportError,
+    DossierExportView, DossierFormat, DossierRequest, EgoDiffOptions, EgoDiffReport, Entity,
+    EntityKind, EntityMergeRecord, EntityMergeStatus, InvestigationData, LinkPredictError,
+    LinkPredictOptions, LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence,
+    MotifError, MotifsOptions, MotifsReport, ObjectExplorerPivotSummary, ObjectExplorerView,
+    ObjectView, OntologySchema, OperationsKpis, OperationsOverviewView, OqlEvalContext, OqlMatch,
+    PageKind, PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport,
+    PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport, PropertyConflict, Proposal,
+    ProposalStatus, Provenance, RecentAuditActivityItem, RedactionCounts, RedactionManifest,
+    RefKind, Relationship, ReleaseExportView, ReleasePreviewView, SchemaConformanceReport,
+    SchemaValidationOptions, SearchAroundQuery, SearchAroundResult, SearchItemKind,
+    ShortestPathsReport, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis,
+    TemporalQuery, Timestamp, UnmergeResult, WatchCondition, WatchEvaluationReport, Workspace,
+    build_dossier_export_payload, build_intelligence_dossier, build_match_query,
     build_object_explorer_for_entity, build_schema_conformance_report,
     case_exceeds_release_ceiling, case_overlaps, centrality_report, co_occurrence_report,
     common_neighbors, connected_components, cross_case_matrix, cross_case_overlaps,
     custody_audit_report_view, detect_communities, detect_cycles, detect_motifs,
-    detect_property_conflicts, diff_graph_as_of, diff_snapshot, ego_diff, evaluate_oql,
-    find_bridges_and_articulations, list_collector_snapshots, marking_from_fields, parse_oql,
-    pattern_of_life_report, payload_sha256_hex, pivot_lookup, predict_missing_links,
+    detect_property_conflicts, diff_graph_as_of, diff_snapshot, dossier_filename, ego_diff,
+    evaluate_oql, find_bridges_and_articulations, list_collector_snapshots, marking_from_fields,
+    parse_oql, pattern_of_life_report, payload_sha256_hex, pivot_lookup, predict_missing_links,
     redact_investigation, release_filename, release_preview_view, search_around, shortest_paths,
     signature_verify_view, snapshot_as_of, stricter_marking, suggest_resolutions,
     summarize_pivot_for_case, validate_investigation_schema, verify_audit_chain,
@@ -2130,6 +2132,68 @@ fn render_custody_release_body(
         )
         .0),
     }
+}
+
+/// Structured executive briefing preview (`POST …/dossier/preview`).
+pub fn dossier_preview_view(
+    data: &InvestigationData,
+    request: DossierRequest,
+) -> Result<DossierComposeResult, String> {
+    build_intelligence_dossier(data, request)
+}
+
+/// Intermediate dossier export payload before the audit row id is attached.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BuiltDossierExport {
+    pub investigation_id: Uuid,
+    pub format: String,
+    pub filename: String,
+    pub content_type: String,
+    pub payload_sha256: String,
+    pub byte_length: u64,
+    pub payload: String,
+    pub ceiling: Option<Marking>,
+}
+
+impl BuiltDossierExport {
+    pub fn into_view(self, audit_entry_id: Uuid) -> DossierExportView {
+        DossierExportView {
+            investigation_id: self.investigation_id,
+            format: self.format,
+            filename: self.filename,
+            content_type: self.content_type,
+            payload_sha256: self.payload_sha256,
+            byte_length: self.byte_length,
+            payload: self.payload,
+            audit_entry_id,
+            ceiling: self.ceiling,
+        }
+    }
+}
+
+/// Builds a rendered briefing payload (no audit write).
+///
+/// Refuses when the case marking exceeds the ceiling. Callers must record
+/// `dossier_export` before returning the view to a client.
+pub fn build_dossier_export(
+    data: &InvestigationData,
+    request: DossierRequest,
+    format: DossierFormat,
+) -> Result<BuiltDossierExport, DossierExportError> {
+    let ceiling = request.ceiling;
+    let case_name = data.investigation.name.clone();
+    let (_view, payload, digest) = build_dossier_export_payload(data, request, format)?;
+    let filename = dossier_filename(&case_name, format, ceiling);
+    Ok(BuiltDossierExport {
+        investigation_id: data.investigation.id,
+        format: format.as_str().to_string(),
+        filename,
+        content_type: format.content_type().to_string(),
+        payload_sha256: digest,
+        byte_length: payload.len() as u64,
+        payload,
+        ceiling,
+    })
 }
 
 fn object_summary(

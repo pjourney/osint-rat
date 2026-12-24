@@ -78,6 +78,7 @@ describe("reduceChord", () => {
       p: "proposals",
       s: "snapshots",
       d: "dossier",
+      b: "briefing",
       v: "governance",
     };
     for (const [second, view] of Object.entries(expected)) {

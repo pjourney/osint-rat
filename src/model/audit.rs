@@ -55,6 +55,8 @@ pub enum AuditKind {
     IngestCommit,
     /// Marking-ceiling custody release export (Custody & Release Studio).
     CustodyReleaseExport,
+    /// Executive intelligence briefing dossier export (Briefing Studio).
+    DossierExport,
 }
 
 impl AuditKind {
@@ -95,6 +97,7 @@ impl AuditKind {
             AuditKind::EntityUnmerged => "entity_unmerged",
             AuditKind::IngestCommit => "ingest_commit",
             AuditKind::CustodyReleaseExport => "custody_release_export",
+            AuditKind::DossierExport => "dossier_export",
         }
     }
 
@@ -141,6 +144,9 @@ impl AuditKind {
             "custody_release_export" | "custody_release" | "release_export" => {
                 Ok(AuditKind::CustodyReleaseExport)
             }
+            "dossier_export" | "briefing_export" | "intelligence_dossier" => {
+                Ok(AuditKind::DossierExport)
+            }
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -182,6 +188,7 @@ impl AuditKind {
             AuditKind::EntityUnmerged => "unmerged",
             AuditKind::IngestCommit => "ingest commit",
             AuditKind::CustodyReleaseExport => "custody release export",
+            AuditKind::DossierExport => "dossier export",
         }
     }
 }

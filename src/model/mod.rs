@@ -20,6 +20,7 @@ pub mod cooccur;
 pub mod custody;
 pub mod custody_studio;
 pub mod delta;
+pub mod dossier;
 pub mod entity;
 pub mod event;
 pub mod finding;
@@ -106,6 +107,16 @@ pub use delta::{
     SnapshotDelta, SnapshotDeltaCounts, SnapshotDeltaMode, SnapshotDeltaOptions, diff_snapshot,
     list_collector_snapshots, render_snapshot_delta_markdown, resolve_latest_collector_runs,
     resolve_snapshot_target,
+};
+pub use dossier::{
+    AdmiraltyBucket, DEFAULT_DOSSIER_TIMELINE_EVENTS, DEFAULT_DOSSIER_TOP_CENTRAL,
+    DossierAchSection, DossierCentralEntity, DossierComposeResult, DossierCorroborationSection,
+    DossierCustodyAttestation, DossierEntityRow, DossierExecutiveSummary, DossierExportError,
+    DossierExportView, DossierFormat, DossierPropertyConflict, DossierRequest, DossierSchemaStatus,
+    DossierSection, DossierTimelineEvent, IntelligenceDossierView, MAX_DOSSIER_TIMELINE_EVENTS,
+    build_dossier_export_payload, build_intelligence_dossier, case_exceeds_dossier_ceiling,
+    dossier_filename, dossier_payload_sha256_hex, render_dossier_html, render_dossier_markdown,
+    render_dossier_with_digest,
 };
 pub use entity::{Entity, EntityKind};
 pub use event::{Event, NewEvent};

@@ -18,6 +18,7 @@ export const NAV_CHORDS: Readonly<Record<string, AppView>> = {
   p: "proposals",
   s: "snapshots",
   d: "dossier",
+  b: "briefing",
   v: "governance",
 };
 
@@ -89,6 +90,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: "g p", description: "Proposals Queue" },
       { keys: "g s", description: "Snapshots Studio" },
       { keys: "g d", description: "Dossier Composer" },
+      { keys: "g b", description: "Briefing Studio" },
       { keys: "g v", description: "Governance / Watchlists / Audit" },
     ],
   },

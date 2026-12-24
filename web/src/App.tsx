@@ -38,6 +38,7 @@ import {
 } from "./features/authoring";
 import { SnapshotsStudio } from "./features/collectors";
 import { DossierComposer } from "./features/dossier";
+import { BriefingStudioView } from "./features/briefing";
 import { GovernanceStudio } from "./features/governance";
 import { GeoMapView } from "./features/geo";
 import { GraphWorkbench } from "./features/graph";
@@ -344,6 +345,7 @@ export default function App() {
       view === "oql" ||
       view === "intel" ||
       view === "dossier" ||
+      view === "briefing" ||
       view === "snapshots" ||
       view === "proposals" ||
       view === "governance");
@@ -741,6 +743,16 @@ export default function App() {
                 events={bundle.events}
                 sources={bundle.sources}
                 verify={verify}
+                onSelectEntity={setSelectedEntityId}
+              />
+            )}
+            {activeInvestigation && view === "briefing" && (
+              <BriefingStudioView
+                client={client}
+                caseId={activeInvestigation.id}
+                caseName={activeInvestigation.name}
+                caseMarking={activeInvestigation.marking}
+                entities={bundle.entities}
                 onSelectEntity={setSelectedEntityId}
               />
             )}
