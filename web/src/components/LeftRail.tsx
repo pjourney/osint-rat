@@ -21,9 +21,9 @@ const ITEMS: NavItem[] = [
   { id: "workspace", label: "Workspace", icon: Boxes, ready: true },
   { id: "ontology", label: "Ontology", icon: Binary, ready: true },
   { id: "graph", label: "Graph", icon: Network, ready: true },
-  { id: "ach", label: "ACH", icon: Scale, ready: false },
-  { id: "oql", label: "OQL", icon: FileSearch, ready: false },
-  { id: "intel", label: "Intel", icon: GitBranch, ready: false },
+  { id: "ach", label: "ACH", icon: Scale, ready: true },
+  { id: "oql", label: "OQL", icon: FileSearch, ready: true },
+  { id: "intel", label: "Intel", icon: GitBranch, ready: true },
   { id: "audit", label: "Audit", icon: BookOpenCheck, ready: true },
   { id: "governance", label: "Governance", icon: Shield, ready: false },
 ];

@@ -64,7 +64,12 @@ token = ""
 | `GET` | `/v1/investigations/{id}/graph/diff?from=…&to=…&known_at=…` | Bi-temporal graph/property diff |
 | `GET` | `/v1/investigations/{id}/diff?from=…&to=…` or `?base_source=…&head_source=…` or `?collector=dns&latest=true` (+ optional `max_marking`) | Passive collector snapshot delta (`SnapshotDelta`). Invalid mode mix → **400**; unknown case/source → **404** |
 | `GET` | `/v1/investigations/{id}/hypotheses` | Competing hypotheses |
+| `POST` | `/v1/investigations/{id}/hypotheses` | Create hypothesis (`title`, optional `statement` / `marking`); analyst provenance. **201** |
+| `PATCH` | `/v1/investigations/{id}/hypotheses/{hid}` | Update hypothesis `status` (`open` / `supported` / `refuted` / `archived`) |
 | `GET` | `/v1/investigations/{id}/hypotheses/matrix` | ACH matrix (ranked hypotheses + diagnostic evidence) |
+| `GET` | `/v1/investigations/{id}/hypotheses/evidence` | Raw ACH evidence links (stance, weight, provenance, rationale) |
+| `PUT` | `/v1/investigations/{id}/hypotheses/{hid}/evidence` | Score/upsert ACH cell (`evidence_kind`, `evidence_id`, `stance`, optional `weight` / `rationale`) |
+| `DELETE` | `/v1/investigations/{id}/hypotheses/{hid}/evidence?evidence_kind=&evidence_id=` | Unlink ACH cell (clear to unscored) |
 | `POST` | `/v1/investigations/{id}/oql` | Evaluate OQL (`query`, optional `as_of` / `known_at` / `max_marking`). **400** on parse/validation errors |
 | `GET` | `/v1/investigations/{id}/views` | List saved OQL views |
 | `POST` | `/v1/investigations/{id}/views` | Create/update a saved view (`name`, `query`, optional `description` / `default_max_marking`) |
