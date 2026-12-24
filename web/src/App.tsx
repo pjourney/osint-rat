@@ -7,6 +7,7 @@ import type {
   CaseEvent,
   Entity,
   Finding,
+  GovernanceTab,
   InvestigationSummary,
   PropertyAssertion,
   Relationship,
@@ -21,6 +22,7 @@ import { LeftRail } from "./components/LeftRail";
 import { TokenGate } from "./components/TokenGate";
 import { TopBar } from "./components/TopBar";
 import { AchMatrixView } from "./features/ach";
+import { GovernanceStudio } from "./features/governance";
 import { GraphWorkbench } from "./features/graph";
 import type { OverlayFlags } from "./features/graph";
 import { IntelWorkbench } from "./features/intel";
@@ -28,7 +30,6 @@ import { OqlConsole } from "./features/oql";
 import { AuditView } from "./views/AuditView";
 import { OntologyView } from "./views/OntologyView";
 import { OverviewView } from "./views/OverviewView";
-import { PlaceholderView } from "./views/PlaceholderView";
 
 type CaseBundle = {
   entities: Entity[];
@@ -74,6 +75,8 @@ export default function App() {
   const [egoDiffRequest, setEgoDiffRequest] = useState<{ entityId: string } | null>(null);
   const [externalOverlayToggle, setExternalOverlayToggle] = useState<keyof OverlayFlags | null>(null);
   const [fitRequestToken, setFitRequestToken] = useState(0);
+  const [governanceTab, setGovernanceTab] = useState<GovernanceTab>("watchlists");
+  const [governanceTabToken, setGovernanceTabToken] = useState(0);
 
   const connectWithToken = useCallback(async (token: string, preferredCase: string | null) => {
     const next = new ApiClient({ token });
@@ -230,7 +233,14 @@ export default function App() {
       view === "graph" ||
       view === "ach" ||
       view === "oql" ||
-      view === "intel");
+      view === "intel" ||
+      view === "governance");
+
+  const openGovernanceTab = useCallback((tab: GovernanceTab) => {
+    setGovernanceTab(tab);
+    setGovernanceTabToken((value) => value + 1);
+    setView("governance");
+  }, []);
 
   const graphPaletteActions = useMemo<PaletteItem[]>(
     () => [
@@ -276,6 +286,40 @@ export default function App() {
       },
     ],
     [],
+  );
+
+  const governancePaletteActions = useMemo<PaletteItem[]>(
+    () => [
+      {
+        id: "gov:watchlists",
+        label: "Open Watchlists & Alerts",
+        hint: "governance",
+        group: "Governance",
+        run: () => openGovernanceTab("watchlists"),
+      },
+      {
+        id: "gov:resolution",
+        label: "Open Resolution Review",
+        hint: "governance",
+        group: "Governance",
+        run: () => openGovernanceTab("resolution"),
+      },
+      {
+        id: "gov:schema",
+        label: "Open Schema Conformance",
+        hint: "governance",
+        group: "Governance",
+        run: () => openGovernanceTab("schema"),
+      },
+      {
+        id: "gov:release",
+        label: "Open Release Studio",
+        hint: "governance",
+        group: "Governance",
+        run: () => openGovernanceTab("release"),
+      },
+    ],
+    [openGovernanceTab],
   );
 
   const onPaletteSearch = useCallback(
@@ -449,11 +493,15 @@ export default function App() {
                 onSelectEntity={setSelectedEntityId}
               />
             )}
-            {view === "governance" && (
-              <PlaceholderView
-                title="Governance & Release"
-                pr="UI PR 4"
-                summary="Markings, team roles, and signed release custody will land here."
+            {activeInvestigation && view === "governance" && (
+              <GovernanceStudio
+                client={client}
+                caseId={activeInvestigation.id}
+                caseName={activeInvestigation.name}
+                caseMarking={activeInvestigation.marking}
+                onSelectEntity={setSelectedEntityId}
+                initialTab={governanceTab}
+                tabRequestToken={governanceTabToken}
               />
             )}
           </main>
@@ -512,6 +560,7 @@ export default function App() {
           }
         }}
         graphActions={graphPaletteActions}
+        governanceActions={governancePaletteActions}
       />
     </div>
   );

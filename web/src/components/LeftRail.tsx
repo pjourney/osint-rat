@@ -25,7 +25,7 @@ const ITEMS: NavItem[] = [
   { id: "oql", label: "OQL", icon: FileSearch, ready: true },
   { id: "intel", label: "Intel", icon: GitBranch, ready: true },
   { id: "audit", label: "Audit", icon: BookOpenCheck, ready: true },
-  { id: "governance", label: "Governance", icon: Shield, ready: false },
+  { id: "governance", label: "Governance", icon: Shield, ready: true },
 ];
 
 type Props = {

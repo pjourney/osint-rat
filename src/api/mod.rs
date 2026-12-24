@@ -1,4 +1,5 @@
-//! Localhost ontology HTTP API. Read + Action propose only; never silent writes.
+//! Localhost ontology HTTP API. Reads, Action proposals, and explicit analyst writes
+//! (watches/alerts, schema, human-confirmed merge / not-same). Never silent auto-merges.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -28,10 +29,11 @@ use crate::model::{
     EvidenceWeight, Hypothesis, HypothesisEvidence, HypothesisStatus, InvestigationData,
     MAX_BUCKET_SECS, MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS, MIN_TZ_OFFSET_MINUTES, Marking,
     MotifsOptions, ObjectView, OntologySchema, PatternOfLifeOptions, Proposal, Provenance,
-    SavedView, SchemaValidationOptions, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis,
-    TemporalQuery, Timestamp, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity,
-    Workspace, ach_matrix, analyze_corroboration_as_of, diff_graph_as_of, redact_investigation,
-    snapshot_as_of, validate_investigation_schema, validate_schema_definition,
+    ResolutionRejection, SavedView, SchemaValidationOptions, SnapshotDelta, SnapshotDeltaOptions,
+    TemporalAxis, TemporalQuery, Timestamp, WatchCondition, WatchEvaluationReport, WatchRule,
+    WatchSeverity, Workspace, ach_matrix, analyze_corroboration_as_of, diff_graph_as_of,
+    redact_investigation, snapshot_as_of, validate_investigation_schema,
+    validate_schema_definition,
 };
 use crate::query::{
     SearchAroundView, bridges_view, centrality_view, co_occurrence_view, common_neighbors_view,
@@ -330,6 +332,14 @@ pub fn router_with_ui(
         .route(
             "/v1/investigations/{id}/resolutions/suggestions",
             get(suggest_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/resolutions/merge",
+            post(merge_resolution_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/resolutions/reject",
+            post(reject_resolution_handler),
         )
         .route("/v1/investigations/{id}/actions", post(propose_handler))
         .route("/v1/investigations/{id}/proposals", get(list_proposals))
@@ -2365,6 +2375,126 @@ async fn suggest_handler(
 }
 
 #[derive(Debug, Deserialize)]
+struct MergeResolutionBody {
+    entity_ids: Vec<String>,
+    canonical_id: String,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RejectResolutionBody {
+    entity_a: String,
+    entity_b: String,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+fn map_resolution_store_error(error: color_eyre::eyre::Report) -> ApiError {
+    let message = error.to_string();
+    if message.contains("does not exist") || message.contains("unknown entity") {
+        ApiError::not_found(error)
+    } else if message.contains("cannot modify") || message.contains("reader") {
+        ApiError::forbidden(error)
+    } else {
+        ApiError::bad_request(error)
+    }
+}
+
+/// Explicit analyst merge. Never auto-invoked; requires a confirmed request body.
+async fn merge_resolution_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<MergeResolutionBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    if body.entity_ids.len() < 2 {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "merge needs at least two entity ids"
+        )));
+    }
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    let mut entity_ids = Vec::new();
+    for raw in &body.entity_ids {
+        let resolved = parse_entity_seed(&workspace, raw.trim()).map_err(ApiError::bad_request)?;
+        if !entity_ids.contains(&resolved) {
+            entity_ids.push(resolved);
+        }
+    }
+    if entity_ids.len() < 2 {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "merge needs at least two distinct entities"
+        )));
+    }
+    let canonical_id =
+        parse_entity_seed(&workspace, body.canonical_id.trim()).map_err(ApiError::bad_request)?;
+    if !entity_ids.contains(&canonical_id) {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "canonical_id must be one of entity_ids"
+        )));
+    }
+    let reason = body
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("api merge");
+    let actor = store.identity().user_id.clone();
+    let preview = store
+        .preview_merge_conflicts(&entity_ids)
+        .map_err(ApiError::internal)?;
+    let resolution = store
+        .resolve_entities(investigation.id, &entity_ids, canonical_id, reason, &actor)
+        .map_err(map_resolution_store_error)?;
+    let conflicts = store
+        .entity_conflicts(resolution.canonical_id)
+        .unwrap_or(preview);
+    Ok((
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "resolution": resolution,
+            "conflicts": conflicts,
+        })),
+    ))
+}
+
+/// Persist a human not-same decision so the pair never resurfaces in suggestions.
+async fn reject_resolution_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<RejectResolutionBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<ResolutionRejection>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    let left =
+        parse_entity_seed(&workspace, body.entity_a.trim()).map_err(ApiError::bad_request)?;
+    let right =
+        parse_entity_seed(&workspace, body.entity_b.trim()).map_err(ApiError::bad_request)?;
+    let rejection = store
+        .reject_resolution_pair(investigation.id, left, right, body.reason.as_deref())
+        .map_err(map_resolution_store_error)?;
+    Ok((StatusCode::OK, Json(rejection)))
+}
+
+#[derive(Debug, Deserialize)]
 struct ProposeBody {
     actions: Vec<AgentAction>,
 }
@@ -3384,6 +3514,158 @@ mod tests {
             .await
             .expect("alias");
         assert_eq!(alias.status(), reqwest::StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn resolution_merge_and_reject_are_explicit_analyst_writes() {
+        let mut store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let left = store
+            .add_entity(
+                id,
+                EntityKind::Domain,
+                "merge-left.example",
+                Provenance::External,
+                None,
+            )
+            .expect("left");
+        let right = store
+            .add_entity(
+                id,
+                EntityKind::Hostname,
+                "merge-left.example",
+                Provenance::Collected,
+                None,
+            )
+            .expect("right");
+        let reject_a = store
+            .add_entity(
+                id,
+                EntityKind::Person,
+                "Alice Reject",
+                Provenance::Analyst,
+                None,
+            )
+            .expect("reject a");
+        let reject_b = store
+            .add_entity(
+                id,
+                EntityKind::Person,
+                "Alice Other",
+                Provenance::External,
+                None,
+            )
+            .expect("reject b");
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let unauthorized = client
+            .post(format!("{base}/v1/investigations/{id}/resolutions/merge"))
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "entity_ids": [left, right],
+                    "canonical_id": left,
+                    "reason": "same host"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let bad = client
+            .post(format!("{base}/v1/investigations/{id}/resolutions/merge"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "entity_ids": [left],
+                    "canonical_id": left
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("bad");
+        assert_eq!(bad.status(), reqwest::StatusCode::BAD_REQUEST);
+        let merged = client
+            .post(format!("{base}/v1/investigations/{id}/resolutions/merge"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "entity_ids": [left, right],
+                    "canonical_id": left,
+                    "reason": "same host"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("merge");
+        assert_eq!(merged.status(), reqwest::StatusCode::OK);
+        let merge_body: serde_json::Value =
+            serde_json::from_slice(&merged.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(merge_body["resolution"]["canonical_id"], left.to_string());
+        assert!(
+            merge_body["resolution"]["constituent_ids"]
+                .as_array()
+                .expect("constituents")
+                .iter()
+                .any(|value| value == &serde_json::json!(right.to_string()))
+        );
+        let rejected = client
+            .post(format!("{base}/v1/investigations/{id}/resolutions/reject"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "entity_a": reject_a,
+                    "entity_b": reject_b,
+                    "reason": "distinct people"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("reject");
+        assert_eq!(rejected.status(), reqwest::StatusCode::OK);
+        let reject_body: serde_json::Value =
+            serde_json::from_slice(&rejected.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(reject_body["reason"], "distinct people");
+        let suggestions = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/resolutions/suggestions"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("suggestions");
+        assert_eq!(suggestions.status(), reqwest::StatusCode::OK);
+        let suggestion_body: serde_json::Value =
+            serde_json::from_slice(&suggestions.bytes().await.expect("bytes")).expect("json");
+        let pairs = suggestion_body["suggestions"]
+            .as_array()
+            .expect("suggestions");
+        let reject_left = reject_a.to_string();
+        let reject_right = reject_b.to_string();
+        assert!(
+            pairs.iter().all(|item| {
+                let entities = item["entities"].as_array().expect("entities");
+                let ids: Vec<&str> = entities
+                    .iter()
+                    .filter_map(|entity| entity["id"].as_str())
+                    .collect();
+                !(ids.contains(&reject_left.as_str()) && ids.contains(&reject_right.as_str()))
+            }),
+            "rejected pair must not resurface: {suggestion_body}"
+        );
     }
 
     #[tokio::test]

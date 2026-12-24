@@ -1,6 +1,6 @@
 # Ontology HTTP API
 
-`os-int serve` and `os-int ui` expose a **localhost** ontology bus: read Object View / Search Around / suggestions, and **propose** Actions. Proposals stay pending until an analyst accepts them in the workbench. The API never silently writes findings, merges identities, or runs collectors. Both commands also serve the embedded SPA at `/` with a strict Content-Security-Policy (no external CDNs).
+`os-int serve` and `os-int ui` expose a **localhost** ontology bus: read Object View / Search Around / suggestions, propose Actions, and accept **explicit** analyst writes (watches/alerts, schema, human-confirmed merge / not-same). Proposals stay pending until an analyst accepts them. The API never silently auto-merges identities or runs collectors. Both commands also serve the embedded SPA at `/` with a strict Content-Security-Policy (no external CDNs).
 
 Bind defaults to **`127.0.0.1:8743`** for `serve` and **`127.0.0.1:8787`** for `ui`. Unauthorized requests to data routes return **401**.
 
@@ -86,6 +86,8 @@ token = ""
 | `GET` | `/v1/investigations/{id}/alerts?status=open\|acknowledged\|dismissed\|resolved` | List alerts (optional status filter) |
 | `POST` | `/v1/investigations/{id}/alerts/{alert_id}/triage` | Triage an alert (`status`, optional `note`). Bad status → **400**; unknown alert → **404** |
 | `GET` | `/v1/investigations/{id}/resolutions/suggestions` | Scored merge suggestions with `evidence` + pre-merge `conflicts` (never applied; `/resolutions/suggest` is an alias) |
+| `POST` | `/v1/investigations/{id}/resolutions/merge` | **Human-confirmed** merge (`entity_ids`, `canonical_id`, optional `reason`). Audited; never auto-invoked. Bad set / unknown entity → **400**/**404**; reader → **403** |
+| `POST` | `/v1/investigations/{id}/resolutions/reject` | Persist not-same (`entity_a`, `entity_b`, optional `reason`) so the pair never resurfaces. Idempotent either order |
 | `POST` | `/v1/investigations/{id}/actions` | Propose Actions; **202** with `status: pending` |
 | `GET` | `/v1/investigations/{id}/proposals` | List proposals |
 | `GET` | `/v1/investigations/{id}/audit/verify` | Verify the SHA-256 audit hash chain (`valid`, `entry_count`, `head_hash`, `first_broken_index`, `error`) |
@@ -139,7 +141,7 @@ os-int resolve suggest CASE
 os-int resolve suggest CASE --json
 os-int resolve propose CASE E-1 E-4 --reason "same host"
 os-int resolve merge CASE E-1 E-4 --dry-run   # preview conflicts; no write
-os-int resolve merge CASE E-1 E-4             # analyst action; not the API
+os-int resolve merge CASE E-1 E-4             # analyst action (also POST /resolutions/merge)
 os-int resolve reject CASE E-1 E-4 --reason "not the same host"
 os-int export CASE --format stix -o bundle.json
 os-int export CASE --format graphml --max-marking tlp-green -o case.graphml
