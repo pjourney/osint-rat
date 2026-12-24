@@ -365,7 +365,7 @@ os-int hypothesis matrix "Example Corp"
 os-int hypothesis status "Example Corp" H-1 supported
 ```
 
-Press `v` or palette **ACH matrix** to open the interactive ACH board (hypotheses ranked by fewest weighted inconsistencies, evidence rows with `+` / `-` / `~` cells, provenance and NATO Admiralty grades in the Inspector). The board is read-only. AI may only propose via `PROPOSE_HYPOTHESIS` (Review accept required; accepted rows keep `agent` provenance). Reports include a **Competing Hypotheses (ACH Matrix)** section when the case has hypotheses.
+In the embedded SPA, open **ACH Studio** (`g a`, Left Rail, or Command Palette). The ACH Matrix & NATO Admiralty Corroboration Studio ranks competing hypotheses by fewest weighted inconsistencies (Heuer), highlights diagnostic evidence rows, cycles cells through Consistent / Inconsistent / Neutral / N/A (explicit analyst writes with `ANL` provenance), and surfaces a 6×6 A1–F6 Admiralty heatmap plus corroboration / conflict callouts with **Inspect** and **Open in Graph** deep links. Optional TLP ceiling (`?max_marking=`) redacts ACH reads and corroboration. AI may only propose via `PROPOSE_HYPOTHESIS` (Review accept required; accepted rows keep `agent` provenance). The TUI ACH board (`v` / palette **ACH matrix**) remains available for terminal workflows. Reports include a **Competing Hypotheses (ACH Matrix)** section when the case has hypotheses.
 
 ```bash
 os-int team add "Example Corp" bob --role analyst
@@ -995,7 +995,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g m` | Geospatial Map |
 | `g l` | Timeline |
 | `g e` | Ontology / Entities |
-| `g a` | ACH Matrix |
+| `g a` | ACH Studio (ACH Matrix & Admiralty Corroboration) |
 | `g q` | OQL Studio |
 | `g i` | Graph Intel / Pattern-of-Life |
 | `g p` | Proposals Queue |

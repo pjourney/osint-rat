@@ -499,6 +499,52 @@ async fn gotham_showcase_ui_api_smoke_suite() {
             .is_empty(),
         "ACH matrix"
     );
+    let open_count = matrix["hypotheses"]
+        .as_array()
+        .expect("ach hypotheses")
+        .len();
+    let first_rank = matrix["hypotheses"][0]["rank"]
+        .as_u64()
+        .expect("leading rank");
+    assert_eq!(first_rank, 1, "Heuer ranking starts at 1: {matrix}");
+    let (status, matrix_clear) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/hypotheses/matrix?max_marking=tlp:clear"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{matrix_clear}");
+    let clear_count = matrix_clear["hypotheses"]
+        .as_array()
+        .expect("ceiling hypotheses")
+        .len();
+    assert!(
+        clear_count <= open_count,
+        "max_marking must not invent hypotheses: open={open_count} ceiling={clear_count}"
+    );
+    let (status, bad_marking) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/hypotheses/matrix?max_marking=tlp:purple"),
+    )
+    .await;
+    assert_eq!(
+        status,
+        reqwest::StatusCode::BAD_REQUEST,
+        "invalid ACH max_marking: {bad_marking}"
+    );
+    let (status, corr) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/corroboration?max_marking=tlp:amber"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{corr}");
+    assert!(corr["claims"].is_array(), "corroboration claims: {corr}");
+    assert!(corr["corroborated"].is_number(), "{corr}");
 
     let (status, pol) = get_json(
         &client,

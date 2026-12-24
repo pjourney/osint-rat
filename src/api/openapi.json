@@ -588,11 +588,14 @@
     "/v1/investigations/{id}/hypotheses": {
       "get": {
         "summary": "List competing hypotheses",
+        "description": "Optional max_marking applies marking-ceiling redaction before listing. Invalid markings return 400.",
         "parameters": [
-          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "required": false, "schema": { "type": "string" }, "description": "TLP ceiling (tlp:clear|green|amber|amber+strict|red)" }
         ],
         "responses": {
           "200": { "description": "Hypothesis list" },
+          "400": { "description": "Invalid max_marking" },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation" }
         }
@@ -630,11 +633,14 @@
     "/v1/investigations/{id}/hypotheses/matrix": {
       "get": {
         "summary": "ACH matrix (ranked hypotheses and diagnostic evidence)",
+        "description": "Deterministic Heuer ACH ranking after optional max_marking redaction. Invalid markings return 400.",
         "parameters": [
-          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "required": false, "schema": { "type": "string" }, "description": "TLP ceiling (tlp:clear|green|amber|amber+strict|red)" }
         ],
         "responses": {
-          "200": { "description": "ACH matrix" },
+          "200": { "description": "ACH matrix (ranked hypotheses + diagnostic evidence rows)" },
+          "400": { "description": "Invalid max_marking" },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation" }
         }
@@ -643,11 +649,14 @@
     "/v1/investigations/{id}/hypotheses/evidence": {
       "get": {
         "summary": "List ACH evidence links (stance, weight, provenance)",
+        "description": "Optional max_marking redacts linked hypotheses/evidence before listing. Invalid markings return 400.",
         "parameters": [
-          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "required": false, "schema": { "type": "string" }, "description": "TLP ceiling (tlp:clear|green|amber|amber+strict|red)" }
         ],
         "responses": {
           "200": { "description": "HypothesisEvidence list" },
+          "400": { "description": "Invalid max_marking" },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation" }
         }
@@ -736,14 +745,16 @@
     "/v1/investigations/{id}/corroboration": {
       "get": {
         "summary": "Corroboration and circular-reporting analysis",
+        "description": "Multi-origin corroboration / single-origin echo / uncorroborated claims with optional as_of and max_marking redaction. Invalid markings or timestamps return 400.",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
-          { "name": "max_marking", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "required": false, "schema": { "type": "string" }, "description": "TLP ceiling (tlp:clear|green|amber|amber+strict|red)" },
           { "name": "as_of", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } },
           { "name": "known_at", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } }
         ],
         "responses": {
           "200": { "description": "CorroborationReport JSON" },
+          "400": { "description": "Invalid max_marking or timestamp" },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation" }
         }

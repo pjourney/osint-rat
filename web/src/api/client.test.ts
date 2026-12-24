@@ -294,7 +294,9 @@ describe("ApiClient", () => {
       });
     });
     const client = new ApiClient({ token: "secret", fetchImpl: fetchImpl as unknown as typeof fetch });
-    await client.getAchMatrix("case");
+    await client.getAchMatrix("case", { maxMarking: "tlp:green" });
+    await client.listHypotheses("case", { maxMarking: "tlp:green" });
+    await client.listHypothesisEvidence("case", { maxMarking: "tlp:amber" });
     await client.evaluateOql("case", { query: "kind = domain" });
     await client.patternOfLife("case", {
       entityId: "e1",
@@ -312,7 +314,15 @@ describe("ApiClient", () => {
     await client.pivotOverlaps({ caseId: "case", maxMarking: "tlp:green" });
     await client.pivotMatrix({ ceiling: "tlp:green", kind: "domain", minCases: 3 });
     expect(fetchImpl).toHaveBeenCalledWith(
-      "/v1/investigations/case/hypotheses/matrix",
+      "/v1/investigations/case/hypotheses/matrix?max_marking=tlp%3Agreen",
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/hypotheses?max_marking=tlp%3Agreen",
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/hypotheses/evidence?max_marking=tlp%3Aamber",
       expect.objectContaining({ method: "GET" }),
     );
     expect(fetchImpl).toHaveBeenCalledWith(

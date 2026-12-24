@@ -3,6 +3,7 @@ import type {
   EvidenceKind,
   Finding,
   HypothesisEvidence,
+  Marking,
   Source,
 } from "../../api/types";
 import type { Entity } from "../../api/types";
@@ -12,6 +13,14 @@ export type EvidenceCatalog = {
   findings: Finding[];
   entities: Entity[];
   events: CaseEvent[];
+};
+
+export type EvidenceMeta = {
+  label: string;
+  seq: number | null;
+  provenance: string;
+  admiralty: string | null;
+  marking: Marking | null;
 };
 
 export function evidenceShortRef(kind: EvidenceKind, seq: number | null): string {
@@ -32,7 +41,7 @@ export function resolveEvidenceMeta(
   kind: EvidenceKind,
   evidenceId: string,
   catalog: EvidenceCatalog,
-): { label: string; seq: number | null; provenance: string; admiralty: string | null } {
+): EvidenceMeta {
   if (kind === "source") {
     const source = catalog.sources.find((item) => item.id === evidenceId);
     return {
@@ -40,6 +49,7 @@ export function resolveEvidenceMeta(
       seq: source?.seq ?? null,
       provenance: source?.provenance ?? "collected",
       admiralty: source?.admiralty ?? null,
+      marking: null,
     };
   }
   if (kind === "finding") {
@@ -49,6 +59,7 @@ export function resolveEvidenceMeta(
       seq: finding?.seq ?? null,
       provenance: finding?.provenance ?? "analyst",
       admiralty: finding?.admiralty ?? null,
+      marking: finding?.marking ?? null,
     };
   }
   if (kind === "entity") {
@@ -58,6 +69,7 @@ export function resolveEvidenceMeta(
       seq: entity?.seq ?? null,
       provenance: entity?.provenance ?? "collected",
       admiralty: null,
+      marking: null,
     };
   }
   if (kind === "event") {
@@ -67,6 +79,7 @@ export function resolveEvidenceMeta(
       seq: event?.seq ?? null,
       provenance: event?.provenance ?? "analyst",
       admiralty: null,
+      marking: null,
     };
   }
   return {
@@ -74,6 +87,7 @@ export function resolveEvidenceMeta(
     seq: null,
     provenance: "analyst",
     admiralty: null,
+    marking: null,
   };
 }
 
