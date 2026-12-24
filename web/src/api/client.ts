@@ -40,6 +40,7 @@ import type {
   OqlResponse,
   PatternOfLifeReport,
   PivotLookupReport,
+  PivotMatrixReport,
   PivotReport,
   Proposal,
   RelationshipsResponse,
@@ -797,6 +798,27 @@ export class ApiClient {
     }
     const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<PivotReport>(`/v1/pivot/overlaps${suffix}`);
+  }
+
+  async pivotMatrix(
+    options: {
+      ceiling?: Marking | null;
+      kind?: string;
+      minCases?: number;
+    } = {},
+  ): Promise<PivotMatrixReport> {
+    const params = new URLSearchParams();
+    if (options.ceiling) {
+      params.set("ceiling", options.ceiling);
+    }
+    if (options.kind) {
+      params.set("kind", options.kind);
+    }
+    if (options.minCases !== undefined) {
+      params.set("min_cases", String(options.minCases));
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<PivotMatrixReport>(`/v1/pivot/matrix${suffix}`);
   }
 
   async search(

@@ -17,17 +17,17 @@ use crate::model::{
     LinkPredictOptions, LinkPredictionReport, Marking, MatchEvidence, MotifError, MotifsOptions,
     MotifsReport, ObjectExplorerPivotSummary, ObjectExplorerView, ObjectView, OqlEvalContext,
     OqlMatch, PageKind, PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport,
-    PivotLookupReport, PivotOptions, PivotReport, PropertyConflict, Proposal, ProposalStatus,
-    Provenance, RefKind, Relationship, SearchAroundQuery, SearchAroundResult, SearchItemKind,
-    ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery,
-    Timestamp, WatchCondition, WatchEvaluationReport, Workspace, build_match_query,
+    PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport, PropertyConflict, Proposal,
+    ProposalStatus, Provenance, RefKind, Relationship, SearchAroundQuery, SearchAroundResult,
+    SearchItemKind, ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis,
+    TemporalQuery, Timestamp, WatchCondition, WatchEvaluationReport, Workspace, build_match_query,
     build_object_explorer_for_entity, case_overlaps, centrality_report, co_occurrence_report,
-    common_neighbors, connected_components, cross_case_overlaps, detect_communities, detect_cycles,
-    detect_motifs, detect_property_conflicts, diff_graph_as_of, diff_snapshot, ego_diff,
-    evaluate_oql, find_bridges_and_articulations, list_collector_snapshots, marking_from_fields,
-    parse_oql, pattern_of_life_report, pivot_lookup, predict_missing_links, redact_investigation,
-    search_around, shortest_paths, snapshot_as_of, stricter_marking, suggest_resolutions,
-    summarize_pivot_for_case,
+    common_neighbors, connected_components, cross_case_matrix, cross_case_overlaps,
+    detect_communities, detect_cycles, detect_motifs, detect_property_conflicts, diff_graph_as_of,
+    diff_snapshot, ego_diff, evaluate_oql, find_bridges_and_articulations,
+    list_collector_snapshots, marking_from_fields, parse_oql, pattern_of_life_report, pivot_lookup,
+    predict_missing_links, redact_investigation, search_around, shortest_paths, snapshot_as_of,
+    stricter_marking, suggest_resolutions, summarize_pivot_for_case,
 };
 use crate::storage::{
     DEFAULT_GLOBAL_SEARCH_LIMIT, MAX_GLOBAL_SEARCH_LIMIT, NewFinding, NewPage, PLAYBOOK_AGENT_NAME,
@@ -1618,6 +1618,28 @@ pub fn pivot_lookup_view(
     };
     let cases = load_all_investigations(store)?;
     pivot_lookup(&cases, value, kind, max_marking).map_err(|error| eyre!("{error}"))
+}
+
+/// Cross-case bridge matrix (`GET /v1/pivot/matrix`).
+pub fn pivot_matrix_view(
+    store: &Store,
+    kind: Option<&str>,
+    min_cases: Option<usize>,
+    max_marking: Option<Marking>,
+) -> Result<PivotMatrixReport> {
+    let kind = match kind {
+        Some(raw) if !raw.trim().is_empty() => Some(parse_entity_kind_filter(raw)?),
+        _ => None,
+    };
+    let min_cases = min_cases.unwrap_or(DEFAULT_MIN_CASES);
+    let options = PivotOptions {
+        kind,
+        min_cases,
+        limit: None,
+        max_marking,
+    };
+    let cases = load_all_investigations(store)?;
+    cross_case_matrix(&cases, &options).map_err(|error| eyre!("{error}"))
 }
 
 /// Passive collector / bi-temporal snapshot delta (`os-int diff` / `GET …/diff`).

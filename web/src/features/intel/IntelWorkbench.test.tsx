@@ -138,6 +138,7 @@ function createClient(overrides: Partial<ApiClient> = {}): ApiClient {
     patternOfLife: vi.fn(async () => pol),
     coOccurrence: vi.fn(async () => cooccur),
     pivotOverlaps: vi.fn(async () => pivot),
+    pivotMatrix: vi.fn(async () => ({ cases: [], pairs: [], bridges: [] })),
     ...overrides,
   } as unknown as ApiClient;
 }
@@ -213,5 +214,78 @@ describe("IntelWorkbench", () => {
 
     await user.click(screen.getByTestId("pivot-local-e1"));
     expect(onSelectEntity).toHaveBeenCalledWith("e1");
+  });
+
+  it("opens bridge matrix tab and forwards occurrence jumps", async () => {
+    const user = userEvent.setup();
+    const pivotMatrix = vi.fn(async () => ({
+      cases: [
+        {
+          id: "c1",
+          name: "Local",
+          marking: "tlp:clear" as const,
+          entity_count: 1,
+          bridge_count: 1,
+        },
+        {
+          id: "c2",
+          name: "Other",
+          marking: "tlp:green" as const,
+          entity_count: 1,
+          bridge_count: 1,
+        },
+      ],
+      pairs: [
+        {
+          case_a_id: "c1",
+          case_b_id: "c2",
+          shared_count: 1,
+          sample_keys: ["example.com"],
+        },
+      ],
+      bridges: [
+        {
+          kind: "domain",
+          canonical_key: "example.com",
+          display_label: "example.com",
+          case_count: 2,
+          highest_marking: "tlp:green" as const,
+          occurrences: [
+            {
+              investigation_id: "c2",
+              investigation_name: "Other",
+              investigation_marking: "tlp:green" as const,
+              entity_id: "e9",
+              short_ref: "E-3",
+              entity_marking: "tlp:green" as const,
+              provenance: "collected" as const,
+            },
+          ],
+        },
+      ],
+    }));
+    const onJumpToEntity = vi.fn();
+    render(
+      <IntelWorkbench
+        client={createClient({ pivotMatrix })}
+        caseId="c1"
+        entities={entities}
+        onSelectEntity={vi.fn()}
+        onJumpToEntity={onJumpToEntity}
+      />,
+    );
+
+    await user.click(screen.getByTestId("intel-tab-matrix"));
+    await waitFor(() => {
+      expect(screen.getByTestId("bridge-matrix-panel")).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("matrix-bridge-example.com")).toBeInTheDocument();
+    });
+    await user.click(screen.getByTestId("matrix-occ-e9"));
+    expect(onJumpToEntity).toHaveBeenCalledWith({
+      investigationId: "c2",
+      entityId: "e9",
+    });
   });
 });

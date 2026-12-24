@@ -227,6 +227,29 @@ async fn gotham_showcase_ui_api_smoke_suite() {
         "ACH matrix"
     );
 
+    let (status, pivot_matrix) =
+        get_json(&client, &base, token, "/v1/pivot/matrix?min_cases=2").await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{pivot_matrix}");
+    assert!(
+        !pivot_matrix["cases"]
+            .as_array()
+            .expect("pivot cases")
+            .is_empty(),
+        "pivot matrix cases"
+    );
+    assert!(pivot_matrix["pairs"].is_array(), "{pivot_matrix}");
+    assert!(pivot_matrix["bridges"].is_array(), "{pivot_matrix}");
+    let (status, pivot_matrix_again) =
+        get_json(&client, &base, token, "/v1/pivot/matrix?min_cases=2").await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(
+        pivot_matrix, pivot_matrix_again,
+        "pivot matrix must be deterministic"
+    );
+    let (status, bad_ceiling) =
+        get_json(&client, &base, token, "/v1/pivot/matrix?ceiling=secret").await;
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{bad_ceiling}");
+
     let (status, verify) = get_json(
         &client,
         &base,

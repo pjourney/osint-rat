@@ -46,9 +46,9 @@ use crate::query::{
     evaluate_watches_view, geo_view, graph_as_of_view, graph_temporal_diff_view,
     link_predict_error_is_not_found, list_collector_snapshots_view, list_objects,
     motif_error_is_not_found, motifs_view, object_explorer_view_for_ref, parse_entity_seed,
-    pattern_of_life_view, pivot_lookup_view, pivot_overlaps_view, propose_actions,
-    resolution_suggestion_views, run_oql_view, search_all_cases_view, search_around_view,
-    search_case_view, shortest_paths_view, snapshot_delta_view,
+    pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
+    propose_actions, resolution_suggestion_views, run_oql_view, search_all_cases_view,
+    search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
 };
 use crate::storage::{LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -185,6 +185,7 @@ pub fn router_with_ui(
         .route("/v1/investigations/{id}", get(get_investigation))
         .route("/v1/pivot/lookup", get(pivot_lookup_handler))
         .route("/v1/pivot/overlaps", get(pivot_overlaps_handler))
+        .route("/v1/pivot/matrix", get(pivot_matrix_handler))
         .route("/v1/search", get(global_search_handler))
         .route(
             "/v1/investigations/{id}/objects",
@@ -450,6 +451,16 @@ struct PivotOverlapsQuery {
     max_marking: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct PivotMatrixQuery {
+    kind: Option<String>,
+    min_cases: Option<usize>,
+    /// Preferred TLP ceiling (`clear`, `green`, `tlp:amber`, …).
+    ceiling: Option<String>,
+    /// Alias accepted for clients that already speak `max_marking`.
+    max_marking: Option<String>,
+}
+
 async fn pivot_lookup_handler(
     headers: HeaderMap,
     State(state): State<ApiState>,
@@ -528,6 +539,33 @@ async fn pivot_overlaps_handler(
             ApiError::internal(error)
         }
     })?;
+    Ok(Json(serde_json::json!(report)))
+}
+
+async fn pivot_matrix_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Query(query): Query<PivotMatrixQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let ceiling_raw = query.ceiling.as_deref().or(query.max_marking.as_deref());
+    let ceiling = match ceiling_raw {
+        None => None,
+        Some(raw) => Some(
+            Marking::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    let store = state.store.lock().await;
+    let report = pivot_matrix_view(&store, query.kind.as_deref(), query.min_cases, ceiling)
+        .map_err(|error| {
+            let message = error.to_string();
+            if message.contains("unknown entity kind") || message.contains("min_cases") {
+                ApiError::bad_request(error)
+            } else {
+                ApiError::internal(error)
+            }
+        })?;
     Ok(Json(serde_json::json!(report)))
 }
 
@@ -6210,6 +6248,102 @@ mod tests {
             serde_json::from_slice(&scoped.bytes().await.expect("bytes")).expect("json");
         // Without max_marking, shared.example appears in both cases.
         assert_eq!(scoped_body["shared_keys"], 1);
+
+        let bad_matrix_min = client
+            .get(format!("{base}/v1/pivot/matrix?min_cases=1"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad matrix min_cases");
+        assert_eq!(bad_matrix_min.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_matrix_kind = client
+            .get(format!("{base}/v1/pivot/matrix?kind=domian"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad matrix kind");
+        assert_eq!(bad_matrix_kind.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_matrix_ceiling = client
+            .get(format!("{base}/v1/pivot/matrix?ceiling=secret"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad matrix ceiling");
+        assert_eq!(
+            bad_matrix_ceiling.status(),
+            reqwest::StatusCode::BAD_REQUEST
+        );
+
+        let matrix_green = client
+            .get(format!(
+                "{base}/v1/pivot/matrix?kind=domain&ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("matrix green");
+        assert_eq!(matrix_green.status(), reqwest::StatusCode::OK);
+        let matrix_body: serde_json::Value =
+            serde_json::from_slice(&matrix_green.bytes().await.expect("bytes")).expect("json");
+        // Pivot B remains visible (case marking is clear); its RED entity is redacted, so
+        // shared.example no longer bridges and pairs stay empty.
+        assert_eq!(matrix_body["cases"].as_array().expect("cases").len(), 2);
+        assert_eq!(matrix_body["bridges"].as_array().expect("bridges").len(), 0);
+        assert_eq!(matrix_body["pairs"].as_array().expect("pairs").len(), 0);
+        let matrix_json = matrix_body.to_string();
+        assert!(matrix_json.contains("Pivot B"));
+        assert!(!matrix_json.contains("shared.example"));
+
+        let mut store_red_case = pivot_seeded_store();
+        let red_case = store_red_case
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .find(|summary| summary.investigation.name == "Pivot B")
+            .expect("case b");
+        store_red_case
+            .set_marking(red_case.investigation.id, Marking::TlpRed)
+            .expect("mark case red");
+        let red_base = spawn_api(store_red_case, "secret-token").await;
+        let matrix_case_redacted = client
+            .get(format!(
+                "{red_base}/v1/pivot/matrix?kind=domain&ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("matrix case redacted");
+        assert_eq!(matrix_case_redacted.status(), reqwest::StatusCode::OK);
+        let redacted_body: serde_json::Value =
+            serde_json::from_slice(&matrix_case_redacted.bytes().await.expect("bytes"))
+                .expect("json");
+        assert_eq!(redacted_body["cases"].as_array().expect("cases").len(), 1);
+        let redacted_json = redacted_body.to_string();
+        assert!(!redacted_json.contains("Pivot B"));
+        assert!(!redacted_json.contains(&red_case.investigation.id.to_string()));
+
+        let matrix_open = client
+            .get(format!("{base}/v1/pivot/matrix?kind=domain"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("matrix open");
+        assert_eq!(matrix_open.status(), reqwest::StatusCode::OK);
+        let open_body: serde_json::Value =
+            serde_json::from_slice(&matrix_open.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(open_body["bridges"].as_array().expect("bridges").len(), 1);
+        assert_eq!(open_body["pairs"].as_array().expect("pairs").len(), 1);
+        let again = client
+            .get(format!("{base}/v1/pivot/matrix?kind=domain"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("matrix again");
+        let again_body: serde_json::Value =
+            serde_json::from_slice(&again.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(open_body, again_body);
     }
 
     fn snapshot_diff_seeded_store() -> (Store, Uuid, Uuid, Uuid) {

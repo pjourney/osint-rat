@@ -3,18 +3,20 @@
 //! Pure domain logic: walks loaded [`InvestigationData`] slices, never touches SQLite, and
 //! never mutates provenance or ontology records. Output ordering is deterministic.
 //!
-//! When [`PivotOptions::max_marking`] (or the `max_marking` argument on [`pivot_lookup`]) is set,
-//! every investigation is passed through [`redact_investigation`] before keys are extracted, and
-//! investigations whose own marking exceeds the ceiling are skipped entirely. Above-ceiling
-//! entities must never appear in occurrences, must never increment `case_count` / `shared_keys`,
-//! and must never leak the existence of a redacted case or entity.
+//! When [`PivotOptions::max_marking`] (or the `max_marking` / `ceiling` argument on lookup /
+//! matrix queries) is set, every investigation is passed through [`redact_investigation`] before
+//! keys are extracted, and investigations whose own marking exceeds the ceiling are skipped
+//! entirely. Above-ceiling entities must never appear in occurrences, must never increment
+//! `case_count` / `shared_keys` / pair `shared_count`, and must never leak the existence of a
+//! redacted case or entity.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::common::Provenance;
 use super::entity::{Entity, EntityKind};
 use super::marking::Marking;
 use super::redaction::redact_investigation;
@@ -22,6 +24,9 @@ use super::workspace::InvestigationData;
 
 /// Default minimum number of distinct cases for an overlap cluster.
 pub const DEFAULT_MIN_CASES: usize = 2;
+
+/// Maximum sample keys surfaced per case-pair matrix cell.
+pub const MATRIX_SAMPLE_KEYS: usize = 5;
 
 /// Canonical pivot key: entity kind plus already-normalized value.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -106,6 +111,57 @@ pub struct PivotLookupReport {
     pub kind: Option<EntityKind>,
     pub case_count: usize,
     pub occurrences: Vec<PivotOccurrence>,
+}
+
+/// One visible investigation column/row in the bridge matrix.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotMatrixCase {
+    pub id: Uuid,
+    pub name: String,
+    pub marking: Marking,
+    pub entity_count: usize,
+    pub bridge_count: usize,
+}
+
+/// Upper-triangular case-pair overlap cell (`shared_count > 0` only).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotMatrixPair {
+    pub case_a_id: Uuid,
+    pub case_b_id: Uuid,
+    pub shared_count: usize,
+    /// Up to [`MATRIX_SAMPLE_KEYS`] display labels (label if set, else canonical key).
+    pub sample_keys: Vec<String>,
+}
+
+/// One entity occurrence inside a bridge, enriched for Gotham navigation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotMatrixOccurrence {
+    pub investigation_id: Uuid,
+    pub investigation_name: String,
+    pub investigation_marking: Marking,
+    pub entity_id: Uuid,
+    pub short_ref: String,
+    pub entity_marking: Marking,
+    pub provenance: Provenance,
+}
+
+/// Bridge entity appearing in at least `min_cases` visible investigations.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotMatrixBridge {
+    pub kind: EntityKind,
+    pub canonical_key: String,
+    pub display_label: String,
+    pub case_count: usize,
+    pub highest_marking: Marking,
+    pub occurrences: Vec<PivotMatrixOccurrence>,
+}
+
+/// Result of [`cross_case_matrix`] / `GET /v1/pivot/matrix`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotMatrixReport {
+    pub cases: Vec<PivotMatrixCase>,
+    pub pairs: Vec<PivotMatrixPair>,
+    pub bridges: Vec<PivotMatrixBridge>,
 }
 
 /// Keys that appear in at least [`PivotOptions::min_cases`] distinct investigations.
@@ -207,6 +263,58 @@ pub fn pivot_lookup(
     })
 }
 
+/// Case-pair overlap matrix plus bridge entities under optional TLP / kind / min_cases filters.
+///
+/// Ordering is deterministic:
+/// - `cases`: investigation name (case-insensitive, then exact), then id
+/// - `pairs`: upper-triangular by sorted case order; only `shared_count > 0`
+/// - `bridges`: `case_count` desc, `kind` asc, `canonical_key` asc
+pub fn cross_case_matrix(
+    cases: &[InvestigationData],
+    options: &PivotOptions,
+) -> Result<PivotMatrixReport, String> {
+    validate_min_cases(options.min_cases)?;
+    let mut prepared = prepare_cases(cases, options.max_marking);
+    sort_prepared_cases(&mut prepared);
+    let clusters = build_clusters(&prepared, options.kind.as_ref());
+    let bridges =
+        build_matrix_bridges_from_cases(&prepared, options.kind.as_ref(), options.min_cases);
+    let pairs = build_matrix_pairs(&prepared, &clusters);
+    let mut bridge_counts: HashMap<Uuid, usize> = HashMap::new();
+    for bridge in &bridges {
+        let mut seen: HashSet<Uuid> = HashSet::new();
+        for occurrence in &bridge.occurrences {
+            if seen.insert(occurrence.investigation_id) {
+                *bridge_counts
+                    .entry(occurrence.investigation_id)
+                    .or_insert(0) += 1;
+            }
+        }
+    }
+    let matrix_cases: Vec<PivotMatrixCase> = prepared
+        .iter()
+        .map(|data| {
+            let entity_count = visible_entities(data, None).count();
+            let bridge_count = bridge_counts
+                .get(&data.investigation.id)
+                .copied()
+                .unwrap_or(0);
+            PivotMatrixCase {
+                id: data.investigation.id,
+                name: data.investigation.name.clone(),
+                marking: data.investigation.marking,
+                entity_count,
+                bridge_count,
+            }
+        })
+        .collect();
+    Ok(PivotMatrixReport {
+        cases: matrix_cases,
+        pairs,
+        bridges,
+    })
+}
+
 fn validate_min_cases(min_cases: usize) -> Result<(), String> {
     if min_cases < 2 {
         return Err(format!("min_cases must be at least 2 (got {min_cases})"));
@@ -300,6 +408,195 @@ fn cmp_investigation_name(left: &str, right: &str) -> Ordering {
     left.to_ascii_lowercase()
         .cmp(&right.to_ascii_lowercase())
         .then_with(|| left.cmp(right))
+}
+
+fn sort_prepared_cases(cases: &mut [InvestigationData]) {
+    cases.sort_by(|left, right| {
+        cmp_investigation_name(&left.investigation.name, &right.investigation.name)
+            .then_with(|| left.investigation.id.cmp(&right.investigation.id))
+    });
+}
+
+fn build_matrix_bridges_from_cases(
+    cases: &[InvestigationData],
+    kind: Option<&EntityKind>,
+    min_cases: usize,
+) -> Vec<PivotMatrixBridge> {
+    let mut by_key: BTreeMap<PivotKey, Vec<PivotMatrixOccurrence>> = BTreeMap::new();
+    let mut labels: BTreeMap<PivotKey, String> = BTreeMap::new();
+    for data in cases {
+        for entity in visible_entities(data, kind) {
+            let key = PivotKey::from_entity(entity);
+            if !entity.label.trim().is_empty() {
+                labels
+                    .entry(key.clone())
+                    .or_insert_with(|| entity.label.clone());
+            }
+            by_key
+                .entry(key)
+                .or_default()
+                .push(matrix_occurrence_from(data, entity));
+        }
+    }
+    let mut bridges = Vec::new();
+    for (key, mut occurrences) in by_key {
+        sort_matrix_occurrences(&mut occurrences);
+        let case_count = occurrences
+            .iter()
+            .map(|occurrence| occurrence.investigation_id)
+            .collect::<HashSet<_>>()
+            .len();
+        if case_count < min_cases {
+            continue;
+        }
+        let highest_marking = occurrences
+            .iter()
+            .fold(Marking::Unmarked, |acc, occurrence| {
+                acc.restrict(occurrence.entity_marking)
+            });
+        let display_label = labels
+            .get(&key)
+            .cloned()
+            .filter(|label| !label.trim().is_empty())
+            .unwrap_or_else(|| key.normalized_value.clone());
+        bridges.push(PivotMatrixBridge {
+            kind: key.kind,
+            canonical_key: key.normalized_value,
+            display_label,
+            case_count,
+            highest_marking,
+            occurrences,
+        });
+    }
+    bridges.sort_by(|left, right| {
+        right
+            .case_count
+            .cmp(&left.case_count)
+            .then_with(|| left.kind.cmp(&right.kind))
+            .then_with(|| left.canonical_key.cmp(&right.canonical_key))
+    });
+    bridges
+}
+
+type PairSampleKey = (EntityKind, String, String);
+type PairSampleMap = BTreeMap<(Uuid, Uuid), BTreeSet<PairSampleKey>>;
+
+fn build_matrix_pairs(
+    cases: &[InvestigationData],
+    clusters: &[PivotCluster],
+) -> Vec<PivotMatrixPair> {
+    let case_index: HashMap<Uuid, usize> = cases
+        .iter()
+        .enumerate()
+        .map(|(index, data)| (data.investigation.id, index))
+        .collect();
+    let mut pair_keys: PairSampleMap = BTreeMap::new();
+    for cluster in clusters {
+        let mut case_ids: Vec<Uuid> = cluster
+            .occurrences
+            .iter()
+            .map(|occurrence| occurrence.investigation_id)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        case_ids.sort_by(|left, right| {
+            let left_index = case_index.get(left).copied().unwrap_or(usize::MAX);
+            let right_index = case_index.get(right).copied().unwrap_or(usize::MAX);
+            left_index.cmp(&right_index).then_with(|| left.cmp(right))
+        });
+        let sample_label = cluster
+            .occurrences
+            .iter()
+            .find_map(|occurrence| {
+                let label = occurrence.entity_label.trim();
+                if label.is_empty() {
+                    None
+                } else {
+                    Some(label.to_string())
+                }
+            })
+            .unwrap_or_else(|| cluster.normalized_value.clone());
+        for i in 0..case_ids.len() {
+            for j in (i + 1)..case_ids.len() {
+                let case_a = case_ids[i];
+                let case_b = case_ids[j];
+                pair_keys.entry((case_a, case_b)).or_default().insert((
+                    cluster.kind.clone(),
+                    cluster.normalized_value.clone(),
+                    sample_label.clone(),
+                ));
+            }
+        }
+    }
+    let mut pairs: Vec<PivotMatrixPair> = pair_keys
+        .into_iter()
+        .map(|((case_a_id, case_b_id), keys)| {
+            let mut ordered: Vec<PairSampleKey> = keys.into_iter().collect();
+            ordered.sort_by(|left, right| {
+                left.0
+                    .cmp(&right.0)
+                    .then_with(|| left.1.cmp(&right.1))
+                    .then_with(|| left.2.cmp(&right.2))
+            });
+            let shared_count = ordered.len();
+            let sample_keys: Vec<String> = ordered
+                .into_iter()
+                .take(MATRIX_SAMPLE_KEYS)
+                .map(|(_, _, label)| label)
+                .collect();
+            PivotMatrixPair {
+                case_a_id,
+                case_b_id,
+                shared_count,
+                sample_keys,
+            }
+        })
+        .filter(|pair| pair.shared_count > 0)
+        .collect();
+    pairs.sort_by(|left, right| {
+        let left_a = case_index
+            .get(&left.case_a_id)
+            .copied()
+            .unwrap_or(usize::MAX);
+        let right_a = case_index
+            .get(&right.case_a_id)
+            .copied()
+            .unwrap_or(usize::MAX);
+        let left_b = case_index
+            .get(&left.case_b_id)
+            .copied()
+            .unwrap_or(usize::MAX);
+        let right_b = case_index
+            .get(&right.case_b_id)
+            .copied()
+            .unwrap_or(usize::MAX);
+        left_a
+            .cmp(&right_a)
+            .then_with(|| left_b.cmp(&right_b))
+            .then_with(|| left.case_a_id.cmp(&right.case_a_id))
+            .then_with(|| left.case_b_id.cmp(&right.case_b_id))
+    });
+    pairs
+}
+
+fn matrix_occurrence_from(data: &InvestigationData, entity: &Entity) -> PivotMatrixOccurrence {
+    PivotMatrixOccurrence {
+        investigation_id: data.investigation.id,
+        investigation_name: data.investigation.name.clone(),
+        investigation_marking: data.investigation.marking,
+        entity_id: entity.id,
+        short_ref: entity.short_ref().to_string(),
+        entity_marking: entity.marking(),
+        provenance: entity.provenance,
+    }
+}
+
+fn sort_matrix_occurrences(occurrences: &mut [PivotMatrixOccurrence]) {
+    occurrences.sort_by(|left, right| {
+        cmp_investigation_name(&left.investigation_name, &right.investigation_name)
+            .then_with(|| left.investigation_id.cmp(&right.investigation_id))
+            .then_with(|| left.entity_id.cmp(&right.entity_id))
+    });
 }
 
 #[cfg(test)]
@@ -896,5 +1193,182 @@ mod tests {
             .map(|occurrence| occurrence.investigation_name.as_str())
             .collect();
         assert_eq!(names, vec!["Alpha", "alpha"]);
+    }
+
+    #[test]
+    fn cross_case_matrix_tlp_isolation_and_filters() {
+        let case_clear = case_with(
+            1,
+            "Clear Case",
+            Marking::TlpClear,
+            vec![
+                entity(
+                    Uuid::from_u128(1),
+                    10,
+                    1,
+                    EntityKind::Domain,
+                    "bridge.example",
+                    Marking::TlpClear,
+                ),
+                entity(
+                    Uuid::from_u128(1),
+                    11,
+                    2,
+                    EntityKind::Ip,
+                    "192.0.2.10",
+                    Marking::TlpClear,
+                ),
+            ],
+        );
+        let case_green = case_with(
+            2,
+            "Green Case",
+            Marking::TlpGreen,
+            vec![
+                entity(
+                    Uuid::from_u128(2),
+                    20,
+                    1,
+                    EntityKind::Domain,
+                    "bridge.example",
+                    Marking::TlpGreen,
+                ),
+                entity(
+                    Uuid::from_u128(2),
+                    21,
+                    2,
+                    EntityKind::Domain,
+                    "redacted-inside.example",
+                    Marking::TlpRed,
+                ),
+                entity(
+                    Uuid::from_u128(2),
+                    22,
+                    3,
+                    EntityKind::Ip,
+                    "192.0.2.10",
+                    Marking::TlpClear,
+                ),
+            ],
+        );
+        let case_red = case_with(
+            3,
+            "Red Secret Case",
+            Marking::TlpRed,
+            vec![entity(
+                Uuid::from_u128(3),
+                30,
+                1,
+                EntityKind::Domain,
+                "bridge.example",
+                Marking::TlpClear,
+            )],
+        );
+        let cases = [case_clear, case_green, case_red];
+        let green_ceiling = PivotOptions {
+            kind: None,
+            min_cases: 2,
+            limit: None,
+            max_marking: Some(Marking::TlpGreen),
+        };
+        let first = cross_case_matrix(&cases, &green_ceiling).expect("matrix");
+        let second = cross_case_matrix(&cases, &green_ceiling).expect("matrix again");
+        assert_eq!(first, second, "matrix must be deterministic");
+        assert_eq!(first.cases.len(), 2);
+        assert!(
+            first
+                .cases
+                .iter()
+                .all(|case| case.name != "Red Secret Case")
+        );
+        let serialized = serde_json::to_string(&first).expect("json");
+        assert!(!serialized.contains("Red Secret Case"));
+        assert!(!serialized.contains("redacted-inside.example"));
+        assert!(!serialized.contains(&Uuid::from_u128(3).to_string()));
+        assert!(!serialized.contains(&Uuid::from_u128(21).to_string()));
+
+        assert_eq!(first.bridges.len(), 2);
+        assert_eq!(first.bridges[0].canonical_key, "bridge.example");
+        assert_eq!(first.bridges[0].case_count, 2);
+        assert_eq!(first.bridges[0].kind, EntityKind::Domain);
+        assert_eq!(first.bridges[0].highest_marking, Marking::TlpGreen);
+        assert_eq!(first.bridges[1].canonical_key, "192.0.2.10");
+        assert_eq!(first.pairs.len(), 1);
+        assert_eq!(first.pairs[0].shared_count, 2);
+        assert_eq!(first.pairs[0].sample_keys.len(), 2);
+
+        let domains_only = cross_case_matrix(
+            &cases,
+            &PivotOptions {
+                kind: Some(EntityKind::Domain),
+                min_cases: 2,
+                limit: None,
+                max_marking: Some(Marking::TlpGreen),
+            },
+        )
+        .expect("domains");
+        assert_eq!(domains_only.bridges.len(), 1);
+        assert_eq!(domains_only.bridges[0].kind, EntityKind::Domain);
+        assert_eq!(domains_only.pairs[0].shared_count, 1);
+
+        let min_three = cross_case_matrix(
+            &cases,
+            &PivotOptions {
+                kind: None,
+                min_cases: 3,
+                limit: None,
+                max_marking: None,
+            },
+        )
+        .expect("min 3");
+        assert_eq!(min_three.cases.len(), 3);
+        assert_eq!(min_three.bridges.len(), 1);
+        assert_eq!(min_three.bridges[0].case_count, 3);
+        assert!(min_three.pairs.iter().any(|pair| pair.shared_count >= 1));
+
+        let err = cross_case_matrix(
+            &cases,
+            &PivotOptions {
+                kind: None,
+                min_cases: 1,
+                limit: None,
+                max_marking: None,
+            },
+        )
+        .expect_err("min_cases");
+        assert!(err.contains("min_cases"));
+    }
+
+    #[test]
+    fn cross_case_matrix_pair_sample_keys_capped() {
+        let mut entities_a = Vec::new();
+        let mut entities_b = Vec::new();
+        for index in 0..8 {
+            let value = format!("shared-{index}.example");
+            entities_a.push(entity(
+                Uuid::from_u128(1),
+                100 + index as u128,
+                index as i64 + 1,
+                EntityKind::Domain,
+                &value,
+                Marking::Unmarked,
+            ));
+            entities_b.push(entity(
+                Uuid::from_u128(2),
+                200 + index as u128,
+                index as i64 + 1,
+                EntityKind::Domain,
+                &value,
+                Marking::Unmarked,
+            ));
+        }
+        let cases = [
+            case_with(1, "A", Marking::Unmarked, entities_a),
+            case_with(2, "B", Marking::Unmarked, entities_b),
+        ];
+        let report = cross_case_matrix(&cases, &PivotOptions::default()).expect("matrix");
+        assert_eq!(report.pairs.len(), 1);
+        assert_eq!(report.pairs[0].shared_count, 8);
+        assert_eq!(report.pairs[0].sample_keys.len(), MATRIX_SAMPLE_KEYS);
     }
 }
