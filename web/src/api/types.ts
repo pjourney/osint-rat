@@ -118,6 +118,8 @@ export interface CaseEvent {
   started_at?: string | null;
   ended_at?: string | null;
   provenance: Provenance;
+  /** Serde `Fields`: array of `[key, value]` pairs (includes optional `marking`). */
+  fields?: Array<[string, string]> | Record<string, string>;
   created_at: string;
 }
 
@@ -492,6 +494,7 @@ export type AppView =
   | "ach"
   | "oql"
   | "intel"
+  | "dossier"
   | "governance"
   | "proposals"
   | "audit";

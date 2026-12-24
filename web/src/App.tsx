@@ -24,6 +24,7 @@ import { TokenGate } from "./components/TokenGate";
 import { TopBar } from "./components/TopBar";
 import { AchMatrixView } from "./features/ach";
 import { AuthoringModals, type AuthoringKind } from "./features/authoring";
+import { DossierComposer } from "./features/dossier";
 import { GovernanceStudio } from "./features/governance";
 import { GraphWorkbench } from "./features/graph";
 import type { OverlayFlags } from "./features/graph";
@@ -258,6 +259,7 @@ export default function App() {
       view === "ach" ||
       view === "oql" ||
       view === "intel" ||
+      view === "dossier" ||
       view === "proposals" ||
       view === "governance");
 
@@ -557,6 +559,21 @@ export default function App() {
                 caseId={activeInvestigation.id}
                 entities={bundle.entities}
                 caseMarking={activeInvestigation.marking}
+                onSelectEntity={setSelectedEntityId}
+              />
+            )}
+            {activeInvestigation && view === "dossier" && (
+              <DossierComposer
+                client={client}
+                caseId={activeInvestigation.id}
+                caseName={activeInvestigation.name}
+                caseMarking={activeInvestigation.marking}
+                caseUpdatedAt={activeInvestigation.updated_at}
+                entities={bundle.entities}
+                findings={bundle.findings}
+                events={bundle.events}
+                sources={bundle.sources}
+                verify={verify}
                 onSelectEntity={setSelectedEntityId}
               />
             )}
