@@ -1,4 +1,4 @@
-import { CheckCircle2, Command, Link2, Loader2, ShieldAlert } from "lucide-react";
+import { CheckCircle2, Command, Inbox, Link2, Loader2, Plus, ShieldAlert } from "lucide-react";
 import type { AuditVerifyReport, InvestigationSummary } from "../api/types";
 import { MarkingPill } from "./MarkingPill";
 
@@ -9,6 +9,11 @@ type Props = {
   audit: AuditVerifyReport | null;
   apiOk: boolean | null;
   onOpenPalette: () => void;
+  pendingProposalCount?: number;
+  onOpenProposals?: () => void;
+  onNewCase?: () => void;
+  onAddEntity?: () => void;
+  onAddFinding?: () => void;
 };
 
 export function TopBar({
@@ -18,6 +23,11 @@ export function TopBar({
   audit,
   apiOk,
   onOpenPalette,
+  pendingProposalCount = 0,
+  onOpenProposals,
+  onNewCase,
+  onAddEntity,
+  onAddFinding,
 }: Props) {
   const active = cases.find((item) => item.investigation.id === activeCaseId);
   return (
@@ -49,10 +59,64 @@ export function TopBar({
           ))}
         </select>
       </label>
+      {onNewCase && (
+        <button
+          type="button"
+          onClick={onNewCase}
+          className="inline-flex items-center gap-1 rounded-[3px] border px-2 py-1 text-[11px]"
+          style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}
+          data-testid="new-case-button"
+          title="Create case"
+        >
+          <Plus size={12} />
+          New Case
+        </button>
+      )}
 
       {active && <MarkingPill marking={active.investigation.marking} />}
 
       <div className="ml-auto flex items-center gap-2">
+        {onAddEntity && (
+          <button
+            type="button"
+            onClick={onAddEntity}
+            className="inline-flex items-center gap-1 rounded-[3px] border px-2 py-1 text-[11px]"
+            style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}
+            data-testid="add-entity-button"
+          >
+            <Plus size={12} />
+            Entity
+          </button>
+        )}
+        {onAddFinding && (
+          <button
+            type="button"
+            onClick={onAddFinding}
+            className="inline-flex items-center gap-1 rounded-[3px] border px-2 py-1 text-[11px]"
+            style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}
+            data-testid="add-finding-button"
+          >
+            <Plus size={12} />
+            Finding
+          </button>
+        )}
+        {onOpenProposals && (
+          <button
+            type="button"
+            onClick={onOpenProposals}
+            className="inline-flex items-center gap-1.5 rounded-[3px] border px-2 py-1 text-[11px]"
+            style={{
+              borderColor: pendingProposalCount > 0 ? "var(--accent)" : "var(--border)",
+              color: pendingProposalCount > 0 ? "var(--accent)" : "var(--text-muted)",
+              background: pendingProposalCount > 0 ? "var(--accent-soft)" : "transparent",
+            }}
+            data-testid="proposal-badge"
+            title="Proposal review queue"
+          >
+            <Inbox size={12} />
+            <span>{pendingProposalCount}</span>
+          </button>
+        )}
         <AuditChip audit={audit} />
         <button
           type="button"

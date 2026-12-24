@@ -1,5 +1,6 @@
 //! Localhost ontology HTTP API. Reads, Action proposals, and explicit analyst writes
-//! (watches/alerts, schema, human-confirmed merge / not-same). Never silent auto-merges.
+//! (watches/alerts, schema, human-confirmed merge / not-same, case/entity/relationship/
+//! finding authoring, proposal approve/reject). Never silent auto-merges.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -21,30 +22,31 @@ use crate::config::{ApiConfig, DEFAULT_API_BIND};
 use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
-    AchMatrix, AgentAction, Alert, AlertStatus, CoOccurrenceOptions, CorroborationReport,
-    CyclesOptions, DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET,
-    DEFAULT_EGO_DEPTH, DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS,
-    DEFAULT_MIN_CO_OCCURRENCES, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
-    DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, EgoDiffOptions, EvidenceKind, EvidenceStance,
-    EvidenceWeight, Hypothesis, HypothesisEvidence, HypothesisStatus, InvestigationData,
-    MAX_BUCKET_SECS, MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS, MIN_TZ_OFFSET_MINUTES, Marking,
-    MotifsOptions, ObjectView, OntologySchema, PatternOfLifeOptions, Proposal, Provenance,
-    ResolutionRejection, SavedView, SchemaValidationOptions, SnapshotDelta, SnapshotDeltaOptions,
-    TemporalAxis, TemporalQuery, Timestamp, WatchCondition, WatchEvaluationReport, WatchRule,
-    WatchSeverity, Workspace, ach_matrix, analyze_corroboration_as_of, diff_graph_as_of,
-    redact_investigation, snapshot_as_of, validate_investigation_schema,
-    validate_schema_definition,
+    AchMatrix, AgentAction, Alert, AlertStatus, AuditKind, CoOccurrenceOptions, Confidence,
+    CorroborationReport, CyclesOptions, DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT,
+    DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH, DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES,
+    DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES, DEFAULT_MIN_SHARED_PIVOTS,
+    DEFAULT_MIN_STAR_DEGREE, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, EgoDiffOptions, Entity,
+    EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields, Finding, Hypothesis,
+    HypothesisEvidence, HypothesisStatus, InvestigationData, MAX_BUCKET_SECS,
+    MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions,
+    ObjectView, OntologySchema, PatternOfLifeOptions, Proposal, ProposalStatus, Provenance,
+    Relationship, ResolutionRejection, SavedView, SchemaValidationOptions, SnapshotDelta,
+    SnapshotDeltaOptions, TemporalAxis, TemporalQuery, Timestamp, WatchCondition,
+    WatchEvaluationReport, WatchRule, WatchSeverity, Workspace, ach_matrix,
+    analyze_corroboration_as_of, diff_graph_as_of, redact_investigation, snapshot_as_of,
+    validate_investigation_schema, validate_schema_definition,
 };
 use crate::query::{
     SearchAroundView, bridges_view, centrality_view, co_occurrence_view, common_neighbors_view,
-    communities_view, components_view, cycles_view, delta_error_is_not_found,
+    communities_view, components_view, cycles_view, decide_proposal, delta_error_is_not_found,
     effective_view_marking, ego_diff_view, evaluate_watches_view, list_objects,
     motif_error_is_not_found, motifs_view, object_view_for_ref, parse_entity_seed,
     pattern_of_life_view, pivot_lookup_view, pivot_overlaps_view, propose_actions,
     resolution_suggestion_views, run_oql_view, search_around_view, search_case_view,
     shortest_paths_view, snapshot_delta_view,
 };
-use crate::storage::{LinkHypothesisEvidence, SearchPage, Store};
+use crate::storage::{LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
 const OPENAPI_JSON: &str = include_str!("openapi.json");
 const API_MAX_BODY_BYTES: usize = 1024 * 1024;
@@ -172,7 +174,10 @@ pub fn router_with_ui(
     let api = Router::new()
         .route("/health", get(health))
         .route("/openapi.json", get(openapi))
-        .route("/v1/investigations", get(list_investigations))
+        .route(
+            "/v1/investigations",
+            get(list_investigations).post(create_investigation_handler),
+        )
         .route("/v1/investigations/{id}", get(get_investigation))
         .route("/v1/pivot/lookup", get(pivot_lookup_handler))
         .route("/v1/pivot/overlaps", get(pivot_overlaps_handler))
@@ -186,16 +191,16 @@ pub fn router_with_ui(
         )
         .route(
             "/v1/investigations/{id}/entities",
-            get(list_entities_handler),
+            get(list_entities_handler).post(create_entity_handler),
         )
         .route(
             "/v1/investigations/{id}/relationships",
-            get(list_relationships_handler),
+            get(list_relationships_handler).post(create_relationship_handler),
         )
         .route("/v1/investigations/{id}/sources", get(list_sources_handler))
         .route(
             "/v1/investigations/{id}/findings",
-            get(list_findings_handler),
+            get(list_findings_handler).post(create_finding_handler),
         )
         .route("/v1/investigations/{id}/events", get(list_events_handler))
         .route("/v1/investigations/{id}/audit", get(list_audit_handler))
@@ -343,6 +348,14 @@ pub fn router_with_ui(
         )
         .route("/v1/investigations/{id}/actions", post(propose_handler))
         .route("/v1/investigations/{id}/proposals", get(list_proposals))
+        .route(
+            "/v1/investigations/{id}/proposals/{pid}/approve",
+            post(approve_proposal_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/proposals/{pid}/reject",
+            post(reject_proposal_handler),
+        )
         .route(
             "/v1/investigations/{id}/audit/verify",
             get(audit_verify_handler),
@@ -2492,6 +2505,346 @@ async fn reject_resolution_handler(
         .reject_resolution_pair(investigation.id, left, right, body.reason.as_deref())
         .map_err(map_resolution_store_error)?;
     Ok((StatusCode::OK, Json(rejection)))
+}
+
+fn map_authoring_store_error(error: color_eyre::eyre::Report) -> ApiError {
+    let message = error.to_string();
+    if message.contains("does not exist") || message.contains("unknown entity") {
+        ApiError::not_found(error)
+    } else if message.contains("cannot modify") || message.contains("reader") {
+        ApiError::forbidden(error)
+    } else {
+        ApiError::bad_request(error)
+    }
+}
+
+fn parse_optional_marking(raw: Option<&str>) -> ApiResult<Marking> {
+    match raw.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(Marking::Unmarked),
+        Some(value) => Marking::parse(value)
+            .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
+}
+
+/// Analyst authoring may use ANL/EXT (and analytical). Never COL masquerade; never AI writeback.
+fn parse_authoring_provenance(raw: Option<&str>) -> ApiResult<Provenance> {
+    let value = raw
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .unwrap_or("analyst");
+    let provenance = Provenance::require(value)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    match provenance {
+        Provenance::Collected => Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "authoring cannot claim collected provenance; use analyst or external"
+        ))),
+        Provenance::Agent => Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "authoring cannot write agent provenance; AI Actions stay pending until approve"
+        ))),
+        Provenance::Analyst | Provenance::Analytical | Provenance::External => Ok(provenance),
+    }
+}
+
+fn parse_optional_confidence(raw: Option<&str>) -> ApiResult<Confidence> {
+    match raw.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(Confidence::Medium),
+        Some(value) => Confidence::parse(value).ok_or_else(|| {
+            ApiError::bad_request(color_eyre::eyre::eyre!("unknown confidence {value:?}"))
+        }),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateInvestigationBody {
+    #[serde(alias = "name")]
+    title: String,
+    #[serde(default, alias = "description")]
+    summary: String,
+    #[serde(default)]
+    marking: Option<String>,
+}
+
+async fn create_investigation_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    body: Result<Json<CreateInvestigationBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let marking = parse_optional_marking(body.marking.as_deref())?;
+    let mut store = state.store.lock().await;
+    let mut investigation = store
+        .create_investigation(&body.title, &body.summary)
+        .map_err(map_authoring_store_error)?;
+    if marking != Marking::Unmarked {
+        store
+            .set_marking(investigation.id, marking)
+            .map_err(map_authoring_store_error)?;
+        investigation.marking = marking;
+    }
+    let mut details = Fields::new();
+    details.push("name", investigation.name.as_str());
+    details.push("marking", investigation.marking.as_str());
+    store
+        .append_audit(
+            investigation.id,
+            AuditKind::InvestigationCreated,
+            &format!("Created investigation {}", investigation.name),
+            details,
+            vec![investigation.id],
+        )
+        .map_err(map_authoring_store_error)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({ "investigation": investigation })),
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateEntityBody {
+    kind: String,
+    #[serde(alias = "value")]
+    canonical_value: String,
+    #[serde(default)]
+    label: Option<String>,
+    #[serde(default)]
+    marking: Option<String>,
+    #[serde(default)]
+    provenance: Option<String>,
+}
+
+async fn create_entity_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<CreateEntityBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<Entity>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let kind = EntityKind::parse(body.kind.trim());
+    let provenance = parse_authoring_provenance(body.provenance.as_deref())?;
+    let marking = parse_optional_marking(body.marking.as_deref())?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let entity_id = store
+        .add_entity(
+            investigation.id,
+            kind,
+            &body.canonical_value,
+            provenance,
+            None,
+        )
+        .map_err(map_authoring_store_error)?;
+    if let Some(label) = body
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        store
+            .update_entity(entity_id, label, "")
+            .map_err(map_authoring_store_error)?;
+    }
+    if marking != Marking::Unmarked {
+        store
+            .set_entity_marking(entity_id, marking)
+            .map_err(map_authoring_store_error)?;
+    }
+    let entity = store
+        .load_entity(entity_id)
+        .map_err(ApiError::internal)?
+        .ok_or_else(|| {
+            ApiError::internal(color_eyre::eyre::eyre!("entity missing after create"))
+        })?;
+    let mut details = Fields::new();
+    details.push("kind", entity.kind.as_str());
+    details.push("value", entity.value.as_str());
+    details.push("provenance", entity.provenance.as_str());
+    store
+        .append_audit(
+            investigation.id,
+            AuditKind::EntityCreated,
+            &format!("Created entity {}", entity.display_name()),
+            details,
+            vec![entity.id],
+        )
+        .map_err(map_authoring_store_error)?;
+    Ok((StatusCode::CREATED, Json(entity)))
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateRelationshipBody {
+    from_id: String,
+    to_id: String,
+    #[serde(alias = "kind", alias = "relation")]
+    predicate: String,
+    #[serde(default)]
+    confidence: Option<String>,
+    #[serde(default)]
+    provenance: Option<String>,
+}
+
+async fn create_relationship_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<CreateRelationshipBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<Relationship>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let provenance = parse_authoring_provenance(body.provenance.as_deref())?;
+    let confidence = parse_optional_confidence(body.confidence.as_deref())?;
+    let predicate = body.predicate.trim();
+    if predicate.is_empty() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "a relationship needs a predicate"
+        )));
+    }
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    let from_id =
+        parse_entity_seed(&workspace, body.from_id.trim()).map_err(ApiError::bad_request)?;
+    let to_id = parse_entity_seed(&workspace, body.to_id.trim()).map_err(ApiError::bad_request)?;
+    let relationship_id = store
+        .link_entities(
+            investigation.id,
+            from_id,
+            predicate,
+            to_id,
+            provenance,
+            confidence,
+            &[],
+        )
+        .map_err(map_authoring_store_error)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let relationship = data
+        .relationships
+        .into_iter()
+        .find(|item| item.id == relationship_id)
+        .ok_or_else(|| {
+            ApiError::internal(color_eyre::eyre::eyre!("relationship missing after create"))
+        })?;
+    let mut details = Fields::new();
+    details.push("predicate", relationship.kind.as_str());
+    details.push("provenance", relationship.provenance.as_str());
+    store
+        .append_audit(
+            investigation.id,
+            AuditKind::RelationshipCreated,
+            &format!("Linked entities via {}", relationship.kind),
+            details,
+            vec![relationship.id, from_id, to_id],
+        )
+        .map_err(map_authoring_store_error)?;
+    Ok((StatusCode::CREATED, Json(relationship)))
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateFindingBody {
+    title: String,
+    #[serde(default, alias = "details", alias = "body")]
+    body: String,
+    #[serde(default)]
+    provenance: Option<String>,
+    #[serde(default)]
+    marking: Option<String>,
+    #[serde(default)]
+    confidence: Option<String>,
+}
+
+async fn create_finding_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<CreateFindingBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<Finding>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let provenance = parse_authoring_provenance(body.provenance.as_deref())?;
+    let _marking = parse_optional_marking(body.marking.as_deref())?;
+    let confidence = parse_optional_confidence(body.confidence.as_deref())?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let finding = store
+        .create_finding(NewFinding {
+            investigation_id: investigation.id,
+            page_id: None,
+            title: body.title,
+            details: body.body,
+            confidence,
+            provenance,
+            source_ids: Vec::new(),
+        })
+        .map_err(map_authoring_store_error)?;
+    let mut details = Fields::new();
+    details.push("title", finding.title.as_str());
+    details.push("provenance", finding.provenance.as_str());
+    store
+        .append_audit(
+            investigation.id,
+            AuditKind::FindingCreated,
+            &format!("Recorded finding {}", finding.title),
+            details,
+            vec![finding.id],
+        )
+        .map_err(map_authoring_store_error)?;
+    Ok((StatusCode::CREATED, Json(finding)))
+}
+
+async fn approve_proposal_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, pid)): Path<(String, String)>,
+) -> ApiResult<Json<Proposal>> {
+    decide_proposal_handler(headers, state, id, pid, ProposalStatus::Accepted).await
+}
+
+async fn reject_proposal_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, pid)): Path<(String, String)>,
+) -> ApiResult<Json<Proposal>> {
+    decide_proposal_handler(headers, state, id, pid, ProposalStatus::Rejected).await
+}
+
+async fn decide_proposal_handler(
+    headers: HeaderMap,
+    state: ApiState,
+    id: String,
+    pid: String,
+    status: ProposalStatus,
+) -> ApiResult<Json<Proposal>> {
+    authorize(&headers, &state.token)?;
+    let proposal_id = Uuid::parse_str(pid.trim())
+        .map_err(|_| ApiError::bad_request(color_eyre::eyre::eyre!("invalid proposal id")))?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let proposal =
+        decide_proposal(&mut store, investigation.id, proposal_id, status).map_err(|error| {
+            let message = error.to_string();
+            if message.contains("does not exist") {
+                ApiError::not_found(error)
+            } else if message.contains("cannot modify") || message.contains("reader") {
+                ApiError::forbidden(error)
+            } else {
+                ApiError::bad_request(error)
+            }
+        })?;
+    Ok(Json(proposal))
 }
 
 #[derive(Debug, Deserialize)]
@@ -5048,5 +5401,296 @@ mod tests {
         let window_body: serde_json::Value =
             serde_json::from_slice(&window.bytes().await.expect("bytes")).expect("json");
         assert_eq!(window_body["mode"], "time_window");
+    }
+
+    #[tokio::test]
+    async fn authoring_and_proposal_decide_are_explicit_audited_writes() {
+        let store = seeded_store();
+        let existing = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let existing_id = existing.investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .post(format!("{base}/v1/investigations"))
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "title": "Authored Case",
+                    "summary": "from API",
+                    "marking": "tlp:green"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let created = client
+            .post(format!("{base}/v1/investigations"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "title": "Authored Case",
+                    "summary": "from API",
+                    "marking": "tlp:green"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("create case");
+        assert_eq!(created.status(), reqwest::StatusCode::CREATED);
+        let created_body: serde_json::Value =
+            serde_json::from_slice(&created.bytes().await.expect("bytes")).expect("json");
+        let case_id = created_body["investigation"]["id"]
+            .as_str()
+            .expect("id")
+            .to_string();
+        assert_eq!(created_body["investigation"]["marking"], "tlp:green");
+
+        let reject_col = client
+            .post(format!("{base}/v1/investigations/{case_id}/entities"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "kind": "domain",
+                    "canonical_value": "evil.example",
+                    "provenance": "collected"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("reject collected");
+        assert_eq!(reject_col.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let reject_ai = client
+            .post(format!("{base}/v1/investigations/{case_id}/entities"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "kind": "domain",
+                    "canonical_value": "evil.example",
+                    "provenance": "agent"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("reject agent");
+        assert_eq!(reject_ai.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let entity = client
+            .post(format!("{base}/v1/investigations/{case_id}/entities"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "kind": "domain",
+                    "canonical_value": "authored.example",
+                    "label": "Authored Domain",
+                    "marking": "tlp:amber",
+                    "provenance": "analyst"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("entity");
+        assert_eq!(entity.status(), reqwest::StatusCode::CREATED);
+        let entity_body: serde_json::Value =
+            serde_json::from_slice(&entity.bytes().await.expect("bytes")).expect("json");
+        let entity_id = entity_body["id"].as_str().expect("entity id").to_string();
+        assert_eq!(entity_body["provenance"], "analyst");
+        assert_eq!(entity_body["label"], "Authored Domain");
+
+        let other = client
+            .post(format!("{base}/v1/investigations/{case_id}/entities"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "kind": "ip",
+                    "canonical_value": "203.0.113.9",
+                    "provenance": "external"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("other entity");
+        assert_eq!(other.status(), reqwest::StatusCode::CREATED);
+        let other_body: serde_json::Value =
+            serde_json::from_slice(&other.bytes().await.expect("bytes")).expect("json");
+        let other_id = other_body["id"].as_str().expect("other id").to_string();
+
+        let relationship = client
+            .post(format!("{base}/v1/investigations/{case_id}/relationships"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "from_id": entity_id,
+                    "to_id": other_id,
+                    "predicate": "resolves_to",
+                    "confidence": "high",
+                    "provenance": "analyst"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("relationship");
+        assert_eq!(relationship.status(), reqwest::StatusCode::CREATED);
+        let relationship_body: serde_json::Value =
+            serde_json::from_slice(&relationship.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(relationship_body["kind"], "resolves_to");
+        assert_eq!(relationship_body["provenance"], "analyst");
+
+        let finding = client
+            .post(format!("{base}/v1/investigations/{case_id}/findings"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "title": "Authored finding",
+                    "body": "Analyst note body",
+                    "provenance": "analyst",
+                    "marking": "tlp:clear"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("finding");
+        assert_eq!(finding.status(), reqwest::StatusCode::CREATED);
+        let finding_body: serde_json::Value =
+            serde_json::from_slice(&finding.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(finding_body["title"], "Authored finding");
+        assert_eq!(finding_body["provenance"], "analyst");
+
+        let proposed = client
+            .post(format!("{base}/v1/investigations/{existing_id}/actions"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "actions": [{
+                        "action": "ADD_FINDING",
+                        "title": "AI draft",
+                        "details": "should stay pending",
+                        "confidence": "medium"
+                    }]
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("propose");
+        assert_eq!(proposed.status(), reqwest::StatusCode::ACCEPTED);
+        let proposed_body: serde_json::Value =
+            serde_json::from_slice(&proposed.bytes().await.expect("bytes")).expect("json");
+        let proposal_id = proposed_body["proposals"][0]["id"]
+            .as_str()
+            .expect("proposal id")
+            .to_string();
+        assert_eq!(proposed_body["proposals"][0]["status"], "pending");
+
+        let approve = client
+            .post(format!(
+                "{base}/v1/investigations/{existing_id}/proposals/{proposal_id}/approve"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("approve");
+        assert_eq!(approve.status(), reqwest::StatusCode::OK);
+        let approve_body: serde_json::Value =
+            serde_json::from_slice(&approve.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(approve_body["status"], "accepted");
+
+        let findings = client
+            .get(format!("{base}/v1/investigations/{existing_id}/findings"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("findings");
+        assert_eq!(findings.status(), reqwest::StatusCode::OK);
+        let findings_body: serde_json::Value =
+            serde_json::from_slice(&findings.bytes().await.expect("bytes")).expect("json");
+        assert!(
+            findings_body["findings"]
+                .as_array()
+                .expect("findings")
+                .iter()
+                .any(|item| item["title"] == "AI draft" && item["provenance"] == "agent"),
+            "approved AI finding must apply with agent provenance: {findings_body}"
+        );
+
+        let reject_propose = client
+            .post(format!("{base}/v1/investigations/{existing_id}/actions"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "actions": [{
+                        "action": "ADD_NOTE",
+                        "body": "reject me"
+                    }]
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("propose reject");
+        assert_eq!(reject_propose.status(), reqwest::StatusCode::ACCEPTED);
+        let reject_propose_body: serde_json::Value =
+            serde_json::from_slice(&reject_propose.bytes().await.expect("bytes")).expect("json");
+        let reject_id = reject_propose_body["proposals"][0]["id"]
+            .as_str()
+            .expect("reject id")
+            .to_string();
+        let rejected = client
+            .post(format!(
+                "{base}/v1/investigations/{existing_id}/proposals/{reject_id}/reject"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("reject");
+        assert_eq!(rejected.status(), reqwest::StatusCode::OK);
+        let rejected_body: serde_json::Value =
+            serde_json::from_slice(&rejected.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(rejected_body["status"], "rejected");
+
+        let audit = client
+            .get(format!("{base}/v1/investigations/{case_id}/audit"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("audit");
+        assert_eq!(audit.status(), reqwest::StatusCode::OK);
+        let audit_body: serde_json::Value =
+            serde_json::from_slice(&audit.bytes().await.expect("bytes")).expect("json");
+        let kinds: Vec<&str> = audit_body["audit"]
+            .as_array()
+            .expect("audit")
+            .iter()
+            .filter_map(|entry| entry["kind"].as_str())
+            .collect();
+        assert!(kinds.contains(&"investigation_created"));
+        assert!(kinds.contains(&"entity_created"));
+        assert!(kinds.contains(&"relationship_created"));
+        assert!(kinds.contains(&"finding_created"));
     }
 }

@@ -25,11 +25,13 @@ type Props = {
 const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "workspace", label: "Open Workspace Overview", hint: "case KPIs" },
   { id: "ontology", label: "Open Ontology Explorer", hint: "entities" },
+  { id: "timeline", label: "Open Chronological Timeline", hint: "events · findings" },
   { id: "audit", label: "Open Audit & Custody Log", hint: "hash chain" },
   { id: "graph", label: "Switch to Graph Workbench", hint: "link analysis" },
   { id: "ach", label: "Open ACH Matrix", hint: "competing hypotheses" },
   { id: "oql", label: "Open OQL Console", hint: "saved views" },
   { id: "intel", label: "Open Pattern-of-Life & Pivot", hint: "analytics" },
+  { id: "proposals", label: "Open Proposal Review Queue", hint: "HITL approve" },
   { id: "governance", label: "Open Governance Studio", hint: "watches · release" },
 ];
 

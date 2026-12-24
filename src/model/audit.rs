@@ -45,6 +45,11 @@ pub enum AuditKind {
     WatchRuleDeleted,
     AlertTriggered,
     AlertTriaged,
+    InvestigationCreated,
+    EntityCreated,
+    RelationshipCreated,
+    FindingCreated,
+    ActionRejected,
 }
 
 impl AuditKind {
@@ -77,6 +82,11 @@ impl AuditKind {
             AuditKind::WatchRuleDeleted => "watch_rule_deleted",
             AuditKind::AlertTriggered => "alert_triggered",
             AuditKind::AlertTriaged => "alert_triaged",
+            AuditKind::InvestigationCreated => "investigation_created",
+            AuditKind::EntityCreated => "entity_created",
+            AuditKind::RelationshipCreated => "relationship_created",
+            AuditKind::FindingCreated => "finding_created",
+            AuditKind::ActionRejected => "action_rejected",
         }
     }
 
@@ -113,6 +123,11 @@ impl AuditKind {
             }
             "alert_triggered" | "alert_trigger" | "alert" => Ok(AuditKind::AlertTriggered),
             "alert_triaged" | "alert_triage" => Ok(AuditKind::AlertTriaged),
+            "investigation_created" | "case_created" => Ok(AuditKind::InvestigationCreated),
+            "entity_created" => Ok(AuditKind::EntityCreated),
+            "relationship_created" | "link_created" => Ok(AuditKind::RelationshipCreated),
+            "finding_created" => Ok(AuditKind::FindingCreated),
+            "action_rejected" | "proposal_rejected" => Ok(AuditKind::ActionRejected),
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -146,6 +161,11 @@ impl AuditKind {
             AuditKind::WatchRuleDeleted => "watch rule deleted",
             AuditKind::AlertTriggered => "alert triggered",
             AuditKind::AlertTriaged => "alert triaged",
+            AuditKind::InvestigationCreated => "investigation created",
+            AuditKind::EntityCreated => "entity created",
+            AuditKind::RelationshipCreated => "relationship created",
+            AuditKind::FindingCreated => "finding created",
+            AuditKind::ActionRejected => "rejected Action",
         }
     }
 }
