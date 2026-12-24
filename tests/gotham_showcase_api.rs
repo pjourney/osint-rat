@@ -2023,3 +2023,262 @@ async fn gotham_showcase_geo_map_studio() {
         "cross-investigation isolation failed: {cross}"
     );
 }
+
+async fn post_json(
+    client: &reqwest::Client,
+    base: &str,
+    token: &str,
+    path: &str,
+    body: serde_json::Value,
+) -> (reqwest::StatusCode, serde_json::Value) {
+    let response = client
+        .post(format!("{base}{path}"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .expect("request");
+    let status = response.status();
+    let bytes = response.bytes().await.expect("bytes");
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+    (status, parsed)
+}
+
+#[tokio::test]
+async fn gotham_showcase_proposal_studio() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let token = "gotham-proposal-studio-token";
+    let (store, case_id) = import_showcase_store(directory.path());
+    let router = router_with_ui(
+        store,
+        token,
+        "127.0.0.1".into(),
+        Some(case_id.clone()),
+        true,
+    );
+    let base = spawn_router(router).await;
+    let client = reqwest::Client::new();
+    let case = case_id.as_str();
+
+    let (status, findings_before) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/findings"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{findings_before}");
+    let finding_count_before = findings_before["findings"]
+        .as_array()
+        .expect("findings")
+        .len();
+
+    let (status, studio) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/proposals/studio"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{studio}");
+    assert_eq!(studio["kpis"]["zero_silent_writeback"], true);
+    assert_eq!(studio["kpis"]["ai_never_relabelled_col"], true);
+    assert!(studio["kpis"]["pending"].as_u64().unwrap_or(0) >= 1);
+    let cards = studio["proposals"].as_array().expect("proposals");
+    assert!(!cards.is_empty(), "{studio}");
+    assert_eq!(cards[0]["provenance_badge"], "AI");
+    assert!(cards[0]["diff"]["before"].is_array());
+    assert!(cards[0]["diff"]["after"].is_array());
+
+    let (status, findings_after_view) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/findings"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(
+        findings_after_view["findings"]
+            .as_array()
+            .expect("findings")
+            .len(),
+        finding_count_before,
+        "studio GET must not write findings"
+    );
+
+    let (status, listed) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/proposals"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{listed}");
+    assert!(!listed.as_array().expect("legacy list").is_empty());
+
+    for path in [
+        format!("/v1/investigations/{case}/proposals/studio?status=maybe"),
+        format!("/v1/investigations/{case}/proposals/studio?kind=spaceship"),
+        format!("/v1/investigations/{case}/proposals/studio?min_confidence=1.5"),
+        format!("/v1/investigations/{case}/proposals/studio?max_marking=purple"),
+    ] {
+        let (status, body) = get_json(&client, &base, token, &path).await;
+        assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{path} {body}");
+    }
+
+    let (status, missing) = get_json(
+        &client,
+        &base,
+        token,
+        "/v1/investigations/00000000-0000-0000-0000-000000000099/proposals/studio",
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{missing}");
+
+    let (status, proposed) = post_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/actions"),
+        serde_json::json!({
+            "actions": [{
+                "action": "LINK_ENTITY",
+                "from": "Alex Rivera",
+                "to": "northbridge.example",
+                "relation": "associated_with"
+            }]
+        }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::ACCEPTED, "{proposed}");
+    let hidden_id = proposed["proposals"][0]["id"]
+        .as_str()
+        .expect("hidden proposal id")
+        .to_string();
+
+    let (status, redacted) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/proposals/studio?max_marking=tlp:green"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{redacted}");
+    let redacted_text = redacted.to_string();
+    assert!(
+        !redacted_text.contains("Alex Rivera"),
+        "TLP redaction leaked hidden entity: {redacted_text}"
+    );
+    assert!(
+        redacted["kpis"]["redacted_count"].as_u64().unwrap_or(0) >= 1,
+        "{redacted}"
+    );
+
+    let pending_id = cards[0]["id"].as_str().expect("pending id").to_string();
+    let (status, unconfirmed) = post_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/proposals/batch-decide"),
+        serde_json::json!({
+            "confirm": false,
+            "decision": "approve",
+            "proposal_ids": [pending_id]
+        }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{unconfirmed}");
+
+    let (status, unknown_batch) = post_json(
+        &client,
+        &base,
+        token,
+        "/v1/investigations/00000000-0000-0000-0000-000000000099/proposals/batch-decide",
+        serde_json::json!({
+            "confirm": true,
+            "decision": "reject",
+            "proposal_ids": [hidden_id]
+        }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{unknown_batch}");
+
+    let (status, approved) = post_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/proposals/{pending_id}/approve"),
+        serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{approved}");
+    assert_eq!(approved["status"], "accepted");
+
+    let (status, findings_after) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/findings"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{findings_after}");
+    let approved_finding = findings_after["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .find(|item| item["title"] == "Confirm shared operator across NYC and London PoPs")
+        .expect("approved finding");
+    assert_eq!(approved_finding["provenance"], "agent");
+
+    let (status, decided_studio) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/proposals/studio?status=approved"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{decided_studio}");
+    assert!(
+        decided_studio["proposals"]
+            .as_array()
+            .expect("approved cards")
+            .iter()
+            .any(|card| card["id"] == pending_id && card["studio_status"] == "approved")
+    );
+
+    let (status, batch) = post_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/proposals/batch-decide"),
+        serde_json::json!({
+            "confirm": true,
+            "decision": "reject",
+            "proposal_ids": [hidden_id],
+            "rationale": "not the same operator"
+        }),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{batch}");
+    assert_eq!(batch["succeeded"], 1);
+
+    let (status, audit) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/audit"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{audit}");
+    let kinds: Vec<&str> = audit["audit"]
+        .as_array()
+        .expect("audit")
+        .iter()
+        .filter_map(|entry| entry["kind"].as_str())
+        .collect();
+    assert!(kinds.contains(&"action_accepted"), "{audit}");
+    assert!(kinds.contains(&"action_rejected"), "{audit}");
+}

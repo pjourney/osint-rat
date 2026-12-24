@@ -506,6 +506,8 @@ A playbook is a YAML document: a seed object type plus ordered steps (`collect`,
 
 In the embedded SPA, open **Playbooks** on the Left Rail (or Command Palette). The Passive Playbook Studio lists the catalog (`GET /v1/playbooks`), dry-runs a plan against case entities (`POST …/playbooks/{id}/plan`), and shows collection history (`GET …/playbooks/runs`). HTTP execution is dry-run only — use the CLI/TUI for live passive collection.
 
+**AI Proposal Review Studio (embedded UI)** — Rail **AI Review** (`g p`) opens the HITL queue over `GET /v1/investigations/{id}/proposals/studio`. Triage filters by status, kind, confidence, and text; the inspector shows the current case state versus the proposed write, supporting evidence, and Inspect Entity / Open in Graph deep links. Batch approve or reject requires an explicit confirm plus rationale (`POST …/proposals/batch-decide`). Studio reads never write SQLite; approved AI findings keep `AI` provenance. The TLP ceiling withholds above-marking cards without leaking hidden names.
+
 From the workbench, open the palette and run **Run playbook**. Left/Right cycles bundled ids (`domain-infra`, `mail-policy`, `cert-estate`, `repo-surface`). Mode `run` / `dry-run`. Esc closes the form and leaves the entity selection in place. Ctrl+S on dry-run shows the plan as text; Ctrl+S on run queues a job you can cancel from the palette (**Cancel Running Job**). Palette **Playbook prompt** seeds the agent question with suggested Actions — the agent still only proposes. Palette **Watch playbook** re-runs collect steps (`dry-run` / `once`) and opens proposals in Review on changes.
 
 From the shell:
@@ -1009,7 +1011,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g a` | ACH Studio (ACH Matrix & Admiralty Corroboration) |
 | `g q` | OQL Studio |
 | `g i` | Graph Intel / Pattern-of-Life |
-| `g p` | Proposals Queue |
+| `g p` | AI Proposal Review Studio |
 | `g s` | Snapshot Delta-Diffing Studio |
 | `g k` | Passive Playbook & Collection Orchestration Studio |
 | `g d` | Dossier Composer |

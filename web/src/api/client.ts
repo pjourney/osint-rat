@@ -63,6 +63,8 @@ import type {
   PivotMatrixReport,
   PivotReport,
   Proposal,
+  ProposalStudioView,
+  BatchDecideReport,
   RelationshipsResponse,
   Relationship,
   ReleaseExportView,
@@ -224,6 +226,50 @@ export class ApiClient {
     return this.sendJson<Proposal>(
       `/v1/investigations/${encodeURIComponent(id)}/proposals/${encodeURIComponent(proposalId)}/reject`,
       "POST",
+    );
+  }
+
+  async getProposalStudio(
+    id: string,
+    options: {
+      maxMarking?: Marking;
+      status?: string;
+      kind?: string;
+      minConfidence?: number;
+    } = {},
+  ): Promise<ProposalStudioView> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    if (options.status) {
+      params.set("status", options.status);
+    }
+    if (options.kind) {
+      params.set("kind", options.kind);
+    }
+    if (options.minConfidence !== undefined) {
+      params.set("min_confidence", String(options.minConfidence));
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<ProposalStudioView>(
+      `/v1/investigations/${encodeURIComponent(id)}/proposals/studio${suffix}`,
+    );
+  }
+
+  async batchDecideProposals(
+    id: string,
+    input: {
+      confirm: boolean;
+      decision: "approve" | "reject";
+      proposal_ids: string[];
+      rationale?: string;
+    },
+  ): Promise<BatchDecideReport> {
+    return this.sendJson<BatchDecideReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/proposals/batch-decide`,
+      "POST",
+      input,
     );
   }
 

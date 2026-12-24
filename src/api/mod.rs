@@ -39,21 +39,22 @@ use crate::model::{
     MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions, ObjectExplorerView,
     OntologySchema, OntologySchemaPage, OntologySchemaSaveResult, PatternOfLifeOptions,
     PlaybookCatalog, PlaybookCollectionHistory, PlaybookPlanOptions, PlaybookPlanReport,
-    PlaybookRunReport, Proposal, ProposalStatus, Provenance, Relationship, ReleaseExportView,
-    ReleasePreviewView, ResolutionRejection, SavedView, SchemaConformanceReport,
-    SchemaValidationOptions, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
-    StixImportCommitReport, StixImportPreviewReport, StixPreviewOptions, StixPreviewReport,
-    StructuredIngestFormat, StructuredIngestOptions, TemporalAxis, TemporalQuery, TimelineOrder,
-    Timestamp, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity, Workspace,
-    ach_matrix, analyze_corroboration_as_of, build_ingest_batch, build_stix_import_batch,
-    build_stix_preview, bundle_payload_text, lock_stix_import_provenance,
-    materialize_geo_studio_as_of, parse_geo_studio_radius_km, parse_ingest_provenance,
+    PlaybookRunReport, Proposal, ProposalStatus, ProposalStudioKind, ProposalStudioOptions,
+    ProposalStudioStatusFilter, Provenance, Relationship, ReleaseExportView, ReleasePreviewView,
+    ResolutionRejection, SavedView, SchemaConformanceReport, SchemaValidationOptions,
+    SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, StixImportCommitReport,
+    StixImportPreviewReport, StixPreviewOptions, StixPreviewReport, StructuredIngestFormat,
+    StructuredIngestOptions, TemporalAxis, TemporalQuery, TimelineOrder, Timestamp, WatchCondition,
+    WatchEvaluationReport, WatchRule, WatchSeverity, Workspace, ach_matrix,
+    analyze_corroboration_as_of, build_ingest_batch, build_stix_import_batch, build_stix_preview,
+    bundle_payload_text, lock_stix_import_provenance, materialize_geo_studio_as_of,
+    parse_geo_studio_radius_km, parse_ingest_provenance, parse_min_confidence,
     parse_provenance_csv, parse_timeline_limit, parse_tracks_csv, plan_stix_import,
     plan_structured_ingest, redact_investigation, snapshot_as_of, validate_investigation_schema,
     validate_schema_definition, validate_stix21_bundle,
 };
 use crate::query::{
-    GraphAsOfView, GraphTemporalDiffView, SearchAroundView, bridges_view,
+    GraphAsOfView, GraphTemporalDiffView, SearchAroundView, batch_decide_proposals, bridges_view,
     build_custody_release_payload, build_dossier_export, case_timeline_view, centrality_view,
     co_occurrence_view, common_neighbors_view, communities_view, components_view,
     custody_audit_view, custody_release_preview_view, custody_signature_verify_view, cycles_view,
@@ -63,9 +64,9 @@ use crate::query::{
     list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
     object_explorer_view_for_ref, operations_overview_view, parse_entity_seed,
     pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
-    propose_actions, resolution_suggestion_views, run_oql_view, schema_conformance_view,
-    search_all_cases_view, search_around_view, search_case_view, shortest_paths_view,
-    snapshot_delta_view, unmerge_entities_result,
+    proposal_studio_view, propose_actions, resolution_suggestion_views, run_oql_view,
+    schema_conformance_view, search_all_cases_view, search_around_view, search_case_view,
+    shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -422,6 +423,14 @@ pub fn router_with_ui(
         )
         .route("/v1/investigations/{id}/actions", post(propose_handler))
         .route("/v1/investigations/{id}/proposals", get(list_proposals))
+        .route(
+            "/v1/investigations/{id}/proposals/studio",
+            get(proposal_studio_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/proposals/batch-decide",
+            post(batch_decide_proposals_handler),
+        )
         .route(
             "/v1/investigations/{id}/proposals/{pid}/approve",
             post(approve_proposal_handler),
@@ -4817,6 +4826,107 @@ async fn list_proposals(
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
     Ok(Json(data.proposals))
+}
+
+#[derive(Debug, Deserialize)]
+struct ProposalStudioQuery {
+    max_marking: Option<String>,
+    status: Option<String>,
+    kind: Option<String>,
+    min_confidence: Option<String>,
+}
+
+async fn proposal_studio_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<ProposalStudioQuery>,
+) -> ApiResult<Json<crate::model::ProposalStudioView>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let max_marking = match query.max_marking.as_deref() {
+        None => None,
+        Some(raw) if raw.trim().is_empty() => None,
+        Some(raw) => Some(Marking::parse(raw).map_err(|error| {
+            ApiError::bad_request(color_eyre::eyre::eyre!("invalid max_marking: {error}"))
+        })?),
+    };
+    let status = match query.status.as_deref() {
+        None => ProposalStudioStatusFilter::All,
+        Some(raw) if raw.trim().is_empty() => ProposalStudioStatusFilter::All,
+        Some(raw) => ProposalStudioStatusFilter::parse(raw)
+            .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+    };
+    let kind = match query.kind.as_deref() {
+        None => None,
+        Some(raw) if raw.trim().is_empty() => None,
+        Some(raw) => Some(
+            ProposalStudioKind::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    let min_confidence = parse_min_confidence(query.min_confidence.as_deref())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let options = ProposalStudioOptions {
+        max_marking,
+        status,
+        kind,
+        min_confidence,
+    };
+    Ok(Json(proposal_studio_view(&data, &options)))
+}
+
+#[derive(Debug, Deserialize)]
+struct BatchDecideBody {
+    confirm: Option<bool>,
+    decision: Option<String>,
+    proposal_ids: Option<Vec<String>>,
+    rationale: Option<String>,
+}
+
+async fn batch_decide_proposals_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<BatchDecideBody>, JsonRejection>,
+) -> ApiResult<Json<crate::model::BatchDecideReport>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let confirm = body.confirm.unwrap_or(false);
+    let decision = body.decision.unwrap_or_default();
+    let proposal_ids = body.proposal_ids.unwrap_or_default();
+    if !confirm || decision.trim().is_empty() || proposal_ids.is_empty() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "batch decide requires confirm: true, decision approve|reject, and non-empty proposal_ids"
+        )));
+    }
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let report = batch_decide_proposals(
+        &mut store,
+        investigation.id,
+        confirm,
+        &decision,
+        &proposal_ids,
+        body.rationale.as_deref(),
+    )
+    .map_err(|error| {
+        let message = error.to_string();
+        if message.contains("cannot modify") || message.contains("reader") {
+            ApiError::forbidden(error)
+        } else {
+            ApiError::bad_request(error)
+        }
+    })?;
+    Ok(Json(report))
 }
 
 fn authorize(headers: &HeaderMap, expected: &str) -> ApiResult<()> {

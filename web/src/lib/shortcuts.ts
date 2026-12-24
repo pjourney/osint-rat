@@ -89,7 +89,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: "g a", description: "ACH Studio" },
       { keys: "g q", description: "OQL Studio" },
       { keys: "g i", description: "Graph Intel / Pattern-of-Life" },
-      { keys: "g p", description: "Proposals Queue" },
+      { keys: "g p", description: "AI Proposal Review Studio" },
       { keys: "g s", description: "Snapshots Studio" },
       { keys: "g k", description: "Playbook Orchestration Studio" },
       { keys: "g d", description: "Dossier Composer" },

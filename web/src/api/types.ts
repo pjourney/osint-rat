@@ -869,6 +869,111 @@ export interface Proposal {
   decided_by?: string | null;
 }
 
+export type ProposalStudioKind =
+  | "finding"
+  | "relationship"
+  | "entity"
+  | "hypothesis"
+  | "note"
+  | "page"
+  | "job"
+  | "property_assertion";
+
+export type ProposalStudioStatusFilter = "pending" | "approved" | "rejected" | "all";
+
+export interface ProposalDiffField {
+  field: string;
+  value: string;
+  change: string;
+}
+
+export interface ProposalDiffPreview {
+  summary: string;
+  before: ProposalDiffField[];
+  after: ProposalDiffField[];
+  writes_on_approve: boolean;
+}
+
+export interface ProposalEvidenceRef {
+  kind: string;
+  id: string;
+  reference: string;
+  label: string;
+  marking: Marking;
+}
+
+export interface ProposalStudioCard {
+  id: string;
+  short_ref: string;
+  kind: ProposalStudioKind;
+  action: string;
+  status: ProposalStatus;
+  studio_status: string;
+  provenance_badge: string;
+  provenance: Provenance;
+  confidence: number;
+  confidence_label: string;
+  marking: Marking;
+  created_at: string;
+  decided_at?: string | null;
+  decided_by?: string | null;
+  rationale?: string | null;
+  summary: string;
+  diff: ProposalDiffPreview;
+  evidence: ProposalEvidenceRef[];
+  target_entity_ids: string[];
+  error?: string | null;
+}
+
+export interface ProposalStudioKpis {
+  pending: number;
+  approved: number;
+  rejected: number;
+  invalid: number;
+  by_kind: Record<string, number>;
+  average_confidence: number;
+  redacted_count: number;
+  zero_silent_writeback: boolean;
+  ai_never_relabelled_col: boolean;
+}
+
+export interface ProposalStudioAuditRow {
+  proposal_id: string;
+  short_ref: string;
+  status: ProposalStatus;
+  studio_status: string;
+  decided_at?: string | null;
+  decided_by?: string | null;
+  rationale?: string | null;
+  summary: string;
+  before_status: string;
+  after_status: string;
+}
+
+export interface ProposalStudioView {
+  investigation_id: string;
+  max_marking?: Marking | null;
+  kpis: ProposalStudioKpis;
+  proposals: ProposalStudioCard[];
+  audit: ProposalStudioAuditRow[];
+}
+
+export interface BatchDecideOutcome {
+  proposal_id: string;
+  status: "succeeded" | "skipped" | "failed";
+  proposal_status?: ProposalStatus | null;
+  error?: string | null;
+}
+
+export interface BatchDecideReport {
+  decision: string;
+  confirm: boolean;
+  succeeded: number;
+  skipped: number;
+  failed: number;
+  outcomes: BatchDecideOutcome[];
+}
+
 export type TimelineRecordType = "event" | "finding" | "source";
 
 export type ProvenanceBadgeCode = "COL" | "EXT" | "ANL" | "AI";
