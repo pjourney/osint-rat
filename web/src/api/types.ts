@@ -970,7 +970,8 @@ export type AppView =
   | "queryBuilder"
   | "dossier360"
   | "pathfinding"
-  | "blueprints";
+  | "blueprints"
+  | "auditChain";
 
 export type PortfolioSortKey = "risk" | "entities" | "alerts" | "proposals" | "name";
 
@@ -3555,4 +3556,56 @@ export interface BlueprintApplyReport {
   skipped_count: number;
   would_create_count: number;
   would_skip_count: number;
+}
+
+export interface AuditStudioChainVerification {
+  verified: boolean;
+  total_events: number;
+  verified_events: number;
+  genesis_hash: string;
+  tip_hash: string;
+  first_broken_seq?: number | null;
+  failure_reason?: string | null;
+}
+
+export interface AuditStudioActivityBucket {
+  date: string;
+  count: number;
+}
+
+export interface AuditStudioSummary {
+  filtered_count: number;
+  unique_actors: number;
+  event_kind_counts: Record<string, number>;
+  actor_counts: Record<string, number>;
+  sensitive_event_count: number;
+  activity_buckets: AuditStudioActivityBucket[];
+}
+
+export interface AuditStudioEvent {
+  seq: number;
+  timestamp: string;
+  event_kind: string;
+  actor: string;
+  reason: string;
+  target_id?: string | null;
+  prev_hash: string;
+  event_hash: string;
+  chain_ok: boolean;
+  redacted_target: boolean;
+  summary: string;
+  details: Record<string, string>;
+}
+
+export interface AuditStudioView {
+  investigation_id: string;
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
+  marking_ceiling?: Marking | null;
+  chain_verification: AuditStudioChainVerification;
+  summary: AuditStudioSummary;
+  events: AuditStudioEvent[];
+  available_kinds: string[];
+  available_actors: string[];
 }

@@ -26,6 +26,7 @@ import { IntelWorkbench } from "../intel";
 import { Dossier360Studio } from "../dossier360";
 import { PathfindingStudio } from "../pathfinding";
 import { BlueprintsStudio } from "../blueprints";
+import { AuditStudio } from "../audit";
 import { LineageStudio } from "../lineage";
 import { NotebookStudio } from "../notebook";
 import { MissionControlView, type MissionControlDeepLink } from "../operations";
@@ -270,6 +271,13 @@ export function StudioCanvas(props: StudioCanvasProps) {
             const report = await client.verifyAudit(investigation.id);
             props.onVerified(report);
           }}
+        />
+      )}
+      {investigation && view === "auditChain" && (
+        <AuditStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
         />
       )}
       {investigation && view === "graph" && (

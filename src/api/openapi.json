@@ -1963,6 +1963,29 @@
         }
       }
     },
+    "/v1/investigations/{id}/audit/studio": {
+      "get": {
+        "summary": "Audit Trail, Tamper-Evidence & Forensic Custody Explorer Studio",
+        "description": "Read-only SHA-256 hash-chain verification, TLP-redacted forensic ledger, and deterministic telemetry. marking_ceiling (max_marking alias) hides above-ceiling entity/evidence/link/hypothesis labels as [REDACTED] before q matching so search cannot oracle-probe hidden objects. Unknown or above-ceiling investigation returns 404 with no existence leak. Invalid RFC3339, event_kind, marking, or limit (valid 1..=1000, default 200) returns 400. Never writes SQLite. Schema V17 / Format 5 unchanged.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "marking_ceiling", "in": "query", "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" }, "description": "Alias for marking_ceiling" },
+          { "name": "event_kind", "in": "query", "schema": { "type": "string" } },
+          { "name": "actor", "in": "query", "schema": { "type": "string" } },
+          { "name": "q", "in": "query", "schema": { "type": "string" }, "description": "Case-insensitive substring over redacted summary/reason/actor/details" },
+          { "name": "from", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "to", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 200 } }
+        ],
+        "responses": {
+          "200": { "description": "AuditStudioView with chain_verification, summary, newest-first events, available_kinds, available_actors, passive_only, zero_writeback, tlp_enforced" },
+          "400": { "description": "Invalid marking, event_kind, RFC3339 from/to, or limit" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or investigation marking exceeds marking_ceiling" }
+        }
+      }
+    },
     "/v1/investigations/{id}/audit/verify": {
       "get": {
         "summary": "Verify the SHA-256 hash chain for the investigation audit log",

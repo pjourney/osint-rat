@@ -24,23 +24,23 @@ use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
     AchMatrix, AgentAction, Alert, AlertStatus, ArchiveExportPreview, ArchiveImportCommitReport,
-    ArchiveImportPreview, AuditKind, BlueprintApplyReport, BlueprintApplyRequest,
-    BlueprintStudioView, CaseStudioView, CaseTimelineAxis, CaseTimelineOptions,
-    CoOccurrenceOptions, CollectorSnapshotFilter, CollectorStudioOptions, CollectorStudioView,
-    Confidence, CorroborationReport, CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions,
-    DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
-    DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES,
-    DEFAULT_MIN_COMMON_NEIGHBORS, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
-    DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, Dossier360Options,
-    Dossier360View, DossierComposeResult, DossierExportError, DossierExportView, DossierFormat,
-    DossierRequest, DossierSection, EgoDiffOptions, Entity, EntityKind, EvidenceKind,
-    EvidenceStance, EvidenceWeight, Fields, Finding, GeoStudioView, GeoView, GraphWorkbenchQuery,
-    GraphWorkbenchStamp, GraphWorkbenchView, Hypothesis, HypothesisEvidence, HypothesisStatus,
-    IngestCommitReport, IngestEntityRef, IngestEntityStatus, IngestPreviewReport,
-    IntelligenceDossierView, InvestigationData, LineageStudioOptions, LineageStudioView,
-    LinkPredictOptions, LinkPredictRankBy, MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES,
-    MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS, MAX_NOTEBOOK_PAYLOAD_BYTES,
-    MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES, MAX_TZ_OFFSET_MINUTES,
+    ArchiveImportPreview, AuditKind, AuditStudioOptions, AuditStudioView, BlueprintApplyReport,
+    BlueprintApplyRequest, BlueprintStudioView, CaseStudioView, CaseTimelineAxis,
+    CaseTimelineOptions, CoOccurrenceOptions, CollectorSnapshotFilter, CollectorStudioOptions,
+    CollectorStudioView, Confidence, CorroborationReport, CustodyAuditReportView,
+    CustodyReleaseFormat, CyclesOptions, DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT,
+    DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH, DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES,
+    DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES, DEFAULT_MIN_COMMON_NEIGHBORS,
+    DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE, DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS,
+    DEFAULT_Z_THRESHOLD, Dossier360Options, Dossier360View, DossierComposeResult,
+    DossierExportError, DossierExportView, DossierFormat, DossierRequest, DossierSection,
+    EgoDiffOptions, Entity, EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields,
+    Finding, GeoStudioView, GeoView, GraphWorkbenchQuery, GraphWorkbenchStamp, GraphWorkbenchView,
+    Hypothesis, HypothesisEvidence, HypothesisStatus, IngestCommitReport, IngestEntityRef,
+    IngestEntityStatus, IngestPreviewReport, IntelligenceDossierView, InvestigationData,
+    LineageStudioOptions, LineageStudioView, LinkPredictOptions, LinkPredictRankBy,
+    MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES, MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS,
+    MAX_NOTEBOOK_PAYLOAD_BYTES, MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES, MAX_TZ_OFFSET_MINUTES,
     MAX_VISUAL_QUERY_PAYLOAD_BYTES, MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES,
     Marking, MotifsOptions, NotebookDocumentInput, NotebookExportView, NotebookPreviewView,
     ObjectExplorerView, OntologySchema, OntologySchemaPage, OntologySchemaSaveResult,
@@ -59,32 +59,32 @@ use crate::model::{
     Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
     build_stix_import_batch, build_stix_preview, bundle_payload_text,
     enforce_blueprint_payload_cap, enforce_notebook_payload_cap, enforce_pathfinding_payload_cap,
-    lock_stix_import_provenance, materialize_geo_studio_as_of, parse_collector_studio_kind,
-    parse_geo_studio_radius_km, parse_ingest_provenance, parse_min_confidence,
-    parse_provenance_csv, parse_resolution_studio_entity_kind, parse_resolution_studio_min_score,
-    parse_timeline_limit, parse_tracks_csv, parse_views_studio_kind, parse_workbench_hops,
-    parse_workbench_kinds, parse_workbench_path_pair, parse_workbench_predicates,
-    parse_workbench_provenances, plan_stix_import, plan_structured_ingest, redact_investigation,
-    snapshot_as_of, validate_blueprint_apply_request, validate_investigation_schema,
-    validate_pathfinding_spec, validate_schema_definition, validate_stix21_bundle,
-    validate_visual_query_spec,
+    lock_stix_import_provenance, materialize_geo_studio_as_of, parse_audit_studio_limit,
+    parse_collector_studio_kind, parse_geo_studio_radius_km, parse_ingest_provenance,
+    parse_min_confidence, parse_provenance_csv, parse_resolution_studio_entity_kind,
+    parse_resolution_studio_min_score, parse_timeline_limit, parse_tracks_csv,
+    parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
+    parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
+    plan_stix_import, plan_structured_ingest, redact_investigation, snapshot_as_of,
+    validate_blueprint_apply_request, validate_investigation_schema, validate_pathfinding_spec,
+    validate_schema_definition, validate_stix21_bundle, validate_visual_query_spec,
 };
 use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, apply_investigation_blueprint,
     archive_export_preview_view, archive_import_commit_view, archive_import_preview_view,
-    archive_studio_error_is_bad_request, batch_decide_proposals, blueprint_studio_view,
-    bridges_view, build_custody_release_payload, build_dossier_export, build_notebook_export,
-    case_studio_view, case_timeline_view, centrality_view, co_occurrence_view,
-    collector_studio_view, common_neighbors_view, communities_view, components_view,
-    custody_audit_view, custody_release_preview_view, custody_signature_verify_view, cycles_view,
-    decide_proposal, delta_error_is_not_found, dossier_360_error_is_not_found, dossier_360_view,
-    dossier_preview_view, effective_view_marking, ego_diff_view, entity_merge_view,
-    entity_merge_views, evaluate_watches_view, geo_studio_view, geo_view, graph_as_of_view,
-    graph_temporal_diff_view, graph_workbench_view, lineage_studio_error_is_not_found,
-    lineage_studio_view, link_predict_error_is_not_found, list_collector_snapshots_view,
-    list_objects, motif_error_is_not_found, motifs_view, notebook_preview_view,
-    object_explorer_view_for_ref, operations_overview_view, parse_entity_seed,
-    parse_notebook_document, pathfinding_error_is_not_found, pathfinding_view,
+    archive_studio_error_is_bad_request, audit_studio_error_is_not_found, audit_studio_view,
+    batch_decide_proposals, blueprint_studio_view, bridges_view, build_custody_release_payload,
+    build_dossier_export, build_notebook_export, case_studio_view, case_timeline_view,
+    centrality_view, co_occurrence_view, collector_studio_view, common_neighbors_view,
+    communities_view, components_view, custody_audit_view, custody_release_preview_view,
+    custody_signature_verify_view, cycles_view, decide_proposal, delta_error_is_not_found,
+    dossier_360_error_is_not_found, dossier_360_view, dossier_preview_view, effective_view_marking,
+    ego_diff_view, entity_merge_view, entity_merge_views, evaluate_watches_view, geo_studio_view,
+    geo_view, graph_as_of_view, graph_temporal_diff_view, graph_workbench_view,
+    lineage_studio_error_is_not_found, lineage_studio_view, link_predict_error_is_not_found,
+    list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
+    notebook_preview_view, object_explorer_view_for_ref, operations_overview_view,
+    parse_entity_seed, parse_notebook_document, pathfinding_error_is_not_found, pathfinding_view,
     pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
     portfolio_matrix_error_is_bad_request, portfolio_matrix_view, proposal_studio_view,
     propose_actions, resolution_studio_view, resolution_suggestion_views, run_oql_view,
@@ -298,6 +298,10 @@ pub fn router_with_ui_and_config(
             get(case_timeline_handler),
         )
         .route("/v1/investigations/{id}/audit", get(list_audit_handler))
+        .route(
+            "/v1/investigations/{id}/audit/studio",
+            get(audit_studio_handler),
+        )
         .route(
             "/v1/investigations/{id}/entities/{entity_id}/assertions",
             get(list_entity_assertions),
@@ -1008,6 +1012,83 @@ async fn list_audit_handler(
         .list_audit(investigation.id)
         .map_err(ApiError::internal)?;
     Ok(Json(serde_json::json!({ "audit": audit })))
+}
+
+#[derive(Debug, Deserialize)]
+struct AuditStudioQuery {
+    marking_ceiling: Option<String>,
+    max_marking: Option<String>,
+    event_kind: Option<String>,
+    actor: Option<String>,
+    q: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    limit: Option<String>,
+}
+
+async fn audit_studio_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<AuditStudioQuery>,
+) -> ApiResult<Json<AuditStudioView>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(|_| ApiError::not_found(color_eyre::eyre::eyre!("investigation not found")))?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let ceiling_raw = query
+        .marking_ceiling
+        .as_deref()
+        .or(query.max_marking.as_deref());
+    let marking_ceiling = parse_optional_ceiling_marking(ceiling_raw)?;
+    let event_kind = match query
+        .event_kind
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        None => None,
+        Some(raw) => Some(
+            AuditKind::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    let from = query
+        .from
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| parse_rfc3339_query(value, "from"))
+        .transpose()?;
+    let to = query
+        .to
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| parse_rfc3339_query(value, "to"))
+        .transpose()?;
+    let limit = parse_audit_studio_limit(query.limit.as_deref())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let options = AuditStudioOptions {
+        marking_ceiling,
+        event_kind,
+        actor: query.actor,
+        q: query.q,
+        from,
+        to,
+        limit: Some(limit),
+    };
+    match audit_studio_view(&data, &options) {
+        Ok(view) => Ok(Json(view)),
+        Err(error) if audit_studio_error_is_not_found(&error) => Err(ApiError::not_found(
+            color_eyre::eyre::eyre!("investigation not found"),
+        )),
+        Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -13246,5 +13327,292 @@ mod tests {
                 .any(|entry| entry["kind"] == "blueprint_apply"),
             "{audit_after_body}"
         );
+    }
+
+    #[tokio::test]
+    async fn audit_studio_verifies_filters_redacts_and_hides_above_ceiling_cases() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Audit Studio Case", "")
+            .expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark green");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let dns = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        batch.entity(EntityKind::Domain, "clear.example", Some(dns));
+        let red = batch.entity(EntityKind::Domain, "secret-red.example", Some(dns));
+        batch.annotate(&red, "marking", "tlp:red");
+        store.apply_batch(context, &batch).expect("apply");
+        let loaded = store.load_investigation(investigation.id).expect("load");
+        let red_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "secret-red.example")
+            .expect("red")
+            .id;
+        let mut details = crate::model::Fields::new();
+        details.push("value", "secret-red.example");
+        details.push("reason", "seed red host");
+        store
+            .append_audit(
+                investigation.id,
+                AuditKind::EntityCreated,
+                "created entity secret-red.example",
+                details,
+                vec![red_id],
+            )
+            .expect("red audit");
+        store
+            .append_audit(
+                investigation.id,
+                AuditKind::Export,
+                "Exported investigation",
+                crate::model::Fields::new(),
+                Vec::new(),
+            )
+            .expect("export audit");
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/audit/studio"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let open = client
+            .get(format!("{base}/v1/investigations/{id}/audit/studio"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("studio");
+        assert_eq!(open.status(), reqwest::StatusCode::OK);
+        let open_body: serde_json::Value =
+            serde_json::from_slice(&open.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(open_body["passive_only"], true);
+        assert_eq!(open_body["zero_writeback"], true);
+        assert_eq!(open_body["tlp_enforced"], true);
+        assert_eq!(open_body["chain_verification"]["verified"], true);
+        assert_eq!(open_body["chain_verification"]["genesis_hash"], "GENESIS");
+        let events = open_body["events"].as_array().expect("events");
+        assert!(events.len() >= 2);
+        let first_seq = events[0]["seq"].as_i64().expect("seq");
+        let second_seq = events[1]["seq"].as_i64().expect("seq");
+        assert!(first_seq > second_seq);
+
+        let filtered = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/audit/studio?event_kind=export"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("kind");
+        assert_eq!(filtered.status(), reqwest::StatusCode::OK);
+        let filtered_body: serde_json::Value =
+            serde_json::from_slice(&filtered.bytes().await.expect("bytes")).expect("json");
+        assert!(
+            filtered_body["events"]
+                .as_array()
+                .expect("events")
+                .iter()
+                .all(|event| event["event_kind"] == "export")
+        );
+        assert_eq!(filtered_body["events"].as_array().expect("events").len(), 1);
+
+        let bad_limit = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/audit/studio?limit=0"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("limit");
+        assert_eq!(bad_limit.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_time = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/audit/studio?from=not-a-timestamp"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("from");
+        assert_eq!(bad_time.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let redacted = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/audit/studio?marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("redacted");
+        assert_eq!(redacted.status(), reqwest::StatusCode::OK);
+        let redacted_bytes = redacted.bytes().await.expect("bytes");
+        let redacted_text = String::from_utf8_lossy(&redacted_bytes);
+        assert!(
+            !redacted_text.contains("secret-red.example"),
+            "{redacted_text}"
+        );
+        assert!(
+            !redacted_text.contains(&red_id.to_string()),
+            "{redacted_text}"
+        );
+
+        let oracle = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/audit/studio?marking_ceiling=tlp:green&q=secret-red.example"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("oracle");
+        assert_eq!(oracle.status(), reqwest::StatusCode::OK);
+        let oracle_body: serde_json::Value =
+            serde_json::from_slice(&oracle.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(oracle_body["summary"]["filtered_count"], 0);
+
+        let hidden_case = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/audit/studio?marking_ceiling=tlp:clear"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hidden case");
+        assert_eq!(hidden_case.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let missing = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/audit/studio"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing");
+        assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn audit_studio_detects_tampered_hash_and_prev_hash() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store.create_investigation("Tamper Case", "").expect("case");
+        store
+            .append_audit(
+                investigation.id,
+                AuditKind::Export,
+                "Exported investigation A",
+                crate::model::Fields::new(),
+                Vec::new(),
+            )
+            .expect("audit a");
+        store
+            .append_audit(
+                investigation.id,
+                AuditKind::Export,
+                "Exported investigation B",
+                crate::model::Fields::new(),
+                Vec::new(),
+            )
+            .expect("audit b");
+        let entries = store.list_audit(investigation.id).expect("list");
+        assert!(entries.len() >= 2);
+        let target = entries[1].id;
+        let broken_seq = entries[1].seq;
+        store
+            .connection()
+            .execute_batch(
+                "DROP TRIGGER IF EXISTS audit_log_no_update;
+                 DROP TRIGGER IF EXISTS audit_log_no_delete;",
+            )
+            .expect("drop triggers");
+        store
+            .connection()
+            .execute(
+                "UPDATE audit_log SET summary = summary || 'x' WHERE id = ?1",
+                rusqlite::params![target.to_string()],
+            )
+            .expect("tamper hash");
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let broken = client
+            .get(format!("{base}/v1/investigations/{id}/audit/studio"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("broken");
+        assert_eq!(broken.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&broken.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body["chain_verification"]["verified"], false);
+        assert_eq!(body["chain_verification"]["first_broken_seq"], broken_seq);
+    }
+
+    #[tokio::test]
+    async fn audit_studio_detects_tampered_prev_hash() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Prev Hash Case", "")
+            .expect("case");
+        store
+            .append_audit(
+                investigation.id,
+                AuditKind::Export,
+                "Exported investigation A",
+                crate::model::Fields::new(),
+                Vec::new(),
+            )
+            .expect("audit a");
+        store
+            .append_audit(
+                investigation.id,
+                AuditKind::Export,
+                "Exported investigation B",
+                crate::model::Fields::new(),
+                Vec::new(),
+            )
+            .expect("audit b");
+        let entries = store.list_audit(investigation.id).expect("list");
+        assert!(entries.len() >= 2);
+        let target = entries[1].id;
+        let broken_seq = entries[1].seq;
+        store
+            .connection()
+            .execute_batch(
+                "DROP TRIGGER IF EXISTS audit_log_no_update;
+                 DROP TRIGGER IF EXISTS audit_log_no_delete;",
+            )
+            .expect("drop triggers");
+        store
+            .connection()
+            .execute(
+                "UPDATE audit_log SET prev_hash = 'deadbeef' WHERE id = ?1",
+                rusqlite::params![target.to_string()],
+            )
+            .expect("tamper prev_hash");
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let broken = client
+            .get(format!("{base}/v1/investigations/{id}/audit/studio"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("broken");
+        assert_eq!(broken.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&broken.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body["chain_verification"]["verified"], false);
+        assert_eq!(body["chain_verification"]["first_broken_seq"], broken_seq);
     }
 }

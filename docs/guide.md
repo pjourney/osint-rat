@@ -345,7 +345,9 @@ Merge records that are the same real-world thing without destroying history. Unr
 
 ## Markings, audit, and team
 
-Case and the title bar show the investigation marking (`unmarked` or `TLP:CLEAR` / `GREEN` / `AMBER` / `AMBER+STRICT` / `RED`). Palette **Set marking** cycles the investigation label. Object markings are CLI-only (`os-int marking set … --entity E-1`). Export and report accept `--max-marking` to release a zero-leakage slice at a TLP ceiling (higher-marked records and dangling references are stripped; the Markdown report adds a **Redaction Notice**). The **Audit** screen lists append-only governance events (merges, accepted Actions, playbook runs, exports, marking and membership changes). That log is not the investigative Timeline. Each investigation's audit rows are SHA-256 hash-chained (`prev_hash` / `hash`); `os-int audit verify` and `os-int doctor` recompute the chain. Deleting a case is owner-only (it removes that case's audit log with the investigation without invalidating other cases). `[identity] user_id` matching is case-insensitive.
+Case and the title bar show the investigation marking (`unmarked` or `TLP:CLEAR` / `GREEN` / `AMBER` / `AMBER+STRICT` / `RED`). Palette **Set marking** cycles the investigation label. Object markings are CLI-only (`os-int marking set … --entity E-1`). Export and report accept `--max-marking` to release a zero-leakage slice at a TLP ceiling (higher-marked records and dangling references are stripped; the Markdown report adds a **Redaction Notice**). The **Audit** screen lists append-only governance events (merges, accepted Actions, playbook runs, exports, marking and membership changes). That log is not the investigative Timeline. Each investigation's audit rows are SHA-256 hash-chained (`prev_hash` / `hash`); `os-int audit verify` and `os-int doctor` recompute the chain.
+
+**Audit Chain Explorer Studio (embedded UI)** — Rail **Audit Chain** (`g 3`) opens the forensic custody explorer over `GET /v1/investigations/{id}/audit/studio`. The banner reports `CHAIN VERIFIED · SHA-256` with genesis → tip pills, or `CHAIN BREAK DETECTED` with the exact broken sequence. Telemetry covers actor counts, event-kind distribution, sensitive actions, and a daily activity bar chart. Filters (`event_kind`, `actor`, `from`/`to`, `q`) reload the TLP-redacted ledger; clicking a row opens `prev_hash → event_hash`, reason, redaction indicator, and pretty-printed JSON. Export a JSON verification certificate, CSV ledger, or Markdown forensic report from the already redacted payload. The global marking ceiling is enforced: above-ceiling cases 404, and searching a hidden label cannot reveal it. Deleting a case is owner-only (it removes that case's audit log with the investigation without invalidating other cases). `[identity] user_id` matching is case-insensitive.
 
 ```bash
 os-int marking set "Example Corp" TLP:AMBER
@@ -1051,6 +1053,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g z` | Entity Dossier 360 & Relationship Deep-Dive Studio |
 | `g 1` | Pathfinding & Chokepoint Studio |
 | `g 2` | Investigation Blueprints & Guided Onboarding Studio |
+| `g 3` | Audit Chain Explorer Studio |
 | `g x` | STIX 2.1 Indicator Studio |
 | `g f` | Cases & Archives Studio |
 | `g w` | Saved Views & Workspaces Studio |

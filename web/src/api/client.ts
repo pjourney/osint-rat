@@ -86,6 +86,7 @@ import type {
   Dossier360View,
   PathfindingSpec,
   PathfindingView,
+  AuditStudioView,
   BlueprintApplyReport,
   BlueprintApplyRequest,
   BlueprintStudioView,
@@ -601,6 +602,48 @@ export class ApiClient {
   async verifyAudit(id: string): Promise<AuditVerifyReport> {
     return this.getJson<AuditVerifyReport>(
       `/v1/investigations/${encodeURIComponent(id)}/audit/verify`,
+    );
+  }
+
+  async getAuditStudio(
+    id: string,
+    options: {
+      markingCeiling?: Marking;
+      eventKind?: string;
+      actor?: string;
+      q?: string;
+      from?: string;
+      to?: string;
+      limit?: number;
+    } = {},
+    signal?: AbortSignal,
+  ): Promise<AuditStudioView> {
+    const params = new URLSearchParams();
+    if (options.markingCeiling) {
+      params.set("marking_ceiling", options.markingCeiling);
+    }
+    if (options.eventKind) {
+      params.set("event_kind", options.eventKind);
+    }
+    if (options.actor) {
+      params.set("actor", options.actor);
+    }
+    if (options.q) {
+      params.set("q", options.q);
+    }
+    if (options.from) {
+      params.set("from", options.from);
+    }
+    if (options.to) {
+      params.set("to", options.to);
+    }
+    if (options.limit !== undefined) {
+      params.set("limit", String(options.limit));
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<AuditStudioView>(
+      `/v1/investigations/${encodeURIComponent(id)}/audit/studio${suffix}`,
+      signal,
     );
   }
 
