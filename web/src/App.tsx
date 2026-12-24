@@ -27,6 +27,7 @@ import { AuthoringModals, type AuthoringKind } from "./features/authoring";
 import { SnapshotsStudio } from "./features/collectors";
 import { DossierComposer } from "./features/dossier";
 import { GovernanceStudio } from "./features/governance";
+import { GeoMapView } from "./features/geo";
 import { GraphWorkbench } from "./features/graph";
 import type { OverlayFlags } from "./features/graph";
 import { IntelWorkbench } from "./features/intel";
@@ -257,6 +258,7 @@ export default function App() {
       view === "workspace" ||
       view === "timeline" ||
       view === "graph" ||
+      view === "map" ||
       view === "ach" ||
       view === "oql" ||
       view === "intel" ||
@@ -529,6 +531,21 @@ export default function App() {
                 onInitialAsOfConsumed={() => setGraphAsOf(null)}
                 onAddEntity={() => setAuthoringKind("entity")}
                 onAddRelationship={() => setAuthoringKind("relationship")}
+              />
+            )}
+            {activeInvestigation && view === "map" && (
+              <GeoMapView
+                client={client}
+                caseId={activeInvestigation.id}
+                onOpenInspector={(entityId) => {
+                  setSelectedEntityId(entityId);
+                }}
+                onFocusInGraph={(entityId) => {
+                  setSelectedEntityId(entityId);
+                  setView("graph");
+                  setSearchAroundRequest({ entityId });
+                  setFitRequestToken((value) => value + 1);
+                }}
               />
             )}
             {activeInvestigation && view === "ach" && (

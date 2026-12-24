@@ -99,10 +99,12 @@ pub use event::{Event, NewEvent};
 pub use finding::Finding;
 pub use fts::{SearchCursor, SearchItemKind, build_match_query, tokenize_user_query};
 pub use geo::{
-    GeoDerivation, GeoJsonFeatureCollection, GeoLocation, GeoPoint, MAX_LATITUDE, MAX_LONGITUDE,
-    MIN_LATITUDE, MIN_LONGITUDE, annotate_geo_fields, country_centroid, entity_kinds_with_geo,
-    geojson_collection, nearby_entities, normalize_country, parse_ip, parse_latitude,
-    parse_latitude_json, parse_longitude, parse_longitude_json, point_from_fields,
+    EARTH_RADIUS_KM, GeoArc, GeoBounds, GeoDerivation, GeoFeature, GeoJsonFeatureCollection,
+    GeoLocation, GeoPoint, GeoRecordKind, GeoView, MAX_LATITUDE, MAX_LONGITUDE, MIN_LATITUDE,
+    MIN_LONGITUDE, annotate_geo_fields, build_geo_view, country_centroid, entity_kinds_with_geo,
+    geojson_collection, haversine_km, nearby_entities, normalize_country, parse_ip,
+    parse_lat_lon_pair, parse_latitude, parse_latitude_json, parse_longitude, parse_longitude_json,
+    point_from_fields,
 };
 pub use graph::{
     DEFAULT_EDGE_CAP, DEFAULT_GRAPH_HOPS, DEFAULT_NODE_CAP, DEFAULT_SEARCH_HOPS, FacetAxis,

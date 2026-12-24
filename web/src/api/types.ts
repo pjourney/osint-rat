@@ -491,6 +491,7 @@ export type AppView =
   | "ontology"
   | "timeline"
   | "graph"
+  | "map"
   | "ach"
   | "oql"
   | "intel"
@@ -1226,3 +1227,48 @@ export type SnapshotDeltaCategory =
   | "entities"
   | "relationships"
   | "assertions";
+
+export type GeoRecordKind = "entity" | "event";
+
+export interface GeoFeature {
+  id: string;
+  record_kind: GeoRecordKind;
+  entity_kind: string;
+  label: string;
+  short_ref: string;
+  lat: number;
+  lon: number;
+  provenance: Provenance;
+  timestamp: string;
+  source_count: number;
+}
+
+export interface GeoArc {
+  relationship_id: string;
+  kind: string;
+  from_id: string;
+  to_id: string;
+  from_lat: number;
+  from_lon: number;
+  to_lat: number;
+  to_lon: number;
+  distance_km: number;
+  provenance: Provenance;
+}
+
+export interface GeoBounds {
+  min_lat: number;
+  max_lat: number;
+  min_lon: number;
+  max_lon: number;
+}
+
+export interface GeoView {
+  points: GeoFeature[];
+  arcs: GeoArc[];
+  geolocated_entities: number;
+  geolocated_events: number;
+  geolocated_arcs: number;
+  total_entities: number;
+  bounds: GeoBounds | null;
+}

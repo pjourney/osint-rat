@@ -431,6 +431,39 @@ describe("ApiClient", () => {
     );
   });
 
+  it("calls getGeo for the geospatial intelligence view", async () => {
+    const fetchImpl = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          points: [],
+          arcs: [],
+          geolocated_entities: 0,
+          geolocated_events: 0,
+          geolocated_arcs: 0,
+          total_entities: 0,
+          bounds: null,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+    const client = new ApiClient({
+      token: "secret",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const actual = await client.getGeo("case-geo");
+    expect(actual.geolocated_entities).toBe(0);
+    expect(actual.bounds).toBeNull();
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case-geo/geo",
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({
+          Authorization: "Bearer secret",
+        }),
+      }),
+    );
+  });
+
   it("calls graph path and ego-diff with query contracts", async () => {
     const fetchImpl = vi.fn(async (url: string) => {
       if (String(url).includes("/graph/path")) {

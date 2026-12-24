@@ -28,11 +28,11 @@ use crate::model::{
     DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES,
     DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD,
     EgoDiffOptions, Entity, EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields,
-    Finding, Hypothesis, HypothesisEvidence, HypothesisStatus, InvestigationData, MAX_BUCKET_SECS,
-    MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions,
-    ObjectView, OntologySchema, PatternOfLifeOptions, Proposal, ProposalStatus, Provenance,
-    Relationship, ResolutionRejection, SavedView, SchemaValidationOptions, SnapshotDelta,
-    SnapshotDeltaOptions, TemporalAxis, TemporalQuery, Timestamp, WatchCondition,
+    Finding, GeoView, Hypothesis, HypothesisEvidence, HypothesisStatus, InvestigationData,
+    MAX_BUCKET_SECS, MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS, MIN_TZ_OFFSET_MINUTES, Marking,
+    MotifsOptions, ObjectView, OntologySchema, PatternOfLifeOptions, Proposal, ProposalStatus,
+    Provenance, Relationship, ResolutionRejection, SavedView, SchemaValidationOptions,
+    SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery, Timestamp, WatchCondition,
     WatchEvaluationReport, WatchRule, WatchSeverity, Workspace, ach_matrix,
     analyze_corroboration_as_of, diff_graph_as_of, redact_investigation, snapshot_as_of,
     validate_investigation_schema, validate_schema_definition,
@@ -40,11 +40,11 @@ use crate::model::{
 use crate::query::{
     SearchAroundView, bridges_view, centrality_view, co_occurrence_view, common_neighbors_view,
     communities_view, components_view, cycles_view, decide_proposal, delta_error_is_not_found,
-    effective_view_marking, ego_diff_view, evaluate_watches_view, list_collector_snapshots_view,
-    list_objects, motif_error_is_not_found, motifs_view, object_view_for_ref, parse_entity_seed,
-    pattern_of_life_view, pivot_lookup_view, pivot_overlaps_view, propose_actions,
-    resolution_suggestion_views, run_oql_view, search_around_view, search_case_view,
-    shortest_paths_view, snapshot_delta_view,
+    effective_view_marking, ego_diff_view, evaluate_watches_view, geo_view,
+    list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
+    object_view_for_ref, parse_entity_seed, pattern_of_life_view, pivot_lookup_view,
+    pivot_overlaps_view, propose_actions, resolution_suggestion_views, run_oql_view,
+    search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
 };
 use crate::storage::{LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -266,6 +266,7 @@ pub fn router_with_ui(
             get(graph_ego_diff_handler),
         )
         .route("/v1/investigations/{id}/diff", get(snapshot_diff_handler))
+        .route("/v1/investigations/{id}/geo", get(geo_handler))
         .route(
             "/v1/investigations/{id}/snapshots",
             get(list_snapshots_handler),
@@ -1522,6 +1523,22 @@ fn parse_optional_source_id(raw: Option<&str>, name: &str) -> ApiResult<Option<U
             ))
         }),
     }
+}
+
+async fn geo_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<GeoView>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    Ok(Json(geo_view(&data)))
 }
 
 async fn snapshot_diff_handler(
@@ -5674,6 +5691,86 @@ mod tests {
         let window_body: serde_json::Value =
             serde_json::from_slice(&window.bytes().await.expect("bytes")).expect("json");
         assert_eq!(window_body["mode"], "time_window");
+    }
+
+    #[tokio::test]
+    async fn geo_endpoint_auth_empty_populated_and_not_found() {
+        let empty_store = Store::open_in_memory().expect("store");
+        let empty_case = empty_store
+            .create_investigation("Empty Geo", "")
+            .expect("case");
+        let empty_id = empty_case.id;
+        let empty_base = spawn_api(empty_store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!("{empty_base}/v1/investigations/{empty_id}/geo"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let empty = client
+            .get(format!("{empty_base}/v1/investigations/{empty_id}/geo"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("empty");
+        assert_eq!(empty.status(), reqwest::StatusCode::OK);
+        let empty_body: serde_json::Value =
+            serde_json::from_slice(&empty.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(empty_body["points"].as_array().expect("points").len(), 0);
+        assert_eq!(empty_body["arcs"].as_array().expect("arcs").len(), 0);
+        assert_eq!(empty_body["geolocated_entities"], 0);
+        assert!(empty_body["bounds"].is_null());
+
+        let missing = client
+            .get(format!(
+                "{empty_base}/v1/investigations/00000000-0000-0000-0000-000000000099/geo"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing");
+        assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store.create_investigation("Geo Case", "").expect("case");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let source = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let nyc = batch.entity(EntityKind::Ip, "192.0.2.10", Some(source));
+        let london = batch.entity(EntityKind::Ip, "198.51.100.10", Some(source));
+        batch.annotate(&nyc, "lat", "40.7128");
+        batch.annotate(&nyc, "lon", "-74.0060");
+        batch.annotate(&london, "coordinates", "51.5074, -0.1278");
+        batch.relate(&nyc, relation::RESOLVES_TO, &london, Some(source));
+        store.apply_batch(context, &batch).expect("apply");
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let populated = client
+            .get(format!("{base}/v1/investigations/{id}/geo"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("populated");
+        assert_eq!(populated.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&populated.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body["geolocated_entities"], 2);
+        assert_eq!(body["geolocated_arcs"], 1);
+        assert_eq!(body["points"].as_array().expect("points").len(), 2);
+        assert_eq!(body["arcs"].as_array().expect("arcs").len(), 1);
+        assert!(body["bounds"].is_object());
+        let distance = body["arcs"][0]["distance_km"].as_f64().expect("distance");
+        assert!(
+            (distance - 5570.0).abs() < 30.0,
+            "expected ~5570 km, got {distance}"
+        );
     }
 
     #[tokio::test]
