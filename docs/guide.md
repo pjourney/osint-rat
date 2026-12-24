@@ -278,9 +278,12 @@ Beyond Search Around, os-int can answer path and structure questions on the same
 - **Pattern-of-life** — `os-int graph pattern-of-life CASE [--entity E-n|value] [--tz-offset MINUTES] [--bucket-secs SECS] [--z-threshold Z] [--as-of …] [--max-marking …] [--json]`. Hour-of-day / day-of-week heatmaps (optional timezone offset), Shannon cadence entropy, quiet gaps, and burst buckets (z-score; tiny 1-event cases never false-alarm). Analytical only — never writes the store.
 - **Temporal co-occurrence** — `os-int graph co-occurrence CASE [--window-secs SECS] [--min-count N] [--limit N] [--as-of …] [--max-marking …] [--json]`. Two-pointer sweep over dated observations; Jaccard per pair; ranked leads. This is an `ANL`-level inspection — **never** an automatic link or identity merge (distinct from `os-int cooccur`, which lists shared Event/source/window pairs).
 - **Bi-temporal diff** — `os-int graph diff CASE --from RFC3339 --to RFC3339 [--known-at RFC3339] [--json]`. Lists relationships/assertions added or removed between two valid-time snapshots, plus property keys whose active values changed.
+- **Structural motifs** — `os-int graph motifs CASE [--min-star-degree 3] [--min-shared-pivots 2] [--limit 50] [--max-marking …] [--as-of …] [--json]`. Triangles (canonical `u < v < w`), hub-and-spoke stars, and shared-pivot bicliques; deterministic UUID ordering; `truncated` when a family hits `--limit` (1..=500).
+- **Bounded cycles** — `os-int graph cycles CASE [--directed|--undirected] [--max-len 5] [--limit 50] [--max-marking …] [--json]`. Directed by default (`from → to`); undirected cycles require length ≥ 3. Canonical rotate/dedupe; visit budget keeps dense graphs safe. Bounds: `max_len` 2..=8, `limit` 1..=500.
+- **Ego-network diff** — `os-int graph ego-diff CASE ENTITY --from RFC3339 --to RFC3339 [--depth 2] [--as-of-axis valid_time|transaction_time] [--known-at …] [--max-marking …] [--json]`. Depth-hop neighborhood delta (entities / relationships / property assertion value sets). Rejects `from > to` and out-of-range depth (1..=6).
 - **Time-bounded links** — `os-int graph link CASE FROM KIND TO [--valid-from RFC3339] [--valid-to RFC3339]` and `os-int graph set-validity CASE R-n [--valid-from …] [--valid-to …]`. Open ends are unbounded; inverted ranges are refused.
 
-`--as-of` filters edges (and assertions) by their valid-time window; optional `--known-at` is the transaction-time ceiling (`created_at` / `asserted_at`). All of the above accept `--json` where listed. The HTTP API mirrors graph intel under `/v1/investigations/{id}/graph/…` and pattern-of-life / co-occurrence under `/v1/investigations/{id}/analytics/…`.
+`--as-of` filters edges (and assertions) by their valid-time window; optional `--known-at` is the transaction-time ceiling (`created_at` / `asserted_at`). Motifs, cycles, and ego-diff apply `--max-marking` before analysis so above-ceiling records never appear. All of the above accept `--json` where listed. The HTTP API mirrors graph intel under `/v1/investigations/{id}/graph/…` (including `/graph/motifs`, `/graph/cycles`, `/graph/ego-diff`) and pattern-of-life / co-occurrence under `/v1/investigations/{id}/analytics/…`.
 
 ### Collector snapshot delta
 
@@ -727,6 +730,9 @@ os-int [OPTIONS] [COMMAND]
 | `graph bridges <name>` | Bridges and articulation points (`--json` supported) |
 | `graph centrality <name> [--top N] [--directed] [--max-marking …]` | PageRank / betweenness / k-core (`--json` supported) |
 | `graph communities <name> [--min-size N] [--max-marking …]` | Label Propagation communities (`--json` supported) |
+| `graph motifs <name> [--min-star-degree N] [--min-shared-pivots N] [--limit N] [--max-marking …]` | Triangles / stars / shared-pivot bicliques (`--json` supported) |
+| `graph cycles <name> [--directed\|--undirected] [--max-len N] [--limit N] [--max-marking …]` | Bounded simple cycles (`--json` supported) |
+| `graph ego-diff <name> <entity> --from … --to … [--depth N] [--as-of-axis …] [--max-marking …]` | Bi-temporal ego-network diff (`--json` supported) |
 | `graph pattern-of-life <name> [--entity …] [--tz-offset …] [--bucket-secs …] [--z-threshold …] [--max-marking …]` | Cadence / quiet gaps / bursts (`--json` supported) |
 | `graph co-occurrence <name> [--window-secs …] [--min-count …] [--limit …] [--max-marking …]` | Temporal co-occurrence leads (`--json` supported; never auto-links) |
 | `oql <query> [--case …] [--as-of …] [--known-at …] [--max-marking …]` | Typed OQL over visible entities (`--json` supported) |

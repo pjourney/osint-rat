@@ -9,15 +9,17 @@ use uuid::Uuid;
 
 use crate::model::{
     AgentAction, BridgesReport, CentralityReport, CentralitySort, CoOccurrenceOptions,
-    CoOccurrenceReport, CommonNeighborsReport, CommunityReport, ComponentsReport, DEFAULT_MAX_HOPS,
-    DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES, DeltaError, EntityKind, InvestigationData, Marking,
-    MatchEvidence, ObjectView, OqlEvalContext, OqlMatch, PageRankParams, PathDirection,
-    PatternOfLifeOptions, PatternOfLifeReport, PivotLookupReport, PivotOptions, PivotReport,
-    PropertyConflict, Proposal, RefKind, SearchAroundQuery, SearchAroundResult, SearchItemKind,
-    ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalQuery, Timestamp, Workspace,
-    case_overlaps, centrality_report, co_occurrence_report, common_neighbors, connected_components,
-    cross_case_overlaps, detect_communities, detect_property_conflicts, diff_snapshot,
-    evaluate_oql, find_bridges_and_articulations, parse_oql, pattern_of_life_report, pivot_lookup,
+    CoOccurrenceReport, CommonNeighborsReport, CommunityReport, ComponentsReport, CyclesOptions,
+    CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES, DeltaError,
+    EgoDiffOptions, EgoDiffReport, EntityKind, InvestigationData, Marking, MatchEvidence,
+    MotifError, MotifsOptions, MotifsReport, ObjectView, OqlEvalContext, OqlMatch, PageRankParams,
+    PathDirection, PatternOfLifeOptions, PatternOfLifeReport, PivotLookupReport, PivotOptions,
+    PivotReport, PropertyConflict, Proposal, RefKind, SearchAroundQuery, SearchAroundResult,
+    SearchItemKind, ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalQuery,
+    Timestamp, Workspace, case_overlaps, centrality_report, co_occurrence_report, common_neighbors,
+    connected_components, cross_case_overlaps, detect_communities, detect_cycles, detect_motifs,
+    detect_property_conflicts, diff_snapshot, ego_diff, evaluate_oql,
+    find_bridges_and_articulations, parse_oql, pattern_of_life_report, pivot_lookup,
     redact_investigation, search_around, shortest_paths, snapshot_as_of, stricter_marking,
     suggest_resolutions,
 };
@@ -299,6 +301,268 @@ pub fn components_view(workspace: &Workspace, min_size: Option<usize>) -> Compon
 /// Bridges and articulation points for the investigation graph.
 pub fn bridges_view(workspace: &Workspace) -> BridgesReport {
     find_bridges_and_articulations(&workspace.data)
+}
+
+/// Structural motifs (triangles, stars, shared-pivot bicliques). Marking ceiling is applied
+/// inside [`detect_motifs`] when `options.max_marking` is set.
+pub fn motifs_view(
+    workspace: &Workspace,
+    options: MotifsOptions,
+) -> Result<MotifsReportView, MotifError> {
+    let report = detect_motifs(&workspace.data, options)?;
+    Ok(enrich_motifs(workspace, report))
+}
+
+/// Bounded simple-cycle detection. Marking ceiling is applied inside [`detect_cycles`].
+pub fn cycles_view(
+    workspace: &Workspace,
+    options: CyclesOptions,
+) -> Result<CyclesReportView, MotifError> {
+    let report = detect_cycles(&workspace.data, options)?;
+    Ok(enrich_cycles(workspace, report))
+}
+
+/// Bi-temporal ego-network diff for a seed entity (`E-n`, UUID, or unique value).
+pub fn ego_diff_view(
+    workspace: &Workspace,
+    entity: &str,
+    mut options: EgoDiffOptions,
+) -> Result<EgoDiffReportView, color_eyre::eyre::Report> {
+    let entity_id = parse_entity_seed(workspace, entity)?;
+    options.entity_id = entity_id;
+    let report = ego_diff(&workspace.data, options).map_err(|error| eyre!("{error}"))?;
+    Ok(enrich_ego_diff(workspace, report))
+}
+
+/// Maps a [`MotifError`] to HTTP-ish status: unknown entity → not found; else bad request.
+pub fn motif_error_is_not_found(error: &MotifError) -> bool {
+    error.is_not_found()
+}
+
+/// Entity id with short ref / kind / label for CLI and HTTP consumers.
+#[derive(Clone, Debug, Serialize)]
+pub struct EntityRefView {
+    pub entity_id: Uuid,
+    pub reference: String,
+    pub kind: String,
+    pub value: String,
+    pub label: String,
+}
+
+/// Triangle motif with enriched entity metadata.
+#[derive(Clone, Debug, Serialize)]
+pub struct TriangleMotifView {
+    pub entity_ids: [Uuid; 3],
+    pub entities: Vec<EntityRefView>,
+    pub relationship_ids: Vec<Uuid>,
+    pub relationship_kinds: Vec<String>,
+}
+
+/// Star motif with enriched hub / spoke metadata.
+#[derive(Clone, Debug, Serialize)]
+pub struct StarMotifView {
+    pub hub: EntityRefView,
+    pub degree: usize,
+    pub spoke_ids: Vec<Uuid>,
+    pub spokes: Vec<EntityRefView>,
+    pub spoke_kind_counts: std::collections::BTreeMap<String, usize>,
+}
+
+/// Shared-pivot biclique with enriched endpoints and pivots.
+#[derive(Clone, Debug, Serialize)]
+pub struct SharedPivotMotifView {
+    pub left: EntityRefView,
+    pub right: EntityRefView,
+    pub shared_pivot_count: usize,
+    pub shared_pivot_ids: Vec<Uuid>,
+    pub shared_pivots: Vec<EntityRefView>,
+    pub shared_pivot_kinds: Vec<String>,
+}
+
+/// Motifs report with entity metadata for CLI/API consumers.
+#[derive(Clone, Debug, Serialize)]
+pub struct MotifsReportView {
+    pub triangles: Vec<TriangleMotifView>,
+    pub stars: Vec<StarMotifView>,
+    pub shared_pivots: Vec<SharedPivotMotifView>,
+    pub truncated: bool,
+    pub max_motifs: usize,
+    pub min_star_degree: usize,
+    pub min_shared_pivots: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_marking: Option<Marking>,
+}
+
+/// One cycle with enriched entity metadata.
+#[derive(Clone, Debug, Serialize)]
+pub struct CycleMatchView {
+    pub entity_ids: Vec<Uuid>,
+    pub entities: Vec<EntityRefView>,
+    pub relationship_ids: Vec<Uuid>,
+    pub length: usize,
+    pub directed: bool,
+}
+
+/// Cycles report with entity metadata for CLI/API consumers.
+#[derive(Clone, Debug, Serialize)]
+pub struct CyclesReportView {
+    pub cycles: Vec<CycleMatchView>,
+    pub truncated: bool,
+    pub directed: bool,
+    pub max_cycle_len: usize,
+    pub max_cycles: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_marking: Option<Marking>,
+}
+
+/// Ego-diff report with entity metadata for CLI/API consumers.
+#[derive(Clone, Debug, Serialize)]
+pub struct EgoDiffReportView {
+    pub seed: EntityRefView,
+    pub depth: usize,
+    pub axis: crate::model::TemporalAxis,
+    pub from: Timestamp,
+    pub to: Timestamp,
+    pub added_entities: Vec<EntityRefView>,
+    pub removed_entities: Vec<EntityRefView>,
+    pub retained_entity_count: usize,
+    pub added_relationships: Vec<Uuid>,
+    pub removed_relationships: Vec<Uuid>,
+    pub retained_relationship_count: usize,
+    pub changed_assertions: Vec<crate::model::EgoAssertionChange>,
+    pub counts: crate::model::EgoDiffCounts,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_marking: Option<Marking>,
+}
+
+fn entity_ref_view(workspace: &Workspace, entity_id: Uuid) -> EntityRefView {
+    if let Some(entity) = workspace.entity(entity_id) {
+        EntityRefView {
+            entity_id,
+            reference: workspace
+                .ref_of(entity_id)
+                .map(|reference| reference.to_string())
+                .unwrap_or_default(),
+            kind: entity.kind.as_str().to_string(),
+            value: entity.value.clone(),
+            label: entity.display_name().to_string(),
+        }
+    } else {
+        EntityRefView {
+            entity_id,
+            reference: String::new(),
+            kind: String::new(),
+            value: String::new(),
+            label: entity_id.to_string(),
+        }
+    }
+}
+
+fn enrich_motifs(workspace: &Workspace, report: MotifsReport) -> MotifsReportView {
+    MotifsReportView {
+        triangles: report
+            .triangles
+            .into_iter()
+            .map(|triangle| TriangleMotifView {
+                entities: triangle
+                    .entity_ids
+                    .iter()
+                    .map(|id| entity_ref_view(workspace, *id))
+                    .collect(),
+                entity_ids: triangle.entity_ids,
+                relationship_ids: triangle.relationship_ids,
+                relationship_kinds: triangle.relationship_kinds,
+            })
+            .collect(),
+        stars: report
+            .stars
+            .into_iter()
+            .map(|star| StarMotifView {
+                hub: entity_ref_view(workspace, star.hub_id),
+                degree: star.degree,
+                spokes: star
+                    .spoke_ids
+                    .iter()
+                    .map(|id| entity_ref_view(workspace, *id))
+                    .collect(),
+                spoke_ids: star.spoke_ids,
+                spoke_kind_counts: star.spoke_kind_counts,
+            })
+            .collect(),
+        shared_pivots: report
+            .shared_pivots
+            .into_iter()
+            .map(|motif| SharedPivotMotifView {
+                left: entity_ref_view(workspace, motif.left_id),
+                right: entity_ref_view(workspace, motif.right_id),
+                shared_pivot_count: motif.shared_pivot_count,
+                shared_pivots: motif
+                    .shared_pivot_ids
+                    .iter()
+                    .map(|id| entity_ref_view(workspace, *id))
+                    .collect(),
+                shared_pivot_ids: motif.shared_pivot_ids,
+                shared_pivot_kinds: motif.shared_pivot_kinds,
+            })
+            .collect(),
+        truncated: report.truncated,
+        max_motifs: report.max_motifs,
+        min_star_degree: report.min_star_degree,
+        min_shared_pivots: report.min_shared_pivots,
+        max_marking: report.max_marking,
+    }
+}
+
+fn enrich_cycles(workspace: &Workspace, report: CyclesReport) -> CyclesReportView {
+    CyclesReportView {
+        cycles: report
+            .cycles
+            .into_iter()
+            .map(|cycle| CycleMatchView {
+                entities: cycle
+                    .entity_ids
+                    .iter()
+                    .map(|id| entity_ref_view(workspace, *id))
+                    .collect(),
+                entity_ids: cycle.entity_ids,
+                relationship_ids: cycle.relationship_ids,
+                length: cycle.length,
+                directed: cycle.directed,
+            })
+            .collect(),
+        truncated: report.truncated,
+        directed: report.directed,
+        max_cycle_len: report.max_cycle_len,
+        max_cycles: report.max_cycles,
+        max_marking: report.max_marking,
+    }
+}
+
+fn enrich_ego_diff(workspace: &Workspace, report: EgoDiffReport) -> EgoDiffReportView {
+    EgoDiffReportView {
+        seed: entity_ref_view(workspace, report.entity_id),
+        depth: report.depth,
+        axis: report.axis,
+        from: report.from,
+        to: report.to,
+        added_entities: report
+            .added_entities
+            .into_iter()
+            .map(|id| entity_ref_view(workspace, id))
+            .collect(),
+        removed_entities: report
+            .removed_entities
+            .into_iter()
+            .map(|id| entity_ref_view(workspace, id))
+            .collect(),
+        retained_entity_count: report.retained_entity_count,
+        added_relationships: report.added_relationships,
+        removed_relationships: report.removed_relationships,
+        retained_relationship_count: report.retained_relationship_count,
+        changed_assertions: report.changed_assertions,
+        counts: report.counts,
+        max_marking: report.max_marking,
+    }
 }
 
 /// Enriched centrality row (metadata mirrors [`ObjectSummary`] fields).

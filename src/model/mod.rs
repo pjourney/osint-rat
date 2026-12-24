@@ -31,6 +31,7 @@ pub mod ids;
 pub mod investigation;
 pub mod job;
 pub mod marking;
+pub mod motifs;
 pub mod note;
 pub mod ontology;
 pub mod oql;
@@ -126,6 +127,16 @@ pub use ids::{RefKind, ShortRef, find_refs, parse_ref_list};
 pub use investigation::{Investigation, InvestigationSummary};
 pub use job::{JobRecord, JobStatus};
 pub use marking::{Marking, MarkingError, OBJECT_MARKING_FIELD};
+pub use motifs::{
+    CycleMatch, CyclesOptions, CyclesReport, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
+    DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_SHARED_PIVOTS,
+    DEFAULT_MIN_STAR_DEGREE, EgoAssertionChange, EgoDiffCounts, EgoDiffOptions, EgoDiffReport,
+    MAX_EGO_DEPTH, MAX_MAX_CYCLE_LEN, MAX_MAX_CYCLES, MAX_MAX_MOTIFS, MAX_MIN_SHARED_PIVOTS,
+    MAX_MIN_STAR_DEGREE, MAX_SHARED_PIVOTS_LISTED, MAX_STAR_SPOKES_LISTED, MIN_EGO_DEPTH,
+    MIN_MAX_CYCLE_LEN, MIN_MAX_CYCLES, MIN_MAX_MOTIFS, MIN_MIN_SHARED_PIVOTS, MIN_MIN_STAR_DEGREE,
+    MotifError, MotifsOptions, MotifsReport, SharedPivotMotif, StarMotif, TemporalAxis,
+    TriangleMotif, detect_cycles, detect_motifs, ego_diff,
+};
 pub use note::Note;
 pub use ontology::{
     ACTION_TYPES, ActionType, CataloguedLink, LINK_TYPES, LinkDirection, LinkType, OBJECT_TYPES,

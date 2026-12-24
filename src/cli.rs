@@ -694,6 +694,81 @@ pub enum GraphCommand {
         #[arg(long)]
         known_at: Option<String>,
     },
+    /// Structural motifs: triangles, hub-and-spoke stars, shared-pivot bicliques.
+    Motifs {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Minimum undirected degree for a hub-and-spoke star (default 3, range 2..=10000).
+        #[arg(long)]
+        min_star_degree: Option<usize>,
+        /// Minimum shared common neighbors for a biclique motif (default 2, range 2..=1000).
+        #[arg(long)]
+        min_shared_pivots: Option<usize>,
+        /// Maximum motifs listed per family (default 50, range 1..=500).
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Marking ceiling (`tlp-clear` … `tlp-red`); redacts before analysis.
+        #[arg(long)]
+        max_marking: Option<String>,
+        /// Valid-time as-of (RFC3339).
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339).
+        #[arg(long)]
+        known_at: Option<String>,
+    },
+    /// Bounded simple cycle detection with canonical deduplication.
+    Cycles {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Follow relationship direction only (default when `--undirected` is absent).
+        #[arg(long, overrides_with = "undirected")]
+        directed: bool,
+        /// Treat relationships as undirected simple cycles of length ≥ 3.
+        #[arg(long, overrides_with = "directed")]
+        undirected: bool,
+        /// Maximum cycle length (default 5, range 2..=8).
+        #[arg(long)]
+        max_len: Option<usize>,
+        /// Maximum cycles to report (default 50, range 1..=500).
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Marking ceiling (`tlp-clear` … `tlp-red`); redacts before analysis.
+        #[arg(long)]
+        max_marking: Option<String>,
+        /// Valid-time as-of (RFC3339).
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339).
+        #[arg(long)]
+        known_at: Option<String>,
+    },
+    /// Bi-temporal ego-network diff for a seed entity.
+    #[command(name = "ego-diff")]
+    EgoDiff {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Seed entity (`E-n`, UUID, or exact value).
+        entity: String,
+        /// Start timestamp (RFC3339).
+        #[arg(long)]
+        from: String,
+        /// End timestamp (RFC3339). Rejected when earlier than `--from`.
+        #[arg(long)]
+        to: String,
+        /// Ego-network hop depth (default 2, range 1..=6).
+        #[arg(long)]
+        depth: Option<usize>,
+        /// Temporal axis: `valid_time` (default) or `transaction_time`.
+        #[arg(long = "as-of-axis")]
+        as_of_axis: Option<String>,
+        /// Shared transaction-time ceiling when axis is valid-time (RFC3339).
+        #[arg(long)]
+        known_at: Option<String>,
+        /// Marking ceiling (`tlp-clear` … `tlp-red`); redacts before analysis.
+        #[arg(long)]
+        max_marking: Option<String>,
+    },
     /// Create (or reuse) a relationship, optionally with a valid-time window.
     Link {
         /// Investigation name, UUID, or unique UUID prefix.
@@ -4793,6 +4868,63 @@ fn graph_command(cli: &Cli, command: &GraphCommand) -> Result<()> {
             to,
             known_at,
         } => graph_diff_command(cli, investigation, from, to, known_at.as_deref()),
+        GraphCommand::Motifs {
+            investigation,
+            min_star_degree,
+            min_shared_pivots,
+            limit,
+            max_marking,
+            as_of,
+            known_at,
+        } => graph_motifs_command(
+            cli,
+            investigation,
+            *min_star_degree,
+            *min_shared_pivots,
+            *limit,
+            max_marking.as_deref(),
+            as_of.as_deref(),
+            known_at.as_deref(),
+        ),
+        GraphCommand::Cycles {
+            investigation,
+            directed,
+            undirected,
+            max_len,
+            limit,
+            max_marking,
+            as_of,
+            known_at,
+        } => graph_cycles_command(
+            cli,
+            investigation,
+            !*undirected || *directed,
+            *max_len,
+            *limit,
+            max_marking.as_deref(),
+            as_of.as_deref(),
+            known_at.as_deref(),
+        ),
+        GraphCommand::EgoDiff {
+            investigation,
+            entity,
+            from,
+            to,
+            depth,
+            as_of_axis,
+            known_at,
+            max_marking,
+        } => graph_ego_diff_command(
+            cli,
+            investigation,
+            entity,
+            from,
+            to,
+            *depth,
+            as_of_axis.as_deref(),
+            known_at.as_deref(),
+            max_marking.as_deref(),
+        ),
         GraphCommand::Link {
             investigation,
             from,
@@ -5382,6 +5514,216 @@ fn graph_diff_command(
     }
     for changed in &diff.changed_properties {
         println!("  ~ property {} {}", changed.entity_id, changed.key);
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn graph_motifs_command(
+    cli: &Cli,
+    query: &str,
+    min_star_degree: Option<usize>,
+    min_shared_pivots: Option<usize>,
+    limit: Option<usize>,
+    max_marking: Option<&str>,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let workspace = load_workspace_as_of(&runtime.store, investigation.id, as_of, known_at)?;
+    let options = crate::model::MotifsOptions {
+        min_star_degree: min_star_degree.unwrap_or(crate::model::DEFAULT_MIN_STAR_DEGREE),
+        min_shared_pivots: min_shared_pivots.unwrap_or(crate::model::DEFAULT_MIN_SHARED_PIVOTS),
+        max_motifs: limit.unwrap_or(crate::model::DEFAULT_MAX_MOTIFS),
+        max_marking: parse_max_marking(max_marking)?,
+    };
+    let report = crate::query::motifs_view(&workspace, options).map_err(user_err)?;
+    if cli.json {
+        return print_json(&report);
+    }
+    println!(
+        "MOTIFS  triangles={}  stars={}  shared_pivots={}  truncated={}",
+        report.triangles.len(),
+        report.stars.len(),
+        report.shared_pivots.len(),
+        report.truncated
+    );
+    for triangle in &report.triangles {
+        let labels: Vec<String> = triangle
+            .entities
+            .iter()
+            .map(|entity| {
+                if entity.reference.is_empty() {
+                    entity.value.clone()
+                } else {
+                    entity.reference.clone()
+                }
+            })
+            .collect();
+        println!(
+            "  triangle {}  kinds={}",
+            labels.join("–"),
+            triangle.relationship_kinds.join(",")
+        );
+    }
+    for star in &report.stars {
+        let hub = if star.hub.reference.is_empty() {
+            star.hub.value.clone()
+        } else {
+            star.hub.reference.clone()
+        };
+        println!(
+            "  star hub={} degree={} spokes_listed={}",
+            hub,
+            star.degree,
+            star.spoke_ids.len()
+        );
+    }
+    for motif in &report.shared_pivots {
+        let left = if motif.left.reference.is_empty() {
+            motif.left.value.clone()
+        } else {
+            motif.left.reference.clone()
+        };
+        let right = if motif.right.reference.is_empty() {
+            motif.right.value.clone()
+        } else {
+            motif.right.reference.clone()
+        };
+        println!(
+            "  shared-pivot {} ∩ {}  count={}",
+            left, right, motif.shared_pivot_count
+        );
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn graph_cycles_command(
+    cli: &Cli,
+    query: &str,
+    directed: bool,
+    max_len: Option<usize>,
+    limit: Option<usize>,
+    max_marking: Option<&str>,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let workspace = load_workspace_as_of(&runtime.store, investigation.id, as_of, known_at)?;
+    let options = crate::model::CyclesOptions {
+        directed,
+        max_cycle_len: max_len.unwrap_or(crate::model::DEFAULT_MAX_CYCLE_LEN),
+        max_cycles: limit.unwrap_or(crate::model::DEFAULT_MAX_CYCLES),
+        step_budget: crate::model::DEFAULT_CYCLE_STEP_BUDGET,
+        max_marking: parse_max_marking(max_marking)?,
+    };
+    let report = crate::query::cycles_view(&workspace, options).map_err(user_err)?;
+    if cli.json {
+        return print_json(&report);
+    }
+    println!(
+        "CYCLES  {}  max_len={}  listed={}  truncated={}",
+        if report.directed {
+            "directed"
+        } else {
+            "undirected"
+        },
+        report.max_cycle_len,
+        report.cycles.len(),
+        report.truncated
+    );
+    for cycle in &report.cycles {
+        let labels: Vec<String> = cycle
+            .entities
+            .iter()
+            .map(|entity| {
+                if entity.reference.is_empty() {
+                    entity.value.clone()
+                } else {
+                    entity.reference.clone()
+                }
+            })
+            .collect();
+        println!(
+            "  len={}  {}",
+            cycle.length,
+            labels.join(if cycle.directed { " → " } else { " – " })
+        );
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn graph_ego_diff_command(
+    cli: &Cli,
+    query: &str,
+    entity: &str,
+    from: &str,
+    to: &str,
+    depth: Option<usize>,
+    as_of_axis: Option<&str>,
+    known_at: Option<&str>,
+    max_marking: Option<&str>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let workspace = Workspace::new(runtime.store.load_investigation(investigation.id)?);
+    let axis = match as_of_axis {
+        Some(raw) => crate::model::TemporalAxis::parse(raw).map_err(user_err)?,
+        None => crate::model::TemporalAxis::ValidTime,
+    };
+    let options = crate::model::EgoDiffOptions {
+        entity_id: Uuid::nil(),
+        from: parse_rfc3339_arg(from, "--from")?,
+        to: parse_rfc3339_arg(to, "--to")?,
+        depth: depth.unwrap_or(crate::model::DEFAULT_EGO_DEPTH),
+        axis,
+        known_at: parse_optional_rfc3339(known_at, "--known-at")?,
+        max_marking: parse_max_marking(max_marking)?,
+    };
+    let report = crate::query::ego_diff_view(&workspace, entity, options).map_err(user_err)?;
+    if cli.json {
+        return print_json(&report);
+    }
+    println!(
+        "EGO-DIFF  seed={}  depth={}  axis={}  +entities={}  -entities={}  +rels={}  -rels={}  ~assertions={}",
+        if report.seed.reference.is_empty() {
+            report.seed.value.clone()
+        } else {
+            report.seed.reference.clone()
+        },
+        report.depth,
+        report.axis.as_str(),
+        report.counts.added_entities,
+        report.counts.removed_entities,
+        report.counts.added_relationships,
+        report.counts.removed_relationships,
+        report.counts.changed_assertions
+    );
+    for entity in &report.added_entities {
+        let label = if entity.reference.is_empty() {
+            &entity.value
+        } else {
+            &entity.reference
+        };
+        println!("  + entity {label}");
+    }
+    for entity in &report.removed_entities {
+        let label = if entity.reference.is_empty() {
+            &entity.value
+        } else {
+            &entity.reference
+        };
+        println!("  - entity {label}");
+    }
+    for change in &report.changed_assertions {
+        println!(
+            "  ~ assertion {} {}  before={:?}  after={:?}",
+            change.entity_id, change.property_key, change.before_values, change.after_values
+        );
     }
     Ok(())
 }
@@ -6251,6 +6593,82 @@ mod tests {
                     ..
                 }
             })
+        ));
+        let graph_motifs = Cli::try_parse_from([
+            "os-int",
+            "graph",
+            "motifs",
+            "Case",
+            "--min-star-degree",
+            "4",
+            "--min-shared-pivots",
+            "3",
+            "--limit",
+            "10",
+            "--max-marking",
+            "tlp-green",
+        ])
+        .expect("graph motifs");
+        assert!(matches!(
+            graph_motifs.command,
+            Some(Command::Graph {
+                command: GraphCommand::Motifs {
+                    min_star_degree: Some(4),
+                    min_shared_pivots: Some(3),
+                    limit: Some(10),
+                    max_marking: Some(ref marking),
+                    ..
+                }
+            }) if marking == "tlp-green"
+        ));
+        let graph_cycles = Cli::try_parse_from([
+            "os-int",
+            "graph",
+            "cycles",
+            "Case",
+            "--undirected",
+            "--max-len",
+            "4",
+            "--limit",
+            "20",
+        ])
+        .expect("graph cycles");
+        assert!(matches!(
+            graph_cycles.command,
+            Some(Command::Graph {
+                command: GraphCommand::Cycles {
+                    undirected: true,
+                    max_len: Some(4),
+                    limit: Some(20),
+                    ..
+                }
+            })
+        ));
+        let graph_ego = Cli::try_parse_from([
+            "os-int",
+            "graph",
+            "ego-diff",
+            "Case",
+            "E-1",
+            "--from",
+            "2024-01-01T00:00:00Z",
+            "--to",
+            "2024-06-01T00:00:00Z",
+            "--depth",
+            "3",
+            "--as-of-axis",
+            "valid_time",
+        ])
+        .expect("graph ego-diff");
+        assert!(matches!(
+            graph_ego.command,
+            Some(Command::Graph {
+                command: GraphCommand::EgoDiff {
+                    depth: Some(3),
+                    as_of_axis: Some(ref axis),
+                    ..
+                }
+            }) if axis == "valid_time"
         ));
         let pivot_lookup = Cli::try_parse_from([
             "os-int",
