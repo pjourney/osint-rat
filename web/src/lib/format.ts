@@ -75,6 +75,7 @@ export function countByProvenance(
         counts.EXT += 1;
         break;
       case "analyst":
+      case "analytical":
         counts.ANL += 1;
         break;
       case "agent":

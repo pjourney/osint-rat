@@ -1,6 +1,11 @@
 /** Types matching JSON shapes from `src/api/mod.rs` and domain serde. */
 
-export type Provenance = "collected" | "external" | "analyst" | "agent";
+export type Provenance =
+  | "collected"
+  | "external"
+  | "analyst"
+  | "analytical"
+  | "agent";
 
 export type Confidence =
   | "unknown"
@@ -676,3 +681,282 @@ export interface EgoDiffReport {
   counts: EgoDiffCounts;
   max_marking?: Marking | null;
 }
+
+/* —— Governance: watches, alerts, resolution, schema, release —— */
+
+export type WatchSeverity = "info" | "low" | "medium" | "high" | "critical";
+
+export type AlertStatus = "open" | "acknowledged" | "dismissed" | "resolved";
+
+export type WatchCondition =
+  | { type: "oql_match_count"; query: string; min_matches: number }
+  | { type: "schema_violation"; min_violations: number }
+  | { type: "bridge_detected"; min_bridges: number }
+  | {
+      type: "cycle_detected";
+      directed: boolean;
+      max_cycle_len: number;
+      min_cycles: number;
+    }
+  | { type: "cross_case_pivot"; min_overlaps: number };
+
+export type WatchConditionKind = WatchCondition["type"];
+
+export interface WatchRule {
+  id: string;
+  investigation_id: string;
+  name: string;
+  severity: WatchSeverity;
+  condition: WatchCondition;
+  enabled: boolean;
+  max_marking?: Marking | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Alert {
+  id: string;
+  investigation_id: string;
+  rule_id: string;
+  rule_name: string;
+  severity: WatchSeverity;
+  status: AlertStatus;
+  provenance: Provenance;
+  fingerprint: string;
+  title: string;
+  summary: string;
+  matched_entity_ids: string[];
+  created_at: string;
+  updated_at: string;
+  triaged_at?: string | null;
+  triage_note?: string | null;
+}
+
+export interface WatchEvaluationReport {
+  evaluated_rules: number;
+  triggered_rules: number;
+  created_alerts: number;
+  deduped_alerts: number;
+  auto_resolved_alerts: number;
+  alerts: Alert[];
+}
+
+export type MatchEvidence =
+  | {
+      type: "canonical_value_match";
+      kind: string;
+      canonical: string;
+      left_value: string;
+      right_value: string;
+    }
+  | {
+      type: "username_profile_url";
+      username: string;
+      profile_url: string;
+      handle: string;
+    }
+  | {
+      type: "normalized_name";
+      entity_kind: string;
+      normalized: string;
+      left_value: string;
+      right_value: string;
+    }
+  | {
+      type: "shared_identifier";
+      key: string;
+      canonical: string;
+      left_value: string;
+      right_value: string;
+    }
+  | {
+      type: "shared_neighbors";
+      shared_count: number;
+      neighbor_ids: string[];
+      sample_neighbors: string[];
+    };
+
+export interface ConflictingAssertion {
+  assertion_id: string;
+  entity_id: string;
+  value: string;
+  provenance: Provenance;
+  confidence: Confidence;
+  source_id?: string | null;
+  asserted_at: string;
+}
+
+export interface PropertyConflict {
+  key: string;
+  assertions: ConflictingAssertion[];
+}
+
+export interface ResolutionSuggestionView {
+  score: number;
+  rule: string;
+  reason: string;
+  evidence: MatchEvidence[];
+  conflicts: PropertyConflict[];
+  entities: ObjectSummary[];
+}
+
+export interface PropertyWrite {
+  key: string;
+  previous?: string | null;
+  new_value: string;
+}
+
+export type ResolutionStatus = "active" | "unresolved";
+
+export interface Resolution {
+  id: string;
+  investigation_id: string;
+  seq: number;
+  canonical_id: string;
+  constituent_ids: string[];
+  status: ResolutionStatus;
+  reason: string;
+  created_by: string;
+  created_at: string;
+  unresolved_by?: string | null;
+  unresolved_at?: string | null;
+  property_writes: PropertyWrite[];
+  source_writes: string[];
+}
+
+export interface ResolutionRejection {
+  investigation_id: string;
+  entity_a: string;
+  entity_b: string;
+  reason?: string | null;
+  created_at: string;
+}
+
+export interface MergeResolutionResponse {
+  resolution: Resolution;
+  conflicts: PropertyConflict[];
+}
+
+export type SchemaMode = "advisory" | "strict_links";
+
+export type PropertyValueType =
+  | "string"
+  | "integer"
+  | "float"
+  | "boolean"
+  | "timestamp"
+  | "uri"
+  | { enum: { values: string[] } };
+
+export interface PropertySchema {
+  key: string;
+  value_type: PropertyValueType;
+  required?: boolean;
+  allow_multiple?: boolean;
+  description?: string;
+}
+
+export interface ObjectTypeSchema {
+  name: string;
+  description?: string;
+  properties: PropertySchema[];
+}
+
+export interface LinkTypeSchema {
+  kind: string;
+  description?: string;
+  allowed_sources: string[];
+  allowed_targets: string[];
+  allow_self_loop?: boolean;
+  max_per_source?: number | null;
+}
+
+export interface OntologySchema {
+  mode: SchemaMode;
+  object_types: ObjectTypeSchema[];
+  link_types: LinkTypeSchema[];
+}
+
+export type ViolationKind =
+  | "invalid_schema_definition"
+  | "missing_required_property"
+  | "invalid_property_type"
+  | "multiple_values_not_allowed"
+  | "undeclared_link_kind"
+  | "invalid_link_endpoint"
+  | "self_loop_not_allowed"
+  | "link_cardinality_exceeded";
+
+export type ViolationSeverity = "error" | "warning";
+
+export interface SchemaViolation {
+  kind: ViolationKind;
+  severity: ViolationSeverity;
+  subject_id: string;
+  key?: string | null;
+  detail: string;
+}
+
+export interface RedactionCounts {
+  entities: number;
+  relationships: number;
+  sources: number;
+  snapshots: number;
+  findings: number;
+  notes: number;
+  events: number;
+  property_assertions: number;
+  resolution_rejections: number;
+  audit_entries: number;
+  hypotheses?: number;
+  hypothesis_evidence?: number;
+}
+
+export interface RedactionManifest {
+  max_marking: Marking;
+  redacted_at: string;
+  total_redacted: number;
+  counts: RedactionCounts;
+}
+
+export interface SchemaValidationReport {
+  entities_checked: number;
+  assertions_checked: number;
+  relationships_checked: number;
+  violation_count: number;
+  by_kind: Record<string, number>;
+  conformant: boolean;
+  violations: SchemaViolation[];
+  redaction_manifest?: RedactionManifest | null;
+}
+
+export type ExportFormat =
+  | "archive"
+  | "stix"
+  | "graphml"
+  | "csv_nodes"
+  | "csv_edges"
+  | "html";
+
+export interface ExportDownload {
+  blob: Blob;
+  filename: string;
+  contentType: string;
+  redaction?: RedactionManifest | null;
+}
+
+export interface ArchiveManifest {
+  format: string;
+  format_version: number;
+  exported_at: string;
+  audit_chain_head?: string | null;
+  audit_entry_count?: number | null;
+  redaction?: RedactionManifest | null;
+  data: unknown;
+}
+
+export type GovernanceTab =
+  | "watchlists"
+  | "resolution"
+  | "schema"
+  | "release";

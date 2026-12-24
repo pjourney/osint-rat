@@ -18,4 +18,9 @@ describe("ProvenanceBadge", () => {
     render(<ProvenanceBadge provenance="agent" />);
     expect(screen.getByTestId("provenance-badge")).toHaveTextContent("AI");
   });
+
+  it("renders ANL for analytical provenance", () => {
+    render(<ProvenanceBadge provenance="analytical" />);
+    expect(screen.getByTestId("provenance-badge")).toHaveAttribute("data-badge", "ANL");
+  });
 });

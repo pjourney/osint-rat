@@ -1,5 +1,8 @@
 import type {
   AchMatrix,
+  Alert,
+  AlertStatus,
+  ArchiveManifest,
   AssertionsResponse,
   AuditListResponse,
   AuditVerifyReport,
@@ -16,6 +19,8 @@ import type {
   EvidenceStance,
   EvidenceWeight,
   EventsResponse,
+  ExportDownload,
+  ExportFormat,
   FindingsResponse,
   HypothesesResponse,
   Hypothesis,
@@ -25,21 +30,30 @@ import type {
   Investigation,
   InvestigationsResponse,
   Marking,
+  MergeResolutionResponse,
   MotifsReport,
+  OntologySchema,
   OqlResponse,
   PatternOfLifeReport,
   PivotLookupReport,
   PivotReport,
   RelationshipsResponse,
+  ResolutionRejection,
+  ResolutionSuggestionView,
   RunViewResponse,
   SavedView,
   SavedViewsResponse,
+  SchemaValidationReport,
   SearchAroundView,
   SearchPage,
   ShortestPathsReport,
   SourcesResponse,
   TemporalAxis,
   UiBootstrap,
+  WatchCondition,
+  WatchEvaluationReport,
+  WatchRule,
+  WatchSeverity,
 } from "./types";
 
 export class ApiError extends Error {
@@ -119,6 +133,237 @@ export class ApiClient {
     return this.getJson<AuditVerifyReport>(
       `/v1/investigations/${encodeURIComponent(id)}/audit/verify`,
     );
+  }
+
+  async listWatches(id: string): Promise<{ watches: WatchRule[] }> {
+    return this.getJson<{ watches: WatchRule[] }>(
+      `/v1/investigations/${encodeURIComponent(id)}/watches`,
+    );
+  }
+
+  async addWatch(
+    id: string,
+    body: {
+      name: string;
+      severity: WatchSeverity;
+      condition: WatchCondition;
+      enabled?: boolean;
+      max_marking?: Marking;
+    },
+  ): Promise<WatchRule> {
+    return this.sendJson<WatchRule>(
+      `/v1/investigations/${encodeURIComponent(id)}/watches`,
+      "POST",
+      body,
+    );
+  }
+
+  async deleteWatch(id: string, ruleId: string): Promise<WatchRule> {
+    return this.sendJson<WatchRule>(
+      `/v1/investigations/${encodeURIComponent(id)}/watches/${encodeURIComponent(ruleId)}`,
+      "DELETE",
+    );
+  }
+
+  async evaluateWatches(
+    id: string,
+    body: { rule_id?: string; auto_resolve?: boolean } = {},
+  ): Promise<WatchEvaluationReport> {
+    return this.sendJson<WatchEvaluationReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/watches/evaluate`,
+      "POST",
+      body,
+    );
+  }
+
+  async listAlerts(
+    id: string,
+    options: { status?: AlertStatus } = {},
+  ): Promise<{ alerts: Alert[] }> {
+    const params = new URLSearchParams();
+    if (options.status) {
+      params.set("status", options.status);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<{ alerts: Alert[] }>(
+      `/v1/investigations/${encodeURIComponent(id)}/alerts${suffix}`,
+    );
+  }
+
+  async triageAlert(
+    id: string,
+    alertId: string,
+    body: { status: Exclude<AlertStatus, "open">; note?: string },
+  ): Promise<Alert> {
+    return this.sendJson<Alert>(
+      `/v1/investigations/${encodeURIComponent(id)}/alerts/${encodeURIComponent(alertId)}/triage`,
+      "POST",
+      body,
+    );
+  }
+
+  async listResolutionSuggestions(
+    id: string,
+  ): Promise<{ suggestions: ResolutionSuggestionView[] }> {
+    return this.getJson<{ suggestions: ResolutionSuggestionView[] }>(
+      `/v1/investigations/${encodeURIComponent(id)}/resolutions/suggestions`,
+    );
+  }
+
+  async mergeResolution(
+    id: string,
+    body: { entity_ids: string[]; canonical_id: string; reason?: string },
+  ): Promise<MergeResolutionResponse> {
+    return this.sendJson<MergeResolutionResponse>(
+      `/v1/investigations/${encodeURIComponent(id)}/resolutions/merge`,
+      "POST",
+      body,
+    );
+  }
+
+  async rejectResolution(
+    id: string,
+    body: { entity_a: string; entity_b: string; reason?: string },
+  ): Promise<ResolutionRejection> {
+    return this.sendJson<ResolutionRejection>(
+      `/v1/investigations/${encodeURIComponent(id)}/resolutions/reject`,
+      "POST",
+      body,
+    );
+  }
+
+  async getSchema(id: string): Promise<{ schema: OntologySchema | null }> {
+    return this.getJson<{ schema: OntologySchema | null }>(
+      `/v1/investigations/${encodeURIComponent(id)}/schema`,
+    );
+  }
+
+  async validateSchema(
+    id: string,
+    options: { maxMarking?: Marking; asOf?: string; knownAt?: string } = {},
+  ): Promise<SchemaValidationReport> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<SchemaValidationReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/schema/validate${suffix}`,
+    );
+  }
+
+  async exportInvestigation(
+    id: string,
+    options: {
+      format?: ExportFormat;
+      maxMarking?: Marking;
+      asOf?: string;
+      knownAt?: string;
+    } = {},
+  ): Promise<ExportDownload> {
+    const format: ExportFormat = options.format ?? "archive";
+    const params = new URLSearchParams();
+    params.set("format", format);
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    const path = `/v1/investigations/${encodeURIComponent(id)}/export?${params}`;
+    const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+      method: "GET",
+      headers: {
+        Accept: "*/*",
+        Authorization: `Bearer ${this.token}`,
+      },
+    });
+    if (!response.ok) {
+      let message = `request failed (${response.status})`;
+      try {
+        const payload = (await response.json()) as { error?: string };
+        if (payload.error) {
+          message = payload.error;
+        }
+      } catch {
+        // keep status message
+      }
+      throw new ApiError(response.status, message);
+    }
+    const contentType =
+      response.headers.get("content-type") ?? "application/octet-stream";
+    const blob = await response.blob();
+    let redaction: ArchiveManifest["redaction"] = null;
+    if (format === "archive") {
+      try {
+        const text = await blob.text();
+        const parsed = JSON.parse(text) as ArchiveManifest;
+        redaction = parsed.redaction ?? null;
+        return {
+          blob: new Blob([text], { type: contentType }),
+          filename: exportFilename(id, format),
+          contentType,
+          redaction,
+        };
+      } catch {
+        // fall through with raw blob
+      }
+    }
+    return {
+      blob,
+      filename: exportFilename(id, format),
+      contentType,
+      redaction,
+    };
+  }
+
+  async downloadReport(
+    id: string,
+    options: { maxMarking?: Marking } = {},
+  ): Promise<ExportDownload> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    const path = `/v1/investigations/${encodeURIComponent(id)}/report${suffix}`;
+    const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+      method: "GET",
+      headers: {
+        Accept: "text/markdown",
+        Authorization: `Bearer ${this.token}`,
+      },
+    });
+    if (!response.ok) {
+      let message = `request failed (${response.status})`;
+      try {
+        const payload = (await response.json()) as { error?: string };
+        if (payload.error) {
+          message = payload.error;
+        }
+      } catch {
+        // keep status message
+      }
+      throw new ApiError(response.status, message);
+    }
+    const contentType =
+      response.headers.get("content-type") ?? "text/markdown; charset=utf-8";
+    const blob = await response.blob();
+    return {
+      blob,
+      filename: `${safeFilename(id)}-report.md`,
+      contentType,
+      redaction: null,
+    };
   }
 
   async listHypotheses(id: string): Promise<HypothesesResponse> {
@@ -726,6 +971,7 @@ export function provenanceBadge(
     case "EXT":
       return "EXT";
     case "analyst":
+    case "analytical":
     case "ANL":
       return "ANL";
     case "agent":
@@ -734,6 +980,42 @@ export function provenanceBadge(
     default:
       return "COL";
   }
+}
+
+function exportFilename(id: string, format: ExportFormat): string {
+  const base = safeFilename(id);
+  switch (format) {
+    case "archive":
+      return `${base}-archive.json`;
+    case "stix":
+      return `${base}-stix.json`;
+    case "graphml":
+      return `${base}.graphml`;
+    case "csv_nodes":
+      return `${base}-nodes.csv`;
+    case "csv_edges":
+      return `${base}-edges.csv`;
+    case "html":
+      return `${base}-dossier.html`;
+  }
+}
+
+function safeFilename(id: string): string {
+  const trimmed = id.trim().replace(/[^a-zA-Z0-9._-]+/g, "-");
+  return trimmed.slice(0, 64) || "case";
+}
+
+/** Trigger a browser download from an in-memory blob (no navigation). */
+export function triggerBlobDownload(download: ExportDownload): void {
+  const url = URL.createObjectURL(download.blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = download.filename;
+  anchor.rel = "noopener";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }
 
 export function fieldMap(

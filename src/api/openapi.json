@@ -912,6 +912,66 @@
         }
       }
     },
+    "/v1/investigations/{id}/resolutions/merge": {
+      "post": {
+        "summary": "Human-confirmed entity merge (never auto-applied)",
+        "description": "Calls Store::resolve_entities with full audit logging. Requires at least two distinct entity ids and a canonical survivor from that set.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["entity_ids", "canonical_id"],
+                "properties": {
+                  "entity_ids": { "type": "array", "items": { "type": "string" }, "minItems": 2 },
+                  "canonical_id": { "type": "string", "description": "Survivor UUID or E-n; must be in entity_ids" },
+                  "reason": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Resolution bag plus post-merge conflicts" },
+          "400": { "description": "Invalid body or merge rejected by store rules" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
+          "404": { "description": "Unknown investigation or entity" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/resolutions/reject": {
+      "post": {
+        "summary": "Mark a pair as not-same (suppresses future suggestions)",
+        "description": "Calls Store::reject_resolution_pair. Idempotent for either argument order. Pair never auto-merges.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["entity_a", "entity_b"],
+                "properties": {
+                  "entity_a": { "type": "string" },
+                  "entity_b": { "type": "string" },
+                  "reason": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Persisted ResolutionRejection" },
+          "400": { "description": "Invalid body or same-entity pair" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
+          "404": { "description": "Unknown investigation or entity" }
+        }
+      }
+    },
     "/v1/investigations/{id}/actions": {
       "post": {
         "summary": "Propose Actions. They stay pending until an analyst accepts them.",

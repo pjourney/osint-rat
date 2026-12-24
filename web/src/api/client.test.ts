@@ -170,6 +170,111 @@ describe("ApiClient", () => {
     );
   });
 
+  it("calls governance watch, resolution, schema, and export contracts", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/watches/evaluate")) {
+        return new Response(
+          JSON.stringify({
+            evaluated_rules: 1,
+            triggered_rules: 0,
+            created_alerts: 0,
+            deduped_alerts: 0,
+            auto_resolved_alerts: 0,
+            alerts: [],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.includes("/resolutions/merge")) {
+        return new Response(
+          JSON.stringify({
+            resolution: {
+              id: "r1",
+              investigation_id: "case",
+              seq: 1,
+              canonical_id: "e1",
+              constituent_ids: ["e1", "e2"],
+              status: "active",
+              reason: "same",
+              created_by: "api",
+              created_at: "2024-01-01T00:00:00Z",
+              property_writes: [],
+              source_writes: [],
+            },
+            conflicts: [],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.includes("/export?")) {
+        return new Response(JSON.stringify({ format: "os-int-investigation", data: {} }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.includes("/schema/validate")) {
+        return new Response(
+          JSON.stringify({
+            entities_checked: 0,
+            assertions_checked: 0,
+            relationships_checked: 0,
+            violation_count: 0,
+            by_kind: {},
+            conformant: true,
+            violations: [],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ watches: [], alerts: [], suggestions: [], schema: null }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const client = new ApiClient({ token: "secret", fetchImpl: fetchImpl as unknown as typeof fetch });
+    await client.listWatches("case");
+    await client.evaluateWatches("case", { auto_resolve: true });
+    await client.listAlerts("case", { status: "open" });
+    await client.listResolutionSuggestions("case");
+    await client.mergeResolution("case", {
+      entity_ids: ["e1", "e2"],
+      canonical_id: "e1",
+      reason: "same",
+    });
+    await client.rejectResolution("case", { entity_a: "e1", entity_b: "e3" });
+    await client.getSchema("case");
+    await client.validateSchema("case", { maxMarking: "tlp:green" });
+    await client.exportInvestigation("case", { format: "archive", maxMarking: "tlp:clear" });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/watches",
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/watches/evaluate",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ auto_resolve: true }),
+      }),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/alerts?status=open",
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/resolutions/merge",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining("/schema/validate?max_marking=tlp%3Agreen"),
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining("/export?format=archive&max_marking=tlp%3Aclear"),
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
   it("calls graph path and ego-diff with query contracts", async () => {
     const fetchImpl = vi.fn(async (url: string) => {
       if (String(url).includes("/graph/path")) {
