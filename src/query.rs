@@ -2352,10 +2352,12 @@ fn object_summary(
 
 /// Case Portfolio, Archive Interop & Diagnostics Studio snapshot.
 ///
-/// Doctor totals cover the whole store. Portfolio rows honor `ceiling`: cases whose
-/// investigation marking exceeds the ceiling are omitted, and surviving cases are
-/// redacted before counts. Audit-chain status is verified on the stored (unredacted)
-/// chain so TLP filtering cannot hide tampering.
+/// Doctor totals cover the whole store. Portfolio rows and `doctor.chains` honor
+/// `ceiling`: cases whose investigation marking exceeds the ceiling are omitted
+/// (IDs and names never appear), and surviving cases are redacted before counts.
+/// Audit-chain status is verified on the stored (unredacted) chain so TLP
+/// filtering cannot hide tampering; `all_chains_valid` and `total_investigations`
+/// still cover every investigation.
 pub fn case_studio_view(store: &Store, ceiling: Option<Marking>) -> Result<CaseStudioView> {
     let summaries = store.list_investigations()?;
     let schema_version = store.schema_version()?;
@@ -2371,12 +2373,19 @@ pub fn case_studio_view(store: &Store, ceiling: Option<Marking>) -> Result<CaseS
     };
     let mut chains = Vec::new();
     let mut all_chains_valid = true;
+    let mut total_investigations = 0usize;
     for summary in &summaries {
         let raw = store.load_investigation(summary.investigation.id)?;
         let report = verify_audit_chain(&raw.audit);
         let status = AuditChainStatus::from_chain(raw.audit.len(), report.valid);
         if status == AuditChainStatus::Tampered {
             all_chains_valid = false;
+        }
+        total_investigations += 1;
+        if let Some(ceiling) = ceiling
+            && raw.investigation.marking.exceeds(ceiling)
+        {
+            continue;
         }
         chains.push(CaseAuditChainStatus {
             investigation_id: raw.investigation.id,
@@ -2462,7 +2471,7 @@ pub fn case_studio_view(store: &Store, ceiling: Option<Marking>) -> Result<CaseS
         doctor: CaseStudioDoctor {
             schema_version,
             archive_format_version: STUDIO_ARCHIVE_FORMAT_VERSION,
-            total_investigations: chains.len(),
+            total_investigations,
             fts5_available,
             fts5_index_health,
             search_index_rows,
@@ -2773,5 +2782,77 @@ mod tests {
         let again = search_all_cases_view(&store, "cross-case.example", None, None, Some(25))
             .expect("again");
         assert_eq!(all.hits, again.hits);
+    }
+
+    #[test]
+    fn case_studio_view_hides_above_ceiling_chain_identity_but_keeps_store_wide_health() {
+        let mut store = Store::open_in_memory().expect("store");
+        let visible = store
+            .create_investigation("Visible Green Case", "")
+            .expect("visible");
+        let hidden = store
+            .create_investigation("AboveCeilingRedCase", "")
+            .expect("hidden");
+        store
+            .set_marking(visible.id, Marking::TlpGreen)
+            .expect("visible green");
+        store
+            .set_marking(hidden.id, Marking::TlpRed)
+            .expect("hidden red");
+        store
+            .connection()
+            .execute_batch(
+                "DROP TRIGGER IF EXISTS audit_log_no_update;
+                 DROP TRIGGER IF EXISTS audit_log_no_delete;",
+            )
+            .expect("drop triggers");
+        store
+            .connection()
+            .execute(
+                "UPDATE audit_log SET summary = summary || 'x' WHERE investigation_id = ?1",
+                rusqlite::params![hidden.id.to_string()],
+            )
+            .expect("tamper hidden chain");
+
+        let filtered = case_studio_view(&store, Some(Marking::TlpClear)).expect("filtered");
+        assert_eq!(filtered.doctor.total_investigations, 2);
+        assert!(!filtered.doctor.all_chains_valid);
+        assert_eq!(filtered.excluded_case_count, 2);
+        assert!(filtered.cases.is_empty());
+        assert!(filtered.doctor.chains.is_empty());
+        let encoded = serde_json::to_string(&filtered).expect("json");
+        assert!(
+            !encoded.contains("AboveCeilingRedCase"),
+            "above-ceiling name leaked: {encoded}"
+        );
+        assert!(
+            !encoded.contains(&hidden.id.to_string()),
+            "above-ceiling id leaked: {encoded}"
+        );
+        assert!(
+            !encoded.contains("Visible Green Case"),
+            "green case exceeds tlp:clear and must not leak: {encoded}"
+        );
+        assert!(!encoded.contains(&visible.id.to_string()));
+
+        let green = case_studio_view(&store, Some(Marking::TlpGreen)).expect("green");
+        assert_eq!(green.doctor.total_investigations, 2);
+        assert!(!green.doctor.all_chains_valid);
+        assert_eq!(green.excluded_case_count, 1);
+        assert_eq!(green.cases.len(), 1);
+        assert_eq!(green.cases[0].name, "Visible Green Case");
+        assert_eq!(green.doctor.chains.len(), 1);
+        assert_eq!(green.doctor.chains[0].investigation_id, visible.id);
+        let green_json = serde_json::to_string(&green).expect("green json");
+        assert!(!green_json.contains("AboveCeilingRedCase"), "{green_json}");
+        assert!(!green_json.contains(&hidden.id.to_string()), "{green_json}");
+
+        let unfiltered = case_studio_view(&store, None).expect("unfiltered");
+        assert_eq!(unfiltered.doctor.total_investigations, 2);
+        assert!(!unfiltered.doctor.all_chains_valid);
+        assert_eq!(unfiltered.doctor.chains.len(), 2);
+        assert!(unfiltered.doctor.chains.iter().any(
+            |row| row.investigation_id == hidden.id && row.status == AuditChainStatus::Tampered
+        ));
     }
 }
