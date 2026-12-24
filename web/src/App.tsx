@@ -105,6 +105,7 @@ const INSPECTOR_VIEWS: ReadonlySet<AppView> = new Set([
   "lineage",
   "dossier360",
   "pathfinding",
+  "compare",
   "snapshots",
   "playbooks",
   "proposals",
@@ -145,6 +146,27 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pathSourceId, setPathSourceId] = useState<string | null>(null);
   const [pathTargetId, setPathTargetId] = useState<string | null>(null);
+  const [compareSeedIds, setCompareSeedIds] = useState<string[]>([]);
+  const [compareSeedToken, setCompareSeedToken] = useState(0);
+  const [compareEntityIds, setCompareEntityIds] = useState<string[]>([]);
+  const persistCompareEntityIds = useCallback((entityIds: string[]) => {
+    setCompareEntityIds((current) =>
+      current.length === entityIds.length && current.every((id, index) => id === entityIds[index])
+        ? current
+        : entityIds,
+    );
+  }, []);
+  const seedCompareEntity = useCallback((entityId: string) => {
+    setSelectedEntityId(entityId);
+    setCompareSeedIds([entityId]);
+    setCompareSeedToken((value) => value + 1);
+    setCompareEntityIds((current) => {
+      if (current.includes(entityId) || current.length >= 4) {
+        return current;
+      }
+      return [...current, entityId];
+    });
+  }, []);
   const [searchAroundRequest, setSearchAroundRequest] = useState<{ entityId: string } | null>(null);
   const [oqlHighlightRequest, setOqlHighlightRequest] = useState<{
     entityIds: string[];
@@ -240,6 +262,11 @@ export default function App() {
     const listed = await client.listInvestigations();
     setCases(listed.investigations);
   }, [client]);
+
+  useEffect(() => {
+    setCompareEntityIds([]);
+    setCompareSeedIds([]);
+  }, [activeCaseId]);
 
   useEffect(() => {
     if (!client || !activeCaseId) {
@@ -640,6 +667,10 @@ export default function App() {
         knownAt={knownAt}
         pathSourceId={pathSourceId}
         pathTargetId={pathTargetId}
+        compareSeedIds={compareSeedIds}
+        compareSeedToken={compareSeedToken}
+        compareEntityIds={compareEntityIds}
+        onPersistCompareEntityIds={persistCompareEntityIds}
         egoDiffRequest={egoDiffRequest}
         searchAroundRequest={searchAroundRequest}
         oqlHighlightRequest={oqlHighlightRequest}
@@ -722,6 +753,20 @@ export default function App() {
           setSelectedEntityId(entityId);
           setSplit((current) =>
             pane === "secondary" ? setSecondaryView(current, "dossier360") : setPrimaryView(current, "dossier360"),
+          );
+        }}
+        onOpenCompare={(entityId) => {
+          seedCompareEntity(entityId);
+          setSplit((current) =>
+            pane === "secondary" ? setSecondaryView(current, "compare") : setPrimaryView(current, "compare"),
+          );
+        }}
+        onRunPathfinderPair={(leftId, rightId) => {
+          setPathSourceId(leftId);
+          setPathTargetId(rightId);
+          setSelectedEntityId(leftId);
+          setSplit((current) =>
+            pane === "secondary" ? setSecondaryView(current, "pathfinding") : setPrimaryView(current, "pathfinding"),
           );
         }}
       />
@@ -883,6 +928,10 @@ export default function App() {
               setSelectedEntityId(entityId);
               setPathSourceId(entityId);
               setView("pathfinding");
+            }}
+            onOpenCompare={(entityId) => {
+              seedCompareEntity(entityId);
+              setView("compare");
             }}
           />
         </div>

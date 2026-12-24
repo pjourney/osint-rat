@@ -35,6 +35,7 @@ type Props = {
   onOpenInGraph: (entityId: string) => void;
   onOpenLineage: (entityId: string) => void;
   onFindPaths: (entityId: string) => void;
+  onOpenCompare: (entityId: string) => void;
 };
 
 function TelemetryTile({
@@ -72,6 +73,7 @@ export function Dossier360Studio({
   onOpenInGraph,
   onOpenLineage,
   onFindPaths,
+  onOpenCompare,
 }: Props) {
   const [ui, setUi] = useState<Dossier360UiState>(() => createInitialDossier360State(selectedEntityId));
   const [studio, setStudio] = useState<Dossier360View | null>(null);
@@ -226,6 +228,15 @@ export function Dossier360Studio({
           data-testid="dossier360-find-paths"
         >
           Find Paths
+        </button>
+        <button
+          type="button"
+          className="rounded-[3px] border px-2 py-1 text-[11px]"
+          style={{ borderColor: "var(--border)" }}
+          onClick={() => focusId && onOpenCompare(focusId)}
+          data-testid="dossier360-compare"
+        >
+          Compare
         </button>
         <button
           type="button"

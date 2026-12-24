@@ -970,6 +970,7 @@ export type AppView =
   | "queryBuilder"
   | "dossier360"
   | "pathfinding"
+  | "compare"
   | "blueprints"
   | "auditChain";
 
@@ -3449,6 +3450,129 @@ export interface PathfindingSpec {
   max_marking?: Marking;
   as_of?: string;
   known_at?: string;
+}
+
+export type CompareVerdict = "strong_overlap" | "moderate_overlap" | "weak_overlap" | "disjoint";
+
+export type ComparePropertyStatus = "identical" | "partial_overlap" | "divergent" | "unique";
+
+export interface CompareEntityRef {
+  id: string;
+  kind: string;
+  label: string;
+  value: string;
+  marking: Marking;
+  provenance: string;
+  provenance_badge: string;
+}
+
+export interface CompareEntityProfile {
+  id: string;
+  kind: string;
+  value: string;
+  label: string;
+  marking: Marking;
+  provenance: string;
+  provenance_badge: string;
+  confidence: string;
+  in_degree: number;
+  out_degree: number;
+  evidence_count: number;
+  best_nato_grade?: string | null;
+  reliability_posture: string;
+  first_seen: string;
+  last_seen: string;
+  aliases: string[];
+  tags: string[];
+}
+
+export interface ComparePairwise {
+  left_id: string;
+  right_id: string;
+  shared_neighbor_count: number;
+  neighbor_jaccard: number;
+  shared_evidence_count: number;
+  evidence_jaccard: number;
+  shared_property_value_count: number;
+  property_conflict_count: number;
+  direct_link_count: number;
+  direct_predicates: string[];
+  shortest_hop_distance?: number | null;
+  composite_similarity: number;
+  verdict: CompareVerdict | string;
+}
+
+export interface ComparePropertyValue {
+  value: string;
+  provenance: string;
+  provenance_badge: string;
+  nato_grade?: string | null;
+}
+
+export interface ComparePropertyCell {
+  entity_id: string;
+  values: ComparePropertyValue[];
+}
+
+export interface ComparePropertyDiff {
+  key: string;
+  status: ComparePropertyStatus | string;
+  cells: ComparePropertyCell[];
+}
+
+export interface CompareSharedNeighbor {
+  entity: CompareEntityRef;
+  connected_entity_ids: string[];
+  predicates: string[];
+}
+
+export interface CompareSharedEvidence {
+  id: string;
+  kind: string;
+  reference: string;
+  title: string;
+  provenance: string;
+  provenance_badge: string;
+  nato_grade?: string | null;
+  collected_at: string;
+  connected_entity_ids: string[];
+}
+
+export interface CompareDirectLink {
+  id: string;
+  from_id: string;
+  to_id: string;
+  predicate: string;
+  confidence: string;
+  provenance: string;
+  provenance_badge: string;
+}
+
+export interface CompareEntitiesSpec {
+  entity_ids: string[];
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
+  as_of?: string;
+  known_at?: string;
+}
+
+export interface CompareEntitiesView {
+  case_id: string;
+  case_name: string;
+  effective_marking: Marking;
+  marking_ceiling?: Marking | null;
+  as_of?: string | null;
+  known_at?: string | null;
+  entities: CompareEntityProfile[];
+  pairwise: ComparePairwise[];
+  property_diffs: ComparePropertyDiff[];
+  shared_neighbors: CompareSharedNeighbor[];
+  shared_evidence: CompareSharedEvidence[];
+  direct_links: CompareDirectLink[];
+  visible_entities: CompareEntityRef[];
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
 }
 
 export interface PathfindingView {

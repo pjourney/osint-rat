@@ -21,6 +21,7 @@ pub mod case_timeline;
 pub mod collaboration;
 pub mod collector_studio;
 pub mod common;
+pub mod compare;
 pub mod cooccur;
 pub mod custody;
 pub mod custody_studio;
@@ -140,6 +141,13 @@ pub use collector_studio::{
 };
 pub use common::{
     Confidence, ConfidenceError, Fields, Provenance, ProvenanceError, Timestamp, now,
+};
+pub use compare::{
+    CompareDirectLink, CompareEntitiesRequest, CompareEntitiesSpec, CompareEntitiesView,
+    CompareEntityProfile, CompareEntityRef, CompareError, ComparePairwise, ComparePropertyCell,
+    ComparePropertyDiff, ComparePropertyValue, CompareSharedEvidence, CompareSharedNeighbor,
+    MAX_COMPARE_ENTITIES, MAX_COMPARE_PAYLOAD_BYTES, MIN_COMPARE_ENTITIES, compare_entities,
+    compare_json_for_leak_check, enforce_compare_payload_cap, validate_compare_spec,
 };
 pub use cooccur::{
     CoOccurrence, CoOccurrenceKind, CoOccurrenceQuery, DEFAULT_WINDOW, MAX_WINDOW_HOURS, co_occur,

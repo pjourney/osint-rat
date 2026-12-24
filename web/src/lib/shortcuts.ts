@@ -34,6 +34,7 @@ export const NAV_CHORDS: Readonly<Record<string, AppView>> = {
   "1": "pathfinding",
   "2": "blueprints",
   "3": "auditChain",
+  "4": "compare",
 };
 
 export type ChordPrefix = "g";
@@ -122,6 +123,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: "g 1", description: "Pathfinding & Chokepoint Studio" },
       { keys: "g 2", description: "Investigation Blueprints Studio" },
       { keys: "g 3", description: "Audit Chain Explorer Studio" },
+      { keys: "g 4", description: "Entity Comparison Studio" },
     ],
   },
   {

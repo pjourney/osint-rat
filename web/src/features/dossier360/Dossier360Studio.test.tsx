@@ -156,6 +156,7 @@ describe("Dossier360Studio", () => {
         onOpenInGraph={vi.fn()}
         onOpenLineage={vi.fn()}
         onFindPaths={vi.fn()}
+        onOpenCompare={vi.fn()}
       />,
     );
     await waitFor(() => {
