@@ -7,6 +7,7 @@ import type {
   AuditListResponse,
   AuditVerifyReport,
   BridgesReport,
+  CaseTimelineReport,
   CentralityReport,
   CommunityReport,
   CoOccurrenceReport,
@@ -279,6 +280,62 @@ export class ApiClient {
   async listEvents(id: string): Promise<EventsResponse> {
     return this.getJson<EventsResponse>(
       `/v1/investigations/${encodeURIComponent(id)}/events`,
+    );
+  }
+
+  async getCaseTimeline(
+    id: string,
+    options: {
+      maxMarking?: Marking;
+      asOf?: string;
+      knownAt?: string;
+      axis?: "recorded" | "valid";
+      tracks?: string;
+      provenance?: string;
+      entityId?: string;
+      from?: string;
+      to?: string;
+      limit?: number;
+      order?: "desc" | "asc";
+    } = {},
+  ): Promise<CaseTimelineReport> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    if (options.axis) {
+      params.set("axis", options.axis);
+    }
+    if (options.tracks) {
+      params.set("tracks", options.tracks);
+    }
+    if (options.provenance) {
+      params.set("provenance", options.provenance);
+    }
+    if (options.entityId) {
+      params.set("entity_id", options.entityId);
+    }
+    if (options.from) {
+      params.set("from", options.from);
+    }
+    if (options.to) {
+      params.set("to", options.to);
+    }
+    if (options.limit !== undefined) {
+      params.set("limit", String(options.limit));
+    }
+    if (options.order) {
+      params.set("order", options.order);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<CaseTimelineReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/timeline${suffix}`,
     );
   }
 

@@ -305,6 +305,8 @@ Output lists appeared / disappeared / changed entities, relationships, and prope
 
 Time and place are first-class. The time lens overlays **collection log rows** (`T-n`) and **Event objects** (`C-n`) on Evidence and Graph. An Event is an instant when `ended_at` is absent, otherwise an interval. STIX `first_observed` / `last_observed` and Evidence Batch `events` import as Events. Observation-hash changes and diagnostic flips also promote Events (`change_intelligence` on the field bag). Agent-suggested findings still require accept.
 
+**Case Timeline & Activity Forensics Studio (embedded UI)** — Rail **Timeline** (`l`) opens the unified multi-track studio over `GET /v1/investigations/{id}/timeline`: stacked activity histogram with brush zoom, track toggles (Observation / Assertion / Relationship / Snapshot / Watch Trigger / Audit), Recorded-vs-Valid axis, provenance chips, TLP ceiling, entity focus, event forensics drawer with Inspect / Open in Graph deep links, and CSV/JSON export of the filtered view. Server-side `track_counts` and histogram `buckets` are deterministic — no client-side density guesswork. `max_marking` redacts every track before assembly.
+
 - Press `t` on Evidence, Graph, or Entities, or the palette command **Open Timeline**.
 - Palette **Previous facet** / **Next facet** / **Apply facet** filter the overlay by entity (resolution bags included). `x` clears the filter.
 - `Enter` on a row with a linked entity opens Object View. `Esc` returns to the same selection.

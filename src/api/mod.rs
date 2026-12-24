@@ -22,42 +22,45 @@ use crate::config::{ApiConfig, DEFAULT_API_BIND};
 use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
-    AchMatrix, AgentAction, Alert, AlertStatus, AuditKind, CoOccurrenceOptions,
-    CollectorSnapshotFilter, Confidence, CorroborationReport, CustodyAuditReportView,
-    CustodyReleaseFormat, CyclesOptions, DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT,
-    DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH, DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES,
-    DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES, DEFAULT_MIN_COMMON_NEIGHBORS,
-    DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE, DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS,
-    DEFAULT_Z_THRESHOLD, DossierComposeResult, DossierExportError, DossierExportView,
-    DossierFormat, DossierRequest, DossierSection, EgoDiffOptions, Entity, EntityKind,
-    EvidenceKind, EvidenceStance, EvidenceWeight, Fields, Finding, GeoView, Hypothesis,
-    HypothesisEvidence, HypothesisStatus, IngestCommitReport, IngestEntityRef, IngestPreviewReport,
-    IntelligenceDossierView, InvestigationData, LinkPredictOptions, LinkPredictRankBy,
-    MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES, MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS,
-    MAX_PREDICT_LIMIT, MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS, MIN_PREDICT_LIMIT,
-    MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions, ObjectExplorerView, OntologySchema,
-    OntologySchemaPage, OntologySchemaSaveResult, PatternOfLifeOptions, Proposal, ProposalStatus,
-    Provenance, Relationship, ReleaseExportView, ReleasePreviewView, ResolutionRejection,
-    SavedView, SchemaConformanceReport, SchemaValidationOptions, SignatureVerifyView,
-    SnapshotDelta, SnapshotDeltaOptions, StructuredIngestFormat, StructuredIngestOptions,
-    TemporalAxis, TemporalQuery, Timestamp, WatchCondition, WatchEvaluationReport, WatchRule,
-    WatchSeverity, Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
-    parse_ingest_provenance, plan_structured_ingest, redact_investigation, snapshot_as_of,
-    validate_investigation_schema, validate_schema_definition,
+    AchMatrix, AgentAction, Alert, AlertStatus, AuditKind, CaseTimelineAxis, CaseTimelineOptions,
+    CoOccurrenceOptions, CollectorSnapshotFilter, Confidence, CorroborationReport,
+    CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions, DEFAULT_BUCKET_SECS,
+    DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
+    DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES,
+    DEFAULT_MIN_COMMON_NEIGHBORS, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
+    DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, DossierComposeResult,
+    DossierExportError, DossierExportView, DossierFormat, DossierRequest, DossierSection,
+    EgoDiffOptions, Entity, EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields,
+    Finding, GeoView, Hypothesis, HypothesisEvidence, HypothesisStatus, IngestCommitReport,
+    IngestEntityRef, IngestPreviewReport, IntelligenceDossierView, InvestigationData,
+    LinkPredictOptions, LinkPredictRankBy, MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES,
+    MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS, MAX_PREDICT_LIMIT, MAX_TZ_OFFSET_MINUTES,
+    MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions,
+    ObjectExplorerView, OntologySchema, OntologySchemaPage, OntologySchemaSaveResult,
+    PatternOfLifeOptions, Proposal, ProposalStatus, Provenance, Relationship, ReleaseExportView,
+    ReleasePreviewView, ResolutionRejection, SavedView, SchemaConformanceReport,
+    SchemaValidationOptions, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
+    StructuredIngestFormat, StructuredIngestOptions, TemporalAxis, TemporalQuery, TimelineOrder,
+    Timestamp, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity, Workspace,
+    ach_matrix, analyze_corroboration_as_of, build_ingest_batch, parse_ingest_provenance,
+    parse_provenance_csv, parse_timeline_limit, parse_tracks_csv, plan_structured_ingest,
+    redact_investigation, snapshot_as_of, validate_investigation_schema,
+    validate_schema_definition,
 };
 use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, bridges_view,
-    build_custody_release_payload, build_dossier_export, centrality_view, co_occurrence_view,
-    common_neighbors_view, communities_view, components_view, custody_audit_view,
-    custody_release_preview_view, custody_signature_verify_view, cycles_view, decide_proposal,
-    delta_error_is_not_found, dossier_preview_view, effective_view_marking, ego_diff_view,
-    entity_merge_view, entity_merge_views, evaluate_watches_view, geo_view, graph_as_of_view,
-    graph_temporal_diff_view, link_predict_error_is_not_found, list_collector_snapshots_view,
-    list_objects, motif_error_is_not_found, motifs_view, object_explorer_view_for_ref,
-    operations_overview_view, parse_entity_seed, pattern_of_life_view, pivot_lookup_view,
-    pivot_matrix_view, pivot_overlaps_view, propose_actions, resolution_suggestion_views,
-    run_oql_view, schema_conformance_view, search_all_cases_view, search_around_view,
-    search_case_view, shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
+    build_custody_release_payload, build_dossier_export, case_timeline_view, centrality_view,
+    co_occurrence_view, common_neighbors_view, communities_view, components_view,
+    custody_audit_view, custody_release_preview_view, custody_signature_verify_view, cycles_view,
+    decide_proposal, delta_error_is_not_found, dossier_preview_view, effective_view_marking,
+    ego_diff_view, entity_merge_view, entity_merge_views, evaluate_watches_view, geo_view,
+    graph_as_of_view, graph_temporal_diff_view, link_predict_error_is_not_found,
+    list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
+    object_explorer_view_for_ref, operations_overview_view, parse_entity_seed,
+    pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
+    propose_actions, resolution_suggestion_views, run_oql_view, schema_conformance_view,
+    search_all_cases_view, search_around_view, search_case_view, shortest_paths_view,
+    snapshot_delta_view, unmerge_entities_result,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -220,6 +223,10 @@ pub fn router_with_ui(
             get(list_findings_handler).post(create_finding_handler),
         )
         .route("/v1/investigations/{id}/events", get(list_events_handler))
+        .route(
+            "/v1/investigations/{id}/timeline",
+            get(case_timeline_handler),
+        )
         .route("/v1/investigations/{id}/audit", get(list_audit_handler))
         .route(
             "/v1/investigations/{id}/entities/{entity_id}/assertions",
@@ -722,6 +729,100 @@ async fn list_events_handler(
 ) -> ApiResult<Json<serde_json::Value>> {
     let data = load_case_data(&state, &headers, &id).await?;
     Ok(Json(serde_json::json!({ "events": data.events })))
+}
+
+#[derive(Debug, Deserialize)]
+struct CaseTimelineQuery {
+    max_marking: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+    /// `recorded` (default) or `valid`.
+    axis: Option<String>,
+    /// Comma-separated tracks: observation,assertion,relationship,snapshot,watch_trigger,audit.
+    tracks: Option<String>,
+    /// Comma-separated provenance badges: COL,EXT,ANL,AI.
+    provenance: Option<String>,
+    entity_id: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    limit: Option<u32>,
+    /// `desc` (default) or `asc`.
+    order: Option<String>,
+}
+
+async fn case_timeline_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<CaseTimelineQuery>,
+) -> ApiResult<Json<crate::model::CaseTimelineReport>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = workspace_as_of_redacted(
+        data,
+        query.as_of.as_deref(),
+        query.known_at.as_deref(),
+        query.max_marking.as_deref(),
+    )?;
+    let axis = match query.axis.as_deref() {
+        None => CaseTimelineAxis::Recorded,
+        Some(raw) => CaseTimelineAxis::parse(raw)
+            .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+    };
+    let order = match query.order.as_deref() {
+        None => TimelineOrder::Desc,
+        Some(raw) => TimelineOrder::parse(raw)
+            .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+    };
+    let tracks = parse_tracks_csv(query.tracks.as_deref())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let provenance = parse_provenance_csv(query.provenance.as_deref())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let entity_id = match query.entity_id.as_deref() {
+        None => None,
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(parse_entity_seed(&workspace, trimmed).map_err(ApiError::not_found)?)
+            }
+        }
+    };
+    let from = match query.from.as_deref() {
+        Some(raw) => Some(parse_rfc3339_query(raw, "from")?),
+        None => None,
+    };
+    let to = match query.to.as_deref() {
+        Some(raw) => Some(parse_rfc3339_query(raw, "to")?),
+        None => None,
+    };
+    if let (Some(from), Some(to)) = (from, to)
+        && from > to
+    {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "from must be <= to"
+        )));
+    }
+    let limit = parse_timeline_limit(query.limit)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let options = CaseTimelineOptions {
+        axis,
+        order,
+        tracks,
+        provenance,
+        entity_id,
+        from,
+        to,
+        limit,
+    };
+    Ok(Json(case_timeline_view(&workspace.data, &options)))
 }
 
 async fn list_audit_handler(

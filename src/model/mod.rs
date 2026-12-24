@@ -14,6 +14,7 @@ pub mod artifact;
 pub mod assertion;
 pub mod audit;
 pub mod batch;
+pub mod case_timeline;
 pub mod collaboration;
 pub mod common;
 pub mod cooccur;
@@ -77,6 +78,13 @@ pub use audit::{
 pub use batch::{
     EntityKey, EvidenceBatch, NewArtifact, NewCollectedFinding, NewEntity, NewRelationship,
     NewSource, NewTimelineEvent, SourceKey,
+};
+pub use case_timeline::{
+    CaseTimelineEvent, CaseTimelineOptions, CaseTimelineReport, DEFAULT_TIMELINE_LIMIT,
+    MAX_TIMELINE_LIMIT, TIMELINE_BUCKET_COUNT, TimelineAxis as CaseTimelineAxis,
+    TimelineHistogramBucket, TimelineOrder, TimelineProvenanceBadge, TimelineTrack,
+    TimelineTrackCounts, TimestampKind as TimelineTimestampKind, build_case_timeline,
+    parse_provenance_csv, parse_timeline_limit, parse_tracks_csv,
 };
 pub use collaboration::{CONFLICT_POLICY, Member, Role, same_user};
 pub use common::{
