@@ -83,10 +83,10 @@ token = ""
 | `PUT` | `/v1/investigations/{id}/hypotheses/{hid}/evidence` | Score/upsert ACH cell (`evidence_kind`, `evidence_id`, `stance`, optional `weight` / `rationale`) |
 | `DELETE` | `/v1/investigations/{id}/hypotheses/{hid}/evidence?evidence_kind=&evidence_id=` | Unlink ACH cell (clear to unscored) |
 | `POST` | `/v1/investigations/{id}/oql` | Evaluate OQL (`query`, optional `as_of` / `known_at` / `max_marking`). **400** on parse/validation errors |
-| `GET` | `/v1/investigations/{id}/views` | List saved OQL views |
-| `POST` | `/v1/investigations/{id}/views` | Create/update a saved view (`name`, `query`, optional `description` / `default_max_marking`) |
+| `GET` | `/v1/investigations/{id}/views` | List saved OQL views (includes pinned analytical lenses whose `description` starts with `os-int:graph-lens-v1:`) |
+| `POST` | `/v1/investigations/{id}/views` | Create/update a saved view (`name`, `query`, optional `description` / `default_max_marking`). Graph/Triad **Pin Lens** stores a `GraphLensSnapshot` JSON envelope in `description` with OQL placeholder `degree >= 0` |
 | `GET` | `/v1/investigations/{id}/views/{name}/run` | Run a saved view (caller `max_marking` cannot widen past the view default) |
-| `DELETE` | `/v1/investigations/{id}/views/{name}` | Delete a saved view (**404** if missing) |
+| `DELETE` | `/v1/investigations/{id}/views/{name}` | Delete a saved view or pinned lens (**404** if missing) |
 | `GET` | `/v1/investigations/{id}/schema` | Per-case ontology schema page (`schema`, `configured`, optional `updated_at`). When none is set, returns an empty default schema with `configured: false` |
 | `PUT` | `/v1/investigations/{id}/schema` | Validate and persist a schema JSON body; returns saved `schema` + live `conformance` summary (**400** on invalid definition) |
 | `DELETE` | `/v1/investigations/{id}/schema` | Clear the schema (`{ "cleared": true\|false }`) |

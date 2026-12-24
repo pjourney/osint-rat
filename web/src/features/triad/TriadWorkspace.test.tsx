@@ -207,6 +207,24 @@ const GEO: GeoView = {
 function mockClient(view: GeoView = GEO): ApiClient {
   return {
     getGeo: vi.fn(async () => view),
+    listViews: vi.fn(async () => ({ views: [] })),
+    saveView: vi.fn(async () => ({
+      id: "view-1",
+      investigation_id: "case-1",
+      name: "lens",
+      query: "degree >= 0",
+      description: "",
+      created_at: "2024-01-01T00:00:00Z",
+      updated_at: "2024-01-01T00:00:00Z",
+    })),
+    deleteView: vi.fn(async () => ({
+      id: "view-1",
+      investigation_id: "case-1",
+      name: "lens",
+      query: "degree >= 0",
+      created_at: "2024-01-01T00:00:00Z",
+      updated_at: "2024-01-01T00:00:00Z",
+    })),
   } as unknown as ApiClient;
 }
 

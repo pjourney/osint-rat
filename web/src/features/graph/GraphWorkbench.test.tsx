@@ -333,6 +333,24 @@ function createClient(overrides: Partial<ApiClient> = {}): ApiClient {
         relationships,
       },
     })),
+    listViews: vi.fn(async () => ({ views: [] })),
+    saveView: vi.fn(async (id: string, body: { name: string; query: string; description?: string }) => ({
+      id: "view-1",
+      investigation_id: id,
+      name: body.name,
+      description: body.description ?? "",
+      query: body.query,
+      created_at: "2024-01-01T00:00:00Z",
+      updated_at: "2024-01-01T00:00:00Z",
+    })),
+    deleteView: vi.fn(async () => ({
+      id: "view-1",
+      investigation_id: "c1",
+      name: "lens",
+      query: "degree >= 0",
+      created_at: "2024-01-01T00:00:00Z",
+      updated_at: "2024-01-01T00:00:00Z",
+    })),
     ...overrides,
   } as unknown as ApiClient;
 }

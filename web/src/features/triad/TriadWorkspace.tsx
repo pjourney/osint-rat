@@ -9,6 +9,7 @@ import type {
   GeoArc,
   GeoFeature,
   GeoView,
+  Marking,
   ProvenanceBadgeCode,
   Relationship,
   Source,
@@ -17,7 +18,19 @@ import type {
 import { ProvenanceBadge } from "../../components/ProvenanceBadge";
 import { entityDisplay, formatTimestamp, kindOf } from "../../lib/format";
 import { kindColor } from "../graph/colors";
+import { GraphExportPopover } from "../graph/GraphExportPopover";
+import {
+  buildPresentationEdges,
+  buildPresentationNodes,
+} from "../graph/graphExport";
 import { computeLayout } from "../graph/layout";
+import {
+  captureGraphLens,
+  formatLensCaption,
+  type GraphLensSnapshot,
+  type GraphLayoutMode,
+} from "../graph/lensState";
+import { PinnedLensesPopover } from "../graph/PinnedLensesPopover";
 import {
   MAP_HEIGHT,
   MAP_WIDTH,
@@ -75,6 +88,8 @@ const LAYOUT_LABELS: Record<TriadLayout, string> = {
 type Props = {
   client: ApiClient;
   caseId: string;
+  caseName?: string;
+  caseMarking?: Marking;
   entities: Entity[];
   relationships: Relationship[];
   events: CaseEvent[];
@@ -89,6 +104,8 @@ type BundleError = string | null;
 export function TriadWorkspace({
   client,
   caseId,
+  caseName = "Investigation",
+  caseMarking = "unmarked",
   entities,
   relationships,
   events,
@@ -102,6 +119,10 @@ export function TriadWorkspace({
   const [geoError, setGeoError] = useState<BundleError>(null);
   const [lensName, setLensName] = useState("");
   const [hoverNodeId, setHoverNodeId] = useState<string | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [lensesOpen, setLensesOpen] = useState(false);
+  const [showLegend, setShowLegend] = useState(true);
+  const [showBanner, setShowBanner] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
@@ -160,6 +181,72 @@ export function TriadWorkspace({
       }),
     [filteredGraph, filteredMap, filteredTimeline],
   );
+
+  const lensSnapshot = useMemo(
+    () =>
+      captureGraphLens({
+        layoutMode: state.layout as GraphLayoutMode,
+        provenanceFilters: [...state.provenances],
+        asOf: state.timeWindow.end,
+        diffFrom: state.timeWindow.start,
+        diffTo: state.timeWindow.end,
+        selectedEntityIds: state.selectedEntityId ? [state.selectedEntityId] : [],
+        focusedEntityId: state.selectedEntityId,
+        showLegend,
+        showBanner,
+      }),
+    [showBanner, showLegend, state],
+  );
+
+  const presentationExport = useMemo(() => {
+    const width = 640;
+    const height = 320;
+    const layout = computeLayout({
+      kind: state.selectedEntityId ? "radial" : "force",
+      nodes: filteredGraph.entities.map((entity) => ({
+        id: entity.id,
+        kind: kindOf(entity),
+      })),
+      edges: filteredGraph.relationships.map((relationship) => ({
+        id: relationship.id,
+        from: relationship.from_id,
+        to: relationship.to_id,
+      })),
+      anchorId: state.selectedEntityId,
+      width,
+      height,
+      iterations: 40,
+    });
+    const nodes = buildPresentationNodes(
+      filteredGraph.entities,
+      layout.positions,
+      kindOf,
+      entityDisplay,
+    );
+    const visible = new Set(nodes.map((node) => node.id));
+    const edges = buildPresentationEdges(filteredGraph.relationships, visible);
+    return { nodes, edges };
+  }, [filteredGraph, state.selectedEntityId]);
+
+  const applyPinnedLens = (snapshot: GraphLensSnapshot, _name: string) => {
+    const layout = TRIAD_LAYOUTS.includes(snapshot.layoutMode as TriadLayout)
+      ? (snapshot.layoutMode as TriadLayout)
+      : state.layout;
+    setShowLegend(snapshot.showLegend);
+    setShowBanner(snapshot.showBanner);
+    setState((current) => ({
+      ...current,
+      layout,
+      provenances: new Set(snapshot.provenanceFilters),
+      timeWindow: {
+        start: snapshot.diffFrom,
+        end: snapshot.diffTo ?? snapshot.asOf,
+      },
+      selectedEntityId: snapshot.focusedEntityId ?? snapshot.selectedEntityIds[0] ?? null,
+      activeLensId: null,
+    }));
+    onSelectEntity(snapshot.focusedEntityId ?? snapshot.selectedEntityIds[0] ?? null);
+  };
 
   const selectEntity = (entityId: string | null) => {
     setState((current) => selectTriadEntity(current, entityId));
@@ -233,6 +320,37 @@ export function TriadWorkspace({
           });
         }}
         onDeleteLens={(id) => setState((current) => deleteAnalyticalLens(current, id))}
+        pinnedLenses={
+          <PinnedLensesPopover
+            client={client}
+            caseId={caseId}
+            snapshot={lensSnapshot}
+            open={lensesOpen}
+            onOpenChange={(next) => {
+              setLensesOpen(next);
+              if (next) {
+                setExportOpen(false);
+              }
+            }}
+            onApply={applyPinnedLens}
+          />
+        }
+        exportControl={
+          <GraphExportPopover
+            caseName={caseName}
+            caseMarking={caseMarking}
+            lensCaption={formatLensCaption(lensSnapshot)}
+            nodes={presentationExport.nodes}
+            edges={presentationExport.edges}
+            open={exportOpen}
+            onOpenChange={(next) => {
+              setExportOpen(next);
+              if (next) {
+                setLensesOpen(false);
+              }
+            }}
+          />
+        }
       />
 
       {geoError && (
@@ -349,6 +467,8 @@ function StatusBar({
   onSaveLens,
   onSwitchLens,
   onDeleteLens,
+  pinnedLenses,
+  exportControl,
 }: {
   state: TriadState;
   counts: ReturnType<typeof computeTriadCounts>;
@@ -360,6 +480,8 @@ function StatusBar({
   onSaveLens: () => void;
   onSwitchLens: (id: string) => void;
   onDeleteLens: (id: string) => void;
+  pinnedLenses: ReactNode;
+  exportControl: ReactNode;
 }) {
   return (
     <div
@@ -414,11 +536,14 @@ function StatusBar({
         );
       })}
       <span className="mx-1 h-4 w-px" style={{ background: "var(--border)" }} />
+      {pinnedLenses}
+      {exportControl}
+      <span className="mx-1 h-4 w-px" style={{ background: "var(--border)" }} />
       <div className="flex flex-wrap items-center gap-1" data-testid="triad-lenses">
         <input
           value={lensName}
           onChange={(event) => onLensNameChange(event.target.value)}
-          placeholder="Lens name"
+          placeholder="Session lens"
           className="rounded-[2px] border bg-transparent px-1.5 py-0.5 text-[11px]"
           style={{ borderColor: "var(--border)", width: 110 }}
           data-testid="triad-lens-name"
@@ -430,7 +555,7 @@ function StatusBar({
           onClick={onSaveLens}
           data-testid="triad-lens-save"
         >
-          Save lens
+          Save session
         </button>
         {state.lenses.map((lens) => {
           const active = state.activeLensId === lens.id;
