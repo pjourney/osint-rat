@@ -29,6 +29,7 @@
 //! | [`api`] | Localhost ontology HTTP API (`os-int serve`). Read + Action propose. |
 //! | [`query`] | Scriptable list/get/search-around/resolve helpers for CLI and API. |
 //! | [`report`] | Markdown and JSON reports. |
+//! | [`export`] | STIX 2.1, GraphML, CSV graph, and offline HTML dossier serializers. |
 //! | [`exchange`] | Versioned import and export. |
 //! | [`demo`] | Bundled Example Corp investigation archive. |
 //! | [`ingest`] | STIX, MISP, CSV/JSON, and Evidence Batch file ingest. |
@@ -50,6 +51,7 @@ pub mod demo;
 pub mod doctor;
 pub mod exchange;
 pub mod exec;
+pub mod export;
 pub mod files;
 pub mod geo;
 pub mod ingest;

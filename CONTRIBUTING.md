@@ -51,7 +51,7 @@ To publish an external collector or playbook, copy [`examples/community/`](examp
 | An object type, property, or link verb | `src/model/ontology.rs` and [docs/ontology.md](docs/ontology.md) |
 | A passive collector or diagnostic | `src/collectors/` |
 | File ingest (STIX, MISP, CSV, batch) | `src/ingest/` and [docs/connectors.md](docs/connectors.md) |
-| STIX export | `src/ingest/stix_export.rs`, `os-int export --format stix` |
+| STIX / GraphML / CSV / HTML export | `src/export/`, `src/ingest/stix_export.rs`, `os-int export --format stix\|graphml\|csv\|html` |
 | Localhost HTTP API | `src/api/`, `os-int serve`, [docs/api.md](docs/api.md) |
 | Incremental UI store / scale benches | `src/model/workspace.rs`, `src/storage/delta.rs`, [docs/scale.md](docs/scale.md) |
 | A playbook or watch set | YAML under `playbooks/`, code in `src/playbook/`, [docs/playbooks.md](docs/playbooks.md) |

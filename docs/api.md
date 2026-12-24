@@ -60,7 +60,7 @@ token = ""
 | `POST` | `/v1/investigations/{id}/actions` | Propose Actions; **202** with `status: pending` |
 | `GET` | `/v1/investigations/{id}/proposals` | List proposals |
 | `GET` | `/v1/investigations/{id}/audit/verify` | Verify the SHA-256 audit hash chain (`valid`, `entry_count`, `head_hash`, `first_broken_index`, `error`) |
-| `GET` | `/v1/investigations/{id}/export?max_marking=tlp-green` | Archive JSON (Format 5). Optional `max_marking` strips higher TLP; invalid values → **400** |
+| `GET` | `/v1/investigations/{id}/export?format=archive\|stix\|graphml\|csv_nodes\|csv_edges\|html&max_marking=…&as_of=…` | Archive JSON (Format 5, default) or interoperability body. Optional `max_marking` / `as_of`; invalid values → **400**. Content-Types: `application/json`, `application/stix+json;version=2.1`, `application/graphml+xml`, `text/csv; charset=utf-8`, `text/html; charset=utf-8` |
 | `GET` | `/v1/investigations/{id}/report?max_marking=tlp-green` | Markdown report. Optional `max_marking` adds a Redaction Notice; invalid values → **400** |
 
 `{id}` is a name, UUID, or unique UUID prefix (same as the CLI).
@@ -111,6 +111,9 @@ os-int resolve merge CASE E-1 E-4 --dry-run   # preview conflicts; no write
 os-int resolve merge CASE E-1 E-4             # analyst action; not the API
 os-int resolve reject CASE E-1 E-4 --reason "not the same host"
 os-int export CASE --format stix -o bundle.json
+os-int export CASE --format graphml --max-marking tlp-green -o case.graphml
+os-int export CASE --format csv -o ./case-csv
+os-int export CASE --format html --as-of 2024-06-01T00:00:00Z -o briefing.html
 ```
 
 `GET /v1/investigations/{id}/search` returns `{ query, match_query, hits, next_cursor }`. Each hit has `kind`, `item_id`, `seq`, `short_ref`, `title`, `snippet`, and `rank` (BM25; lower is better). The query string is sanitized before `MATCH` so domains, emails, IPs, quotes, and FTS operators never produce a syntax error. Empty queries return zero hits. Pagination is stable: pass `next_cursor` as `cursor` for the next page.

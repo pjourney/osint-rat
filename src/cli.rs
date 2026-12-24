@@ -92,22 +92,30 @@ pub enum Command {
     /// Prints the name, an id prefix, and counts of pages, sources, findings, and entities.
     /// The most recently updated case is first.
     List,
-    /// Export an investigation as a portable directory.
+    /// Export an investigation as a portable directory or interoperability format.
     ///
     /// Writes `investigation.osint.json` plus a `files/` tree of snapshots, reports, and other
-    /// artifacts. Paths inside the manifest are relative.
+    /// artifacts. Paths inside the manifest are relative. Also supports STIX 2.1, GraphML, CSV
+    /// graph views, and a self-contained offline HTML dossier.
     Export {
         /// Investigation name, UUID, or unique UUID prefix.
         investigation: String,
-        /// Directory (archive) or file (GeoJSON) to create.
+        /// Directory (archive / csv) or file (geojson / stix / graphml / html / csv-*) to create.
+        /// Use `-` to write a single-file format to stdout.
         #[arg(short, long)]
         output: Option<PathBuf>,
-        /// `archive` (default) writes `investigation.osint.json`. `geojson` writes a FeatureCollection.
+        /// `archive` (default), `geojson`, `stix`, `graphml`, `csv` / `csv-nodes` / `csv-edges`, or `html`.
         #[arg(long, default_value = "archive")]
         format: String,
         /// Strip records above this TLP ceiling (`tlp-green`, `TLP:AMBER`, …).
         #[arg(long)]
         max_marking: Option<String>,
+        /// Bi-temporal valid-time as-of (RFC3339). Filters relationships and assertions.
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Optional transaction-time ceiling (requires `--as-of`).
+        #[arg(long)]
+        known_at: Option<String>,
     },
     /// Write GeoJSON for entities that have a country, prefix, or coordinates.
     Geojson {
@@ -1104,12 +1112,16 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
             ref output,
             ref format,
             ref max_marking,
+            ref as_of,
+            ref known_at,
         }) => export(
             &cli,
             investigation,
             output.as_deref(),
             format,
             max_marking.as_deref(),
+            as_of.as_deref(),
+            known_at.as_deref(),
         ),
         Some(Command::Geojson {
             ref investigation,
@@ -1422,16 +1434,55 @@ fn export(
     output: Option<&std::path::Path>,
     format: &str,
     max_marking: Option<&str>,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
 ) -> Result<()> {
     let ceiling = parse_max_marking(max_marking)?;
+    let as_of_query = parse_export_as_of(as_of, known_at)?;
     match format.trim().to_ascii_lowercase().as_str() {
-        "archive" | "osint" | "" => export_archive(cli, query, output, ceiling),
-        "geojson" | "geo" => geojson_with_ceiling(cli, query, output, ceiling),
-        "stix" | "stix2" | "stix2.1" => export_stix(cli, query, output, ceiling),
-        other => Err(user_err(format!(
-            "unknown export format {other:?}; use archive, geojson, or stix"
-        ))),
+        "archive" | "osint" | "" => {
+            if as_of_query.is_some() {
+                return Err(user_err(
+                    "--as-of is not supported for archive export; use stix, graphml, csv, or html",
+                ));
+            }
+            export_archive(cli, query, output, ceiling)
+        }
+        "geojson" | "geo" => {
+            if as_of_query.is_some() {
+                return Err(user_err(
+                    "--as-of is not supported for geojson export; use stix, graphml, csv, or html",
+                ));
+            }
+            geojson_with_ceiling(cli, query, output, ceiling)
+        }
+        "csv" => export_csv_pair(cli, query, output, ceiling, as_of_query),
+        other => {
+            let Some(format) = crate::export::ExportFormat::parse(other) else {
+                return Err(user_err(format!(
+                    "unknown export format {other:?}; use archive, geojson, stix, graphml, csv, csv-nodes, csv-edges, or html"
+                )));
+            };
+            export_interoperability(cli, query, output, format, ceiling, as_of_query)
+        }
     }
+}
+
+fn parse_export_as_of(
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+) -> Result<Option<TemporalQuery>> {
+    let Some(as_of) = as_of else {
+        if known_at.is_some() {
+            return Err(user_err(
+                "--known-at requires --as-of (transaction time is only meaningful with a valid-time)",
+            ));
+        }
+        return Ok(None);
+    };
+    let valid_at = parse_rfc3339_arg(as_of, "--as-of")?;
+    let known_at = parse_optional_rfc3339(known_at, "--known-at")?;
+    Ok(Some(TemporalQuery::new(valid_at, known_at)))
 }
 
 fn parse_max_marking(value: Option<&str>) -> Result<Option<crate::model::Marking>> {
@@ -3721,42 +3772,101 @@ fn print_json(value: &impl serde::Serialize) -> Result<()> {
     Ok(())
 }
 
-fn export_stix(
+fn export_interoperability(
     cli: &Cli,
     query: &str,
     output: Option<&std::path::Path>,
+    format: crate::export::ExportFormat,
     max_marking: Option<crate::model::Marking>,
+    as_of: Option<TemporalQuery>,
 ) -> Result<()> {
     let mut runtime = Runtime::load(cli)?;
     let investigation = runtime.store.require_investigation(query)?;
     let data = runtime.store.load_investigation(investigation.id)?;
-    let data = match max_marking {
-        Some(ceiling) => crate::model::redact_investigation(&data, ceiling).0,
-        None => data,
-    };
-    let bundle = crate::ingest::export_stix_bundle(&data);
-    let json = serde_json::to_string_pretty(&bundle).wrap_err("could not serialize STIX")?;
+    let options = crate::export::ExportOptions { max_marking, as_of };
+    let prepared = crate::export::prepare_export(&data, &options);
+    let body = crate::export::render_export(&prepared, format);
     let destination = match output {
+        Some(path) if path.as_os_str() == "-" => None,
+        Some(path) => Some(path.to_path_buf()),
+        None => Some(PathBuf::from(format!(
+            "{}-{}.{}",
+            crate::paths::sanitize_filename(&investigation.name),
+            format.as_str(),
+            format.default_extension()
+        ))),
+    };
+    match destination {
+        None => {
+            print!("{body}");
+        }
+        Some(path) => {
+            crate::files::write_atomically(&path, body.as_bytes())
+                .wrap_err_with(|| format!("could not write {}", path.display()))?;
+            runtime
+                .store
+                .record_export(investigation.id, &path.display().to_string())?;
+            println!(
+                "Wrote {} export ({}) to {}",
+                format.as_str(),
+                format.content_type(),
+                path.display()
+            );
+        }
+    }
+    if let Some(manifest) = prepared.redaction {
+        eprintln!(
+            "Redacted {} record(s) above {}",
+            manifest.total_redacted,
+            manifest.max_marking.label()
+        );
+    }
+    Ok(())
+}
+
+fn export_csv_pair(
+    cli: &Cli,
+    query: &str,
+    output: Option<&std::path::Path>,
+    max_marking: Option<crate::model::Marking>,
+    as_of: Option<TemporalQuery>,
+) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let options = crate::export::ExportOptions { max_marking, as_of };
+    let prepared = crate::export::prepare_export(&data, &options);
+    let nodes = crate::export::render_csv_nodes(&prepared);
+    let edges = crate::export::render_csv_edges(&prepared);
+    let directory = match output {
         Some(path) => path.to_path_buf(),
         None => PathBuf::from(format!(
-            "{}-stix.json",
+            "{}-csv",
             crate::paths::sanitize_filename(&investigation.name)
         )),
     };
-    crate::files::write_atomically(&destination, json.as_bytes())
-        .wrap_err_with(|| format!("could not write {}", destination.display()))?;
+    std::fs::create_dir_all(&directory)
+        .wrap_err_with(|| format!("could not create {}", directory.display()))?;
+    let nodes_path = directory.join("nodes.csv");
+    let edges_path = directory.join("edges.csv");
+    crate::files::write_atomically(&nodes_path, nodes.as_bytes())
+        .wrap_err_with(|| format!("could not write {}", nodes_path.display()))?;
+    crate::files::write_atomically(&edges_path, edges.as_bytes())
+        .wrap_err_with(|| format!("could not write {}", edges_path.display()))?;
     runtime
         .store
-        .record_export(investigation.id, &destination.display().to_string())?;
-    let count = bundle
-        .get("objects")
-        .and_then(serde_json::Value::as_array)
-        .map(Vec::len)
-        .unwrap_or(0);
+        .record_export(investigation.id, &directory.display().to_string())?;
     println!(
-        "Wrote STIX 2.1 bundle with {count} object(s) to {}",
-        destination.display()
+        "Wrote CSV graph export (nodes + edges) to {}",
+        directory.display()
     );
+    if let Some(manifest) = prepared.redaction {
+        eprintln!(
+            "Redacted {} record(s) above {}",
+            manifest.total_redacted,
+            manifest.max_marking.label()
+        );
+    }
     Ok(())
 }
 

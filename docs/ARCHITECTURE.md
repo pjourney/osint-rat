@@ -64,6 +64,7 @@ A useful order:
 | `agent/` | Agent profiles (Claude Code, Codex, generic), `AgentContext` and its prompt serialization, the streaming runner and output parsers, structured action proposals. |
 | `jobs/` | `JobManager`: spawns tasks with cancellation tokens, a concurrency limit, and a bounded event channel. |
 | `report/` | Markdown and JSON report generation. Renderers implement a small trait so HTML or PDF can be added later. |
+| `export/` | Interoperability serializers (STIX 2.1, GraphML, CSV graph, offline HTML dossier). Shared pre-export pipeline: optional `as_of`, marking-ceiling redaction, absorbed-entity exclusion, deterministic ordering, centrality/community enrichment. Pure; no SQLite. |
 | `exchange/` | Versioned, path-independent import and export of investigations. |
 | `demo/` | Bundled Example Corp investigation snapshot (`examples/demo-case/`). |
 | `app/` | `App` owns config, store, workspace, job manager, and all UI state (including `GraphState`, `TimelineState`, and Review items in `app/review.rs`). Keys map to `Action`s through the command registry in `app/commands.rs`; `App::dispatch` performs state transitions and side effects. Table `/` grammar and sort keys live in `app/filter.rs`. The Rail is six destinations (Case, Entities, Evidence, Graph, Review, Jobs). Per-investigation `ui_state` restores the last view, page, and agent thread after restart. Long notes open `$EDITOR` / `$VISUAL` without a shell. Errors persist in `last_error` until `x`. |
@@ -101,7 +102,8 @@ A useful order:
 | Change the HTTP API or scriptable get/search/search-around/resolve/pivot/diff | `src/api/`, `src/query.rs`, `os-int serve` / `os-int get` / `os-int search` / `os-int pivot` / `os-int diff`, [api.md](api.md) |
 | Change case-wide FTS (`search_index`) | `model/fts.rs` (safe query builder), `storage/search.rs`, migration V8 in `storage/migrations.rs`, then CLI/API/TUI search |
 | Change per-property assertions | `model/assertion.rs`, `storage/assertions.rs`, migration V9, archive format 5 in `exchange.rs`, then CLI `entity assertions` / API `/assertions` / TUI inspector badges |
-| Change STIX export or the Object/Link mapping | `src/ingest/stix.rs`, `src/ingest/stix_export.rs`, [connectors.md](connectors.md#stix-21) |
+| Change STIX export or the Object/Link mapping | `src/ingest/stix.rs`, `src/ingest/stix_export.rs`, `src/export/`, [connectors.md](connectors.md#stix-21) |
+| Change GraphML / CSV graph / offline HTML dossier export | `src/export/` (shared pipeline + format modules), CLI `os-int export --format …`, API `?format=`, [guide.md](guide.md#reports-export-and-import) / [api.md](api.md) |
 | Change incremental reload or scale benches | `model/workspace.rs` (`WorkspaceDelta`), `storage/delta.rs`, `storage/scale.rs`, [scale.md](scale.md) |
 | Change the bundled demo case | `src/demo.rs` and `examples/demo-case/`; rewrite the JSON with the ignored test in `src/demo.rs` |
 | Publish a community collector or playbook | [plugins.md](plugins.md), templates under `examples/community/` |

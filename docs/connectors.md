@@ -106,12 +106,18 @@ Every imported source and finding is cited on the objects and links it produced.
 | Certificate | `x509-certificate` | SHA-256 in `hashes` |
 | Person / organization | `identity` | `identity_class` individual / organization |
 | Unknown with `stix_type=malware` | `malware` | |
-| Finding | `indicator` | Pattern from a cited entity, or `[file:name = 'title']` |
+| Location | `location` | |
+| Phone / other custom kinds | `x-osint-entity` | Custom SCO fallback |
+| Finding | `report` | `report_types: ["threat-report"]`; `object_refs` cite related exported entities when sources link them |
+| Note | `note` | Analyst notes |
 | Event with entity links | `observed-data` | `first_observed` / `last_observed` |
-| Relationship | `relationship` | `resolves_to` → `resolves-to`; others `related-to` plus `x_osint_relationship` |
+| Relationship | `relationship` | Id `relationship--<rel.id>`; `resolves_to` → `resolves-to`; others `related-to` plus `x_osint_relationship` |
 | TLP on the case or object | `marking-definition` + `object_marking_refs` | Official OASIS TLP UUIDs. Each SDO/SCO/relationship gets `max(case, entity)`. TLP:CLEAR maps to TLP:WHITE. TLP:AMBER+STRICT is a statement marking with `x_osint_marking`. Import restores object markings. |
+| Provenance / Admiralty / tags | `x_osint_provenance` / `x_osint_admiralty` / `x_osint_tags` | Provenance uses COL/EXT/ANL/AI badges. Redaction releases add counts-only `x_osint_redaction_manifest` on the bundle. |
 
-**Documented gaps (acceptable fidelity):** pages, notes, artifacts, jobs, proposals, resolution bags, audit, members, and per-source collector provenance do not have STIX equivalents. Re-import stores one `SourceKind::Stix` source with provenance `external` (ingest rule). `x_osint_kind` on observables and identities, `x_osint_relationship` on links, and `x_osint_marking` / `object_marking_refs` are restored; other `x_osint_*` properties stay in the JSON only. Absorbed resolution constituents are omitted (canonical only). Case-level TLP is not written onto the destination investigation row (objects carry the restriction).
+STIX object ids are deterministic `<stix-type>--<os-int-uuid>` (entity / finding / relationship ids). Absorbed resolution constituents are omitted. Export also accepts `--max-marking` / `--as-of` via the shared `src/export/` pipeline (same as GraphML/CSV/HTML).
+
+**Documented gaps (acceptable fidelity):** pages, artifacts, jobs, proposals, resolution bags, audit, members, and per-source collector provenance do not have first-class STIX equivalents. Re-import stores one `SourceKind::Stix` source with provenance `external` (ingest rule); exported `report` / `note` SDOs are not rehydrated as findings/notes today. `x_osint_kind` on observables and identities, `x_osint_relationship` on links, and `x_osint_marking` / `object_marking_refs` are restored; other `x_osint_*` properties stay in the JSON only. Case-level TLP is not written onto the destination investigation row (objects carry the restriction).
 
 Sample fixtures: [`tests/fixtures/ingest/`](../tests/fixtures/ingest/).
 
