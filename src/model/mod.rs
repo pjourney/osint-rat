@@ -66,6 +66,7 @@ pub mod proposal_studio;
 pub mod query_builder;
 pub mod redaction;
 pub mod relationship;
+pub mod relationship_studio;
 pub mod resolution;
 pub mod resolution_studio;
 pub mod schema;
@@ -388,6 +389,16 @@ pub use redaction::{
     redact_investigation,
 };
 pub use relationship::{Relationship, kinds as relation, normalize_relationship_kind};
+pub use relationship_studio::{
+    AdjacencyMatrixCell, DEFAULT_RELATIONSHIP_STUDIO_LIMIT, HIGH_CONFIDENCE_UNCORROBORATED,
+    MAX_RELATIONSHIP_STUDIO_LIMIT, MAX_RELATIONSHIP_STUDIO_QUERY_LEN,
+    MIN_RELATIONSHIP_STUDIO_LIMIT, RelationshipAdjacencyMatrix, RelationshipIntelRow,
+    RelationshipKindCount, RelationshipProvenanceCount, RelationshipStudioError,
+    RelationshipStudioProvenance, RelationshipStudioRequest, RelationshipStudioRisk,
+    RelationshipStudioSpec, RelationshipStudioSummary, RelationshipStudioView,
+    build_relationship_studio, relationship_studio_json_for_leak_check,
+    validate_relationship_studio_spec,
+};
 pub use resolution::{
     AbsorbedEntitySnapshot, EntityMergeRecord, EntityMergeStatus, EntityPair, EntityPairError,
     LABEL_WRITE_KEY, MatchEvidence, NOTES_WRITE_KEY, PropertyWrite, RepointedMergeState,

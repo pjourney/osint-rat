@@ -559,6 +559,34 @@
         }
       }
     },
+    "/v1/investigations/{id}/relationships/studio": {
+      "get": {
+        "summary": "Relationship & Link Intelligence Matrix Studio (read-only)",
+        "description": "Applies marking_ceiling (alias max_marking) redaction first, then optional as_of / known_at, and assembles only post-redaction visible relationships whose both endpoints remain visible. Returns RelationshipStudioView with KPI summary, Entity-Kind x Entity-Kind adjacency heatmap, and ranked RelationshipIntelRow values. Filters and q search run after redaction so hidden edges or labels cannot be probed. provenance accepts collected,extracted,analyst,ai. risk accepts ai_only,uncorroborated,high_conf_uncorroborated,reciprocal,expired. min_confidence must be a finite number in 0.0..=1.0. q max 200 characters. limit default 200, allowed 1..=500. Unknown provenance/risk, invalid boolean, out-of-range min_confidence/limit, oversized q, invalid RFC3339, or invalid marking returns 400. Unknown investigation or investigation marking above the ceiling returns 404 without revealing hidden objects. Never writes SQLite.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "kind", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated relationship kinds" },
+          { "name": "source_kind", "in": "query", "schema": { "type": "string" } },
+          { "name": "target_kind", "in": "query", "schema": { "type": "string" } },
+          { "name": "provenance", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated collected,extracted,analyst,ai" },
+          { "name": "min_confidence", "in": "query", "schema": { "type": "number", "minimum": 0, "maximum": 1 } },
+          { "name": "uncorroborated_only", "in": "query", "schema": { "type": "boolean" } },
+          { "name": "risk", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated ai_only,uncorroborated,high_conf_uncorroborated,reciprocal,expired" },
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 200 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 200 } },
+          { "name": "marking_ceiling", "in": "query", "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "RelationshipStudioView with summary, adjacency heatmap, and TLP-safe relationship rows" },
+          "400": { "description": "Invalid provenance, risk, min_confidence, uncorroborated_only, q, limit, marking, or timestamp" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or investigation above ceiling" }
+        }
+      }
+    },
     "/v1/investigations/{id}/health/studio": {
       "get": {
         "summary": "Ontology Health, Quality & Coverage Diagnostics Studio (read-only)",

@@ -974,6 +974,7 @@ export type AppView =
   | "temporalReplay"
   | "health"
   | "bulkTriage"
+  | "relationships"
   | "blueprints"
   | "auditChain";
 
@@ -3933,6 +3934,96 @@ export interface HealthStudioQuery {
   stale_days?: number;
   severity?: string;
   category?: string;
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
+}
+
+export interface RelationshipKindCount {
+  kind: string;
+  count: number;
+}
+
+export interface RelationshipProvenanceCount {
+  provenance: string;
+  badge: string;
+  count: number;
+}
+
+export interface RelationshipStudioSummary {
+  total_relationships: number;
+  corroborated_count: number;
+  uncorroborated_count: number;
+  ai_only_count: number;
+  reciprocal_pair_count: number;
+  average_confidence: number;
+  by_kind: RelationshipKindCount[];
+  by_provenance: RelationshipProvenanceCount[];
+}
+
+export interface AdjacencyMatrixCell {
+  source_kind: string;
+  target_kind: string;
+  count: number;
+  corroborated_count: number;
+  ai_only_count: number;
+  avg_confidence: number;
+}
+
+export interface RelationshipAdjacencyMatrix {
+  kinds: string[];
+  cells: AdjacencyMatrixCell[];
+}
+
+export interface RelationshipIntelRow {
+  id: string;
+  kind: string;
+  source_id: string;
+  source_label: string;
+  source_kind: string;
+  target_id: string;
+  target_label: string;
+  target_kind: string;
+  provenance: string;
+  provenance_badge: string;
+  confidence: number;
+  marking: Marking | string;
+  valid_from?: string | null;
+  valid_until?: string | null;
+  created_at: string;
+  corroborating_evidence_count: number;
+  has_reciprocal: boolean;
+  risk_flags: string[];
+  rationale?: string | null;
+}
+
+export interface RelationshipStudioView {
+  investigation_id: string;
+  marking_ceiling?: Marking | null;
+  as_of?: string | null;
+  known_at?: string | null;
+  total_visible_relationships: number;
+  filtered_count: number;
+  truncated: boolean;
+  summary: RelationshipStudioSummary;
+  adjacency_matrix: RelationshipAdjacencyMatrix;
+  relationships: RelationshipIntelRow[];
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
+}
+
+export interface RelationshipStudioQuery {
+  as_of?: string;
+  known_at?: string;
+  kind?: string;
+  source_kind?: string;
+  target_kind?: string;
+  provenance?: string;
+  min_confidence?: string;
+  uncorroborated_only?: boolean;
+  risk?: string;
+  q?: string;
+  limit?: number;
   marking_ceiling?: Marking;
   max_marking?: Marking;
 }

@@ -92,6 +92,8 @@ import type {
   TemporalReplayView,
   HealthStudioQuery,
   OntologyHealthView,
+  RelationshipStudioQuery,
+  RelationshipStudioView,
   BulkTriageRequest,
   BulkTriageView,
   AuditStudioView,
@@ -1510,6 +1512,58 @@ export class ApiClient {
     const suffix = params.toString();
     return this.getJson<OntologyHealthView>(
       `/v1/investigations/${encodeURIComponent(id)}/health/studio${suffix ? `?${suffix}` : ""}`,
+      signal,
+    );
+  }
+
+  async getRelationshipStudio(
+    id: string,
+    query: RelationshipStudioQuery = {},
+    signal?: AbortSignal,
+  ): Promise<RelationshipStudioView> {
+    const params = new URLSearchParams();
+    if (query.as_of) {
+      params.set("as_of", query.as_of);
+    }
+    if (query.known_at) {
+      params.set("known_at", query.known_at);
+    }
+    if (query.kind) {
+      params.set("kind", query.kind);
+    }
+    if (query.source_kind) {
+      params.set("source_kind", query.source_kind);
+    }
+    if (query.target_kind) {
+      params.set("target_kind", query.target_kind);
+    }
+    if (query.provenance) {
+      params.set("provenance", query.provenance);
+    }
+    if (query.min_confidence) {
+      params.set("min_confidence", query.min_confidence);
+    }
+    if (query.uncorroborated_only) {
+      params.set("uncorroborated_only", "true");
+    }
+    if (query.risk) {
+      params.set("risk", query.risk);
+    }
+    if (query.q) {
+      params.set("q", query.q);
+    }
+    if (query.limit !== undefined) {
+      params.set("limit", String(query.limit));
+    }
+    if (query.marking_ceiling) {
+      params.set("marking_ceiling", query.marking_ceiling);
+    }
+    if (query.max_marking) {
+      params.set("max_marking", query.max_marking);
+    }
+    const suffix = params.toString();
+    return this.getJson<RelationshipStudioView>(
+      `/v1/investigations/${encodeURIComponent(id)}/relationships/studio${suffix ? `?${suffix}` : ""}`,
       signal,
     );
   }
