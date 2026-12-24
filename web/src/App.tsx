@@ -9,6 +9,7 @@ import type {
   Finding,
   GovernanceTab,
   InvestigationSummary,
+  Marking,
   ObjectExplorerView,
   Proposal,
   Relationship,
@@ -30,38 +31,40 @@ import {
   reduceChord,
   type ChordState,
 } from "./lib/shortcuts";
-import { AchCorroborationStudio } from "./features/ach";
 import {
   AuthoringModals,
   type AuthoringKind,
   type RelationshipPrefill,
 } from "./features/authoring";
-import { SnapshotDeltaStudio } from "./features/snapshots";
-import { PlaybookStudio } from "./features/playbooks";
-import { CollectorStudio } from "./features/collectors";
-import { DossierComposer } from "./features/dossier";
-import { BriefingStudioView } from "./features/briefing";
-import { GovernanceStudio } from "./features/governance";
-import { GeoMapStudio } from "./features/geo";
-import { GraphWorkbench } from "./features/graph";
 import type { OverlayFlags } from "./features/graph";
-import { IntelWorkbench } from "./features/intel";
-import { OqlStudio } from "./features/oql";
-import { pendingCount, ProposalStudio } from "./features/proposals";
-import { ResolutionStudio } from "./features/resolution";
+import { pendingCount } from "./features/proposals";
 import { resolvePreferredCaseId } from "./lib/caseSelection";
-import { CaseTimelineStudio } from "./features/timeline";
-import { StixInteropStudio } from "./features/stix";
-import { CaseArchiveStudio } from "./features/cases";
-import { ViewsStudio } from "./features/views";
+import { type MissionControlDeepLink } from "./features/operations";
 import {
-  MissionControlView,
-  type MissionControlDeepLink,
-} from "./features/operations";
-import { TriadWorkspace } from "./features/triad";
-import { AuditView } from "./views/AuditView";
-import { OntologyView } from "./views/OntologyView";
-import { OverviewView } from "./views/OverviewView";
+  FALLBACK_LAYOUT_PRESETS,
+  StudioCanvas,
+  WorkbenchSplitLayout,
+  WorkbenchToolbar,
+  activeSelectedEntityId,
+  applyLayoutPreset,
+  applyParsedWorkbenchSearch,
+  closeSplit,
+  createInitialSplitState,
+  navigateFocusedPane,
+  parseWorkbenchSearch,
+  recommendedPreset,
+  selectEntityInPane,
+  selectedEntityForPane,
+  setPrimaryView,
+  setSecondaryView,
+  setSyncSelection,
+  swapPanes,
+  toggleSplit,
+  writeWorkbenchSearch,
+  type SplitPaneId,
+  type SplitWorkbenchState,
+  type WorkbenchLayoutPreset,
+} from "./features/workbench";
 
 type CaseBundle = {
   entities: Entity[];
@@ -85,6 +88,32 @@ const EMPTY_BUNDLE: CaseBundle = {
   proposals: [],
 };
 
+const INSPECTOR_VIEWS: ReadonlySet<AppView> = new Set([
+  "ontology",
+  "workspace",
+  "timeline",
+  "graph",
+  "map",
+  "triad",
+  "ach",
+  "oql",
+  "intel",
+  "dossier",
+  "briefing",
+  "snapshots",
+  "playbooks",
+  "proposals",
+  "resolution",
+  "governance",
+]);
+
+function ceilingFromCase(marking: Marking | undefined): Marking {
+  if (!marking || marking === "unmarked") {
+    return "tlp:clear";
+  }
+  return marking;
+}
+
 export default function App() {
   const [client, setClient] = useState<ApiClient | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
@@ -93,7 +122,12 @@ export default function App() {
   const [defaultCase, setDefaultCase] = useState<string | null>(null);
   const [cases, setCases] = useState<InvestigationSummary[]>([]);
   const [activeCaseId, setActiveCaseId] = useState<string | null>(null);
-  const [view, setView] = useState<AppView>("workspace");
+  const [split, setSplit] = useState<SplitWorkbenchState>(() =>
+    applyParsedWorkbenchSearch(
+      createInitialSplitState("workspace"),
+      parseWorkbenchSearch(typeof window === "undefined" ? "" : window.location.search),
+    ),
+  );
   const [bundle, setBundle] = useState<CaseBundle>(EMPTY_BUNDLE);
   const [verify, setVerify] = useState<AuditVerifyReport | null>(null);
   const [apiOk, setApiOk] = useState<boolean | null>(null);
@@ -101,7 +135,6 @@ export default function App() {
   const closePalette = useCallback(() => {
     setPaletteOpen(false);
   }, []);
-  const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null);
   const [explorer, setExplorer] = useState<ObjectExplorerView | null>(null);
   const [neighborhood, setNeighborhood] = useState<SearchAroundView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -128,12 +161,31 @@ export default function App() {
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
   const [chordState, setChordState] = useState<ChordState>(() => createChordState());
   const [chordNow, setChordNow] = useState(() => Date.now());
+  const [maxMarking, setMaxMarking] = useState<Marking>("tlp:clear");
+  const [asOf, setAsOf] = useState("");
+  const [knownAt, setKnownAt] = useState("");
+  const [layoutPresets, setLayoutPresets] = useState<WorkbenchLayoutPreset[]>(FALLBACK_LAYOUT_PRESETS);
   const chordStateRef = useRef(chordState);
   const shortcutHelpOpenRef = useRef(shortcutHelpOpen);
   const paletteOpenRef = useRef(paletteOpen);
+  const splitRef = useRef(split);
+  const layoutPresetsRef = useRef(layoutPresets);
   chordStateRef.current = chordState;
   shortcutHelpOpenRef.current = shortcutHelpOpen;
   paletteOpenRef.current = paletteOpen;
+  splitRef.current = split;
+  layoutPresetsRef.current = layoutPresets;
+
+  const view = split.primaryView;
+  const selectedEntityId = activeSelectedEntityId(split);
+
+  const setView = useCallback((next: AppView) => {
+    setSplit((current) => navigateFocusedPane(current, next));
+  }, []);
+
+  const setSelectedEntityId = useCallback((entityId: string | null) => {
+    setSplit((current) => selectEntityInPane(current, current.activePane, entityId));
+  }, []);
 
   const connectWithToken = useCallback(async (token: string, preferredCase: string | null) => {
     const next = new ApiClient({ token });
@@ -274,6 +326,58 @@ export default function App() {
     };
   }, [activeCaseId, bundle.entities, client, selectedEntityId]);
 
+  const activeInvestigation = useMemo(
+    () => cases.find((item) => item.investigation.id === activeCaseId)?.investigation ?? null,
+    [activeCaseId, cases],
+  );
+
+  useEffect(() => {
+    if (!activeInvestigation) {
+      return;
+    }
+    setMaxMarking(ceilingFromCase(activeInvestigation.marking));
+  }, [activeInvestigation]);
+
+  useEffect(() => {
+    if (!client || !activeCaseId) {
+      setLayoutPresets(FALLBACK_LAYOUT_PRESETS);
+      return;
+    }
+    let cancelled = false;
+    void client
+      .getWorkbenchLayouts(activeCaseId, {
+        maxMarking,
+        asOf: asOf.trim() || undefined,
+        knownAt: knownAt.trim() || undefined,
+      })
+      .then((payload) => {
+        if (!cancelled) {
+          setLayoutPresets(payload.presets);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLayoutPresets(FALLBACK_LAYOUT_PRESETS);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCaseId, asOf, client, knownAt, maxMarking]);
+
+  useEffect(() => {
+    writeWorkbenchSearch(split, { caseId: activeCaseId });
+  }, [activeCaseId, split]);
+
+  const applyRecommendedPreset = useCallback(() => {
+    const preset = recommendedPreset(layoutPresetsRef.current);
+    if (!preset) {
+      setSplit((current) => toggleSplit(current));
+      return;
+    }
+    setSplit((current) => applyLayoutPreset(current, preset));
+  }, []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
@@ -311,7 +415,16 @@ export default function App() {
         event.preventDefault();
       }
       if (result.action.type === "navigate") {
-        setView(result.action.view);
+        const nextView = result.action.view;
+        setSplit((current) => navigateFocusedPane(current, nextView));
+      } else if (result.action.type === "toggleSplit") {
+        setSplit((current) => toggleSplit(current));
+      } else if (result.action.type === "openSplitPreset") {
+        if (splitRef.current.splitEnabled) {
+          setSplit((current) => toggleSplit(current));
+        } else {
+          applyRecommendedPreset();
+        }
       } else if (result.action.type === "toggleHelp") {
         setShortcutHelpOpen((open) => !open);
       } else if (result.action.type === "closeHelp") {
@@ -320,7 +433,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [applyRecommendedPreset]);
 
   useEffect(() => {
     if (chordState.prefix === null || chordState.startedAt === null) {
@@ -340,11 +453,6 @@ export default function App() {
 
   const pendingChord = pendingChordLabel(chordState, chordNow);
 
-  const activeInvestigation = useMemo(
-    () => cases.find((item) => item.investigation.id === activeCaseId)?.investigation ?? null,
-    [activeCaseId, cases],
-  );
-
   const selectedEntity = useMemo(
     () => bundle.entities.find((entity) => entity.id === selectedEntityId) ?? null,
     [bundle.entities, selectedEntityId],
@@ -353,28 +461,14 @@ export default function App() {
   const pendingProposals = pendingCount(bundle.proposals);
 
   const inspectorOpen =
+    !split.splitEnabled &&
     selectedEntityId !== null &&
-    (view === "ontology" ||
-      view === "workspace" ||
-      view === "timeline" ||
-      view === "graph" ||
-      view === "map" ||
-      view === "triad" ||
-      view === "ach" ||
-      view === "oql" ||
-      view === "intel" ||
-      view === "dossier" ||
-      view === "briefing" ||
-      view === "snapshots" ||
-      view === "playbooks" ||
-      view === "proposals" ||
-      view === "resolution" ||
-      view === "governance");
+    INSPECTOR_VIEWS.has(split.primaryView);
 
   const openGovernanceTab = useCallback((tab: GovernanceTab) => {
     setGovernanceTab(tab);
     setGovernanceTabToken((value) => value + 1);
-    setView("governance");
+    setSplit((current) => navigateFocusedPane(current, "governance"));
   }, []);
 
   const openMissionCase = useCallback(
@@ -384,7 +478,7 @@ export default function App() {
         openGovernanceTab(link.tab);
         return;
       }
-      setView(link.view);
+      setSplit((current) => setPrimaryView(current, link.view));
     },
     [openGovernanceTab],
   );
@@ -438,7 +532,7 @@ export default function App() {
         },
       },
     ],
-    [],
+    [setView],
   );
 
   const governancePaletteActions = useMemo<PaletteItem[]>(
@@ -482,6 +576,33 @@ export default function App() {
     [openGovernanceTab],
   );
 
+  const workbenchPaletteActions = useMemo<PaletteItem[]>(() => {
+    const presets = layoutPresets.length > 0 ? layoutPresets : FALLBACK_LAYOUT_PRESETS;
+    return [
+      {
+        id: "workbench:toggle-split",
+        label: "Toggle Split Pane",
+        hint: "\\",
+        group: "Workbench",
+        run: () => setSplit((current) => toggleSplit(current)),
+      },
+      {
+        id: "workbench:swap-panes",
+        label: "Swap Split Panes",
+        hint: "split",
+        group: "Workbench",
+        run: () => setSplit((current) => swapPanes(current)),
+      },
+      ...presets.map((preset) => ({
+        id: `workbench:preset:${preset.id}`,
+        label: `Split: ${preset.label}`,
+        hint: preset.recommended ? "recommended" : preset.reason,
+        group: "Workbench",
+        run: () => setSplit((current) => applyLayoutPreset(current, preset)),
+      })),
+    ];
+  }, [layoutPresets]);
+
   const onPaletteSearchAll = useCallback(
     (query: string, signal: AbortSignal) => {
       if (!client) {
@@ -491,6 +612,101 @@ export default function App() {
     },
     [client],
   );
+
+  const paneCanvas = (pane: SplitPaneId) => {
+    if (!client) {
+      return null;
+    }
+    const paneView = pane === "primary" ? split.primaryView : split.secondaryView;
+    return (
+      <StudioCanvas
+        view={paneView}
+        client={client}
+        cases={cases}
+        activeCaseId={activeCaseId}
+        investigation={activeInvestigation}
+        bundle={bundle}
+        verify={verify}
+        selectedEntityId={selectedEntityForPane(split, pane)}
+        caseMarking={maxMarking}
+        compact={split.splitEnabled}
+        graphAsOf={asOf.trim() || graphAsOf}
+        pathSourceId={pathSourceId}
+        pathTargetId={pathTargetId}
+        egoDiffRequest={egoDiffRequest}
+        searchAroundRequest={searchAroundRequest}
+        oqlHighlightRequest={oqlHighlightRequest}
+        oqlPrefillQuery={oqlPrefillQuery}
+        oqlPrefillToken={oqlPrefillToken}
+        externalOverlayToggle={externalOverlayToggle}
+        fitRequestToken={fitRequestToken}
+        governanceTab={governanceTab}
+        governanceTabToken={governanceTabToken}
+        proposalReloadToken={proposalReloadToken}
+        loadError={pane === "primary" ? loadError : null}
+        onSelectEntity={(entityId) => {
+          setSplit((current) => selectEntityInPane({ ...current, activePane: pane }, pane, entityId));
+        }}
+        onChangeView={(next) => {
+          setSplit((current) =>
+            pane === "secondary" ? setSecondaryView(current, next) : setPrimaryView(current, next),
+          );
+        }}
+        onVerified={setVerify}
+        onActivateCase={(id) => {
+          setActiveCaseId(id);
+          setSplit((current) => selectEntityInPane(current, current.activePane, null));
+        }}
+        onCasesChanged={reloadCases}
+        onOpenMissionCase={openMissionCase}
+        onOpenGovernanceTab={openGovernanceTab}
+        onNewCase={() => setAuthoringKind("case")}
+        onPathSource={setPathSourceId}
+        onPathTarget={setPathTargetId}
+        onEgoDiffConsumed={() => setEgoDiffRequest(null)}
+        onSearchAroundConsumed={() => setSearchAroundRequest(null)}
+        onOqlHighlightConsumed={() => setOqlHighlightRequest(null)}
+        onExternalOverlayConsumed={() => setExternalOverlayToggle(null)}
+        onGraphAsOfConsumed={() => setGraphAsOf(null)}
+        onSearchAround={(entityId) => {
+          setSearchAroundRequest({ entityId });
+        }}
+        onHighlightInGraph={(entityIds) => {
+          if (entityIds.length === 0) {
+            return;
+          }
+          setSplit((current) =>
+            selectEntityInPane({ ...current, activePane: pane }, pane, entityIds[0] ?? null),
+          );
+          setSplit((current) =>
+            pane === "secondary" ? setSecondaryView(current, "graph") : setPrimaryView(current, "graph"),
+          );
+          setOqlHighlightRequest({ entityIds });
+          setFitRequestToken((value) => value + 1);
+        }}
+        onInspectGraphAsOf={(iso) => {
+          setGraphAsOf(iso);
+          setAsOf(iso);
+          setSplit((current) =>
+            pane === "secondary" ? setSecondaryView(current, "graph") : setPrimaryView(current, "graph"),
+          );
+        }}
+        onFitGraph={() => setFitRequestToken((value) => value + 1)}
+        onAuthoring={(kind, prefill) => {
+          setRelationshipPrefill(prefill ?? null);
+          setAuthoringKind(kind);
+        }}
+        onOqlPrefill={(query) => {
+          setOqlPrefillQuery(query);
+          setOqlPrefillToken((value) => value + 1);
+        }}
+        onRefreshCase={refreshActiveCase}
+        onEgoDiff={(entityId) => {
+          setEgoDiffRequest({ entityId });
+        }}
+      />
+    );
+  };
 
   if (bootError) {
     return (
@@ -531,7 +747,8 @@ export default function App() {
   return (
     <div className="flex h-full min-h-0">
       <LeftRail
-        active={view}
+        active={split.activePane === "secondary" ? split.secondaryView : split.primaryView}
+        secondaryActive={split.splitEnabled ? split.secondaryView : null}
         onSelect={setView}
         pendingProposalCount={pendingProposals}
       />
@@ -541,7 +758,7 @@ export default function App() {
           activeCaseId={activeCaseId}
           onCaseChange={(id) => {
             setActiveCaseId(id);
-            setSelectedEntityId(null);
+            setSplit((current) => selectEntityInPane(current, current.activePane, null));
           }}
           audit={verify}
           apiOk={apiOk}
@@ -554,417 +771,32 @@ export default function App() {
           pendingChord={pendingChord}
           onOpenShortcutHelp={() => setShortcutHelpOpen(true)}
         />
+        <WorkbenchToolbar
+          state={split}
+          presets={layoutPresets}
+          maxMarking={maxMarking}
+          asOf={asOf}
+          knownAt={knownAt}
+          onToggleSplit={() => setSplit((current) => toggleSplit(current))}
+          onApplyPreset={(preset) => setSplit((current) => applyLayoutPreset(current, preset))}
+          onSecondaryView={(next) => setSplit((current) => setSecondaryView(current, next))}
+          onToggleSync={() => setSplit((current) => setSyncSelection(current, !current.syncSelection))}
+          onSwap={() => setSplit((current) => swapPanes(current))}
+          onClose={() => setSplit((current) => closeSplit(current))}
+          onMaxMarking={setMaxMarking}
+          onAsOf={setAsOf}
+          onKnownAt={setKnownAt}
+        />
         <div className="flex min-h-0 flex-1">
-          <main className="min-w-0 flex-1" style={{ background: "transparent" }}>
-            {loadError && (
-              <div className="border-b px-4 py-2 text-[12px]" style={{ borderColor: "var(--border)", color: "var(--danger)" }}>
-                {loadError}
-              </div>
-            )}
-            {!activeInvestigation && view !== "mission" && view !== "cases" && view !== "collectors" && (
-              <div className="flex h-full flex-col items-center justify-center gap-3 text-[12px]" style={{ color: "var(--text-muted)" }}>
-                <div>No investigations found.</div>
-                <button
-                  type="button"
-                  className="rounded-[3px] border px-3 py-1.5"
-                  style={{ borderColor: "var(--accent)", color: "var(--accent)" }}
-                  onClick={() => setAuthoringKind("case")}
-                  data-testid="empty-new-case"
-                >
-                  + New Case
-                </button>
-              </div>
-            )}
-            {view === "mission" && (
-              <MissionControlView client={client} onOpenCase={openMissionCase} />
-            )}
-            {view === "collectors" && (
-              <CollectorStudio
-                client={client}
-                caseId={activeInvestigation?.id ?? null}
-                caseMarking={activeInvestigation?.marking}
-                onOpenPlaybooks={() => {
-                  setView("playbooks");
-                }}
-              />
-            )}
-            {view === "cases" && (
-              <CaseArchiveStudio
-                client={client}
-                cases={cases}
-                activeCaseId={activeCaseId}
-                caseMarking={activeInvestigation?.marking}
-                onActivateCase={(id) => {
-                  setActiveCaseId(id);
-                  setSelectedEntityId(null);
-                }}
-                onCasesChanged={reloadCases}
-              />
-            )}
-            {activeInvestigation && view === "workspace" && (
-              <OverviewView
-                client={client}
-                investigation={activeInvestigation}
-                entities={bundle.entities}
-                relationships={bundle.relationships}
-                sourcesCount={bundle.sources.length}
-                findings={bundle.findings}
-                eventsCount={bundle.events.length}
-                hypothesesCount={bundle.hypothesesCount}
-                audit={bundle.audit}
-                verify={verify}
-                onVerified={setVerify}
-                onOpenOntology={() => setView("ontology")}
-                onOpenAudit={() => setView("audit")}
-              />
-            )}
-            {activeInvestigation && view === "ontology" && (
-              <OntologyView
-                client={client}
-                caseId={activeInvestigation.id}
-                entities={bundle.entities}
-                relationships={bundle.relationships}
-                sources={bundle.sources}
-                findings={bundle.findings}
-                events={bundle.events}
-                selectedEntityId={selectedEntityId}
-                onSelectEntity={setSelectedEntityId}
-              />
-            )}
-            {activeInvestigation && view === "timeline" && (
-              <CaseTimelineStudio
-                client={client}
-                caseId={activeInvestigation.id}
-                caseMarking={activeInvestigation.marking}
-                entities={bundle.entities}
-                onSelectEntity={setSelectedEntityId}
-                onOpenInGraph={(entityId) => {
-                  setSelectedEntityId(entityId);
-                  setView("graph");
-                  setSearchAroundRequest({ entityId });
-                  setFitRequestToken((value) => value + 1);
-                }}
-                onHighlightInGraph={(entityIds) => {
-                  if (entityIds.length === 0) {
-                    return;
-                  }
-                  setSelectedEntityId(entityIds[0] ?? null);
-                  setView("graph");
-                  setOqlHighlightRequest({ entityIds });
-                  setFitRequestToken((value) => value + 1);
-                }}
-                onInspectGraphAsOf={(iso) => {
-                  setGraphAsOf(iso);
-                  setView("graph");
-                }}
-              />
-            )}
-            {activeInvestigation && view === "audit" && (
-              <AuditView
-                entries={bundle.audit}
-                verify={verify}
-                onVerify={async () => {
-                  const report = await client.verifyAudit(activeInvestigation.id);
-                  setVerify(report);
-                }}
-              />
-            )}
-            {activeInvestigation && view === "graph" && (
-              <GraphWorkbench
-                client={client}
-                caseId={activeInvestigation.id}
-                caseName={activeInvestigation.name}
-                caseMarking={activeInvestigation.marking}
-                entities={bundle.entities}
-                relationships={bundle.relationships}
-                events={bundle.events}
-                selectedEntityId={selectedEntityId}
-                onSelectEntity={setSelectedEntityId}
-                pathSourceId={pathSourceId}
-                pathTargetId={pathTargetId}
-                onPathSource={setPathSourceId}
-                onPathTarget={setPathTargetId}
-                egoDiffRequest={egoDiffRequest}
-                onEgoDiffRequestConsumed={() => setEgoDiffRequest(null)}
-                searchAroundRequest={searchAroundRequest}
-                onSearchAroundRequestConsumed={() => setSearchAroundRequest(null)}
-                oqlHighlightRequest={oqlHighlightRequest}
-                onOqlHighlightRequestConsumed={() => setOqlHighlightRequest(null)}
-                externalOverlayToggle={externalOverlayToggle}
-                onExternalOverlayToggleConsumed={() => setExternalOverlayToggle(null)}
-                fitRequestToken={fitRequestToken}
-                initialAsOf={graphAsOf}
-                onInitialAsOfConsumed={() => setGraphAsOf(null)}
-                onAddEntity={() => setAuthoringKind("entity")}
-                onAddRelationship={() => {
-                  setRelationshipPrefill(null);
-                  setAuthoringKind("relationship");
-                }}
-                onAuthorSuggestedLink={(request) => {
-                  setRelationshipPrefill({
-                    fromId: request.fromId,
-                    toId: request.toId,
-                    provenance: request.provenance,
-                  });
-                  setAuthoringKind("relationship");
-                }}
-                onOpenObjectExplorer={(entityId) => {
-                  setSelectedEntityId(entityId);
-                  setView("ontology");
-                }}
-                onOpenTimeline={(entityId) => {
-                  setSelectedEntityId(entityId);
-                  setView("timeline");
-                }}
-              />
-            )}
-            {activeInvestigation && view === "map" && (
-              <GeoMapStudio
-                client={client}
-                caseId={activeInvestigation.id}
-                caseMarking={activeInvestigation.marking}
-                onOpenInspector={(entityId) => {
-                  setSelectedEntityId(entityId);
-                }}
-                onFocusInGraph={(entityId) => {
-                  setSelectedEntityId(entityId);
-                  setView("graph");
-                  setSearchAroundRequest({ entityId });
-                  setFitRequestToken((value) => value + 1);
-                }}
-              />
-            )}
-            {activeInvestigation && view === "triad" && (
-              <TriadWorkspace
-                client={client}
-                caseId={activeInvestigation.id}
-                caseName={activeInvestigation.name}
-                caseMarking={activeInvestigation.marking}
-                entities={bundle.entities}
-                relationships={bundle.relationships}
-                events={bundle.events}
-                findings={bundle.findings}
-                sources={bundle.sources}
-                onSelectEntity={setSelectedEntityId}
-                onExpandView={(next) => {
-                  setView(next);
-                  if (next === "graph" && selectedEntityId) {
-                    setSearchAroundRequest({ entityId: selectedEntityId });
-                    setFitRequestToken((value) => value + 1);
-                  }
-                }}
-              />
-            )}
-            {activeInvestigation && view === "ach" && (
-              <AchCorroborationStudio
-                client={client}
-                caseId={activeInvestigation.id}
-                caseMarking={activeInvestigation.marking}
-                entities={bundle.entities}
-                sources={bundle.sources}
-                findings={bundle.findings}
-                events={bundle.events}
-                onSelectEntity={setSelectedEntityId}
-                onOpenInGraph={(entityId) => {
-                  setSelectedEntityId(entityId);
-                  setView("graph");
-                  setSearchAroundRequest({ entityId });
-                  setFitRequestToken((value) => value + 1);
-                }}
-              />
-            )}
-            {activeInvestigation && view === "oql" && (
-              <OqlStudio
-                client={client}
-                caseId={activeInvestigation.id}
-                entities={bundle.entities}
-                initialQuery={oqlPrefillQuery}
-                initialQueryToken={oqlPrefillToken}
-                onSelectEntity={setSelectedEntityId}
-                onOpenInGraph={(entityId) => {
-                  setSelectedEntityId(entityId);
-                  setView("graph");
-                  setSearchAroundRequest({ entityId });
-                  setFitRequestToken((value) => value + 1);
-                }}
-                onHighlightInGraph={(entityIds) => {
-                  if (entityIds.length === 0) {
-                    return;
-                  }
-                  setSelectedEntityId(entityIds[0] ?? null);
-                  setView("graph");
-                  setOqlHighlightRequest({ entityIds });
-                  setFitRequestToken((value) => value + 1);
-                }}
-              />
-            )}
-            {activeInvestigation && view === "intel" && (
-              <IntelWorkbench
-                client={client}
-                caseId={activeInvestigation.id}
-                entities={bundle.entities}
-                caseMarking={activeInvestigation.marking}
-                onSelectEntity={setSelectedEntityId}
-                onJumpToEntity={({ investigationId, entityId }) => {
-                  setActiveCaseId(investigationId);
-                  setSelectedEntityId(entityId);
-                  setView("ontology");
-                }}
-                onOpenInGraph={(entityId) => {
-                  setSelectedEntityId(entityId);
-                  setView("graph");
-                  setSearchAroundRequest({ entityId });
-                }}
-                onHighlightInGraph={(entityIds) => {
-                  if (entityIds.length === 0) {
-                    return;
-                  }
-                  setSelectedEntityId(entityIds[0] ?? null);
-                  setView("graph");
-                  setOqlHighlightRequest({ entityIds });
-                  setFitRequestToken((value) => value + 1);
-                }}
-                onOpenHypotheses={() => {
-                  setView("ach");
-                }}
-              />
-            )}
-            {activeInvestigation && view === "dossier" && (
-              <DossierComposer
-                client={client}
-                caseId={activeInvestigation.id}
-                caseName={activeInvestigation.name}
-                caseMarking={activeInvestigation.marking}
-                caseUpdatedAt={activeInvestigation.updated_at}
-                entities={bundle.entities}
-                findings={bundle.findings}
-                events={bundle.events}
-                sources={bundle.sources}
-                verify={verify}
-                onSelectEntity={setSelectedEntityId}
-              />
-            )}
-            {activeInvestigation && view === "briefing" && (
-              <BriefingStudioView
-                client={client}
-                caseId={activeInvestigation.id}
-                caseName={activeInvestigation.name}
-                caseMarking={activeInvestigation.marking}
-                entities={bundle.entities}
-                onSelectEntity={setSelectedEntityId}
-              />
-            )}
-            {activeInvestigation && view === "snapshots" && (
-              <SnapshotDeltaStudio
-                client={client}
-                caseId={activeInvestigation.id}
-                caseMarking={activeInvestigation.marking}
-                onSelectEntity={setSelectedEntityId}
-                onOpenInGraph={(entityId) => {
-                  setSelectedEntityId(entityId);
-                  setView("graph");
-                  setSearchAroundRequest({ entityId });
-                }}
-              />
-            )}
-            {activeInvestigation && view === "playbooks" && (
-              <PlaybookStudio
-                client={client}
-                caseId={activeInvestigation.id}
-                caseMarking={activeInvestigation.marking}
-                entities={bundle.entities}
-                onSelectEntity={setSelectedEntityId}
-                onOpenInGraph={(entityId) => {
-                  setSelectedEntityId(entityId);
-                  setView("graph");
-                  setSearchAroundRequest({ entityId });
-                }}
-              />
-            )}
-            {activeInvestigation && view === "resolution" && (
-              <ResolutionStudio
-                client={client}
-                caseId={activeInvestigation.id}
-                caseMarking={activeInvestigation.marking}
-                onSelectEntity={setSelectedEntityId}
-                onOpenInGraph={(entityId) => {
-                  setSelectedEntityId(entityId);
-                  setView("graph");
-                  setSearchAroundRequest({ entityId });
-                }}
-                onOpenMergeLedger={() => openGovernanceTab("merges")}
-              />
-            )}
-            {activeInvestigation && view === "proposals" && (
-              <ProposalStudio
-                client={client}
-                caseId={activeInvestigation.id}
-                caseMarking={activeInvestigation.marking}
-                refreshToken={proposalReloadToken}
-                onChanged={refreshActiveCase}
-                onSelectEntity={setSelectedEntityId}
-                onOpenInGraph={(entityId) => {
-                  setSelectedEntityId(entityId);
-                  setView("graph");
-                  setSearchAroundRequest({ entityId });
-                }}
-              />
-            )}
-            {activeInvestigation && view === "views" && (
-              <ViewsStudio
-                client={client}
-                caseId={activeInvestigation.id}
-                caseMarking={activeInvestigation.marking}
-                onSelectEntity={setSelectedEntityId}
-                onOpenInGraph={(entityId) => {
-                  setSelectedEntityId(entityId);
-                  setView("graph");
-                  setSearchAroundRequest({ entityId });
-                  setFitRequestToken((value) => value + 1);
-                }}
-                onHighlightInGraph={(entityIds) => {
-                  if (entityIds.length === 0) {
-                    return;
-                  }
-                  setSelectedEntityId(entityIds[0] ?? null);
-                  setView("graph");
-                  setOqlHighlightRequest({ entityIds });
-                  setFitRequestToken((value) => value + 1);
-                }}
-                onOpenInOql={(query) => {
-                  setOqlPrefillQuery(query);
-                  setOqlPrefillToken((value) => value + 1);
-                  setView("oql");
-                }}
-                onOpenTimeline={() => {
-                  setView("timeline");
-                }}
-              />
-            )}
-            {activeInvestigation && view === "stix" && (
-              <StixInteropStudio
-                client={client}
-                caseId={activeInvestigation.id}
-                caseMarking={activeInvestigation.marking}
-                onSelectEntity={setSelectedEntityId}
-                onOpenInGraph={(entityId) => {
-                  setSelectedEntityId(entityId);
-                  setView("graph");
-                  setSearchAroundRequest({ entityId });
-                }}
-              />
-            )}
-            {activeInvestigation && view === "governance" && (
-              <GovernanceStudio
-                client={client}
-                caseId={activeInvestigation.id}
-                caseName={activeInvestigation.name}
-                caseMarking={activeInvestigation.marking}
-                onSelectEntity={setSelectedEntityId}
-                initialTab={governanceTab}
-                tabRequestToken={governanceTabToken}
-              />
-            )}
+          <main className="flex min-w-0 flex-1 flex-col" style={{ background: "transparent" }}>
+            <WorkbenchSplitLayout
+              state={split}
+              onStateChange={setSplit}
+              onSwap={() => setSplit((current) => swapPanes(current))}
+              onClose={() => setSplit((current) => closeSplit(current))}
+              primary={paneCanvas("primary")}
+              secondary={paneCanvas("secondary")}
+            />
           </main>
           <EntityInspector
             open={inspectorOpen}
@@ -1029,17 +861,19 @@ export default function App() {
         onNavigate={setView}
         onSelectCase={(id) => {
           setActiveCaseId(id);
-          setSelectedEntityId(null);
+          setSplit((current) => selectEntityInPane(current, current.activePane, null));
         }}
         searchAll={onPaletteSearchAll}
         onSelectGlobalHit={(hit) => {
           const next = resolveGlobalHitNavigation(hit);
           setActiveCaseId(next.caseId);
-          setSelectedEntityId(next.selectedEntityId);
-          setView(next.view);
+          setSplit((current) =>
+            selectEntityInPane(setPrimaryView(current, next.view), "primary", next.selectedEntityId),
+          );
         }}
         graphActions={graphPaletteActions}
         governanceActions={governancePaletteActions}
+        workbenchActions={workbenchPaletteActions}
       />
 
       <AuthoringModals

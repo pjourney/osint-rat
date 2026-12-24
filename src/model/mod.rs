@@ -66,6 +66,7 @@ pub mod time;
 pub mod timeline;
 pub mod views_studio;
 pub mod watch;
+pub mod workbench;
 pub mod workspace;
 
 pub use admiralty::{
@@ -335,5 +336,10 @@ pub use views_studio::{
 pub use watch::{
     Alert, AlertStatus, MAX_WATCH_RULE_NAME_LEN, WatchCondition, WatchEvaluationReport, WatchRule,
     WatchSeverity, alert_fingerprint, evaluate_watches, normalize_rule_name,
+};
+pub use workbench::{
+    DEFAULT_PRESET_SPLIT_RATIO, REDACTED_CASE_NAME, WorkbenchCaseSignals, WorkbenchLayoutPreset,
+    WorkbenchLayoutsOptions, WorkbenchLayoutsView, build_workbench_layouts,
+    layouts_json_for_leak_check,
 };
 pub use workspace::{InvestigationData, PageEntityLink, Workspace, WorkspaceDelta};

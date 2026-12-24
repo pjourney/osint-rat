@@ -20,6 +20,7 @@ type Props = {
   onSelectGlobalHit: (hit: GlobalSearchHit) => void;
   graphActions?: PaletteItem[];
   governanceActions?: PaletteItem[];
+  workbenchActions?: PaletteItem[];
 };
 
 const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
@@ -72,6 +73,7 @@ export function CommandPalette({
   onSelectGlobalHit,
   graphActions = [],
   governanceActions = [],
+  workbenchActions = [],
 }: Props) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -117,6 +119,13 @@ export function CommandPalette({
           onClose();
         },
       })),
+      ...workbenchActions.map((action) => ({
+        ...action,
+        run: () => {
+          action.run();
+          onClose();
+        },
+      })),
     ];
     if (!q) {
       return base;
@@ -126,6 +135,7 @@ export function CommandPalette({
     cases,
     governanceActions,
     graphActions,
+    workbenchActions,
     onClose,
     onNavigate,
     onSelectCase,

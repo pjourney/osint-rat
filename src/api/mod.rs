@@ -49,16 +49,16 @@ use crate::model::{
     StixPreviewReport, StructuredIngestFormat, StructuredIngestOptions, TemporalAxis,
     TemporalQuery, TimelineOrder, Timestamp, ViewsStudioOptions, ViewsStudioPreview,
     ViewsStudioView, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity,
-    WorkbenchAxis, WorkbenchRedactionSummary, Workspace, ach_matrix, analyze_corroboration_as_of,
-    build_ingest_batch, build_stix_import_batch, build_stix_preview, bundle_payload_text,
-    lock_stix_import_provenance, materialize_geo_studio_as_of, parse_collector_studio_kind,
-    parse_geo_studio_radius_km, parse_ingest_provenance, parse_min_confidence,
-    parse_provenance_csv, parse_resolution_studio_entity_kind, parse_resolution_studio_min_score,
-    parse_timeline_limit, parse_tracks_csv, parse_views_studio_kind, parse_workbench_hops,
-    parse_workbench_kinds, parse_workbench_path_pair, parse_workbench_predicates,
-    parse_workbench_provenances, plan_stix_import, plan_structured_ingest, redact_investigation,
-    snapshot_as_of, validate_investigation_schema, validate_schema_definition,
-    validate_stix21_bundle,
+    WorkbenchAxis, WorkbenchLayoutsOptions, WorkbenchLayoutsView, WorkbenchRedactionSummary,
+    Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
+    build_stix_import_batch, build_stix_preview, bundle_payload_text, lock_stix_import_provenance,
+    materialize_geo_studio_as_of, parse_collector_studio_kind, parse_geo_studio_radius_km,
+    parse_ingest_provenance, parse_min_confidence, parse_provenance_csv,
+    parse_resolution_studio_entity_kind, parse_resolution_studio_min_score, parse_timeline_limit,
+    parse_tracks_csv, parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
+    parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
+    plan_stix_import, plan_structured_ingest, redact_investigation, snapshot_as_of,
+    validate_investigation_schema, validate_schema_definition, validate_stix21_bundle,
 };
 use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, archive_export_preview_view,
@@ -77,7 +77,7 @@ use crate::query::{
     resolution_suggestion_views, run_oql_view, schema_conformance_view, search_all_cases_view,
     search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
     unmerge_entities_result, validate_sidecar_manifest_view, views_studio_error_is_not_found,
-    views_studio_preview, views_studio_view,
+    views_studio_preview, views_studio_view, workbench_layouts_view,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -406,6 +406,10 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/views/studio",
             get(views_studio_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/workbench/layouts",
+            get(workbench_layouts_handler),
         )
         .route(
             "/v1/investigations/{id}/views/{name}/run",
@@ -3105,6 +3109,51 @@ async fn views_studio_handler(
         known_at,
     };
     Ok(Json(views_studio_view(&data, &options)))
+}
+
+#[derive(Debug, Deserialize)]
+struct WorkbenchLayoutsQuery {
+    max_marking: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+}
+
+async fn workbench_layouts_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<WorkbenchLayoutsQuery>,
+) -> ApiResult<Json<WorkbenchLayoutsView>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let max_marking = parse_optional_ceiling_marking(query.max_marking.as_deref())?;
+    let as_of = query
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    if known_at.is_some() && as_of.is_none() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "known_at requires as_of"
+        )));
+    }
+    let options = WorkbenchLayoutsOptions {
+        max_marking,
+        as_of,
+        known_at,
+    };
+    Ok(Json(workbench_layouts_view(&data, &options)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -11380,5 +11429,152 @@ mod tests {
             .find(|row| row["id"] == "dns")
             .expect("dns");
         assert_eq!(dns["snapshot_count"], 1);
+    }
+
+    #[tokio::test]
+    async fn workbench_layouts_are_deterministic_and_tlp_redacted() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Workbench Layouts", "")
+            .expect("case");
+        store
+            .set_marking(investigation.id, Marking::Unmarked)
+            .expect("mark unmarked");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let source = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let clear = batch.entity(EntityKind::Domain, "clear.example", Some(source));
+        let secret = batch.entity(EntityKind::Domain, "secret-red.example", Some(source));
+        batch.annotate(&clear, "marking", "tlp:clear");
+        batch.annotate(&clear, "lat", "40.7");
+        batch.annotate(&clear, "lon", "-74.0");
+        batch.annotate(&secret, "marking", "tlp:red");
+        store.apply_batch(context, &batch).expect("apply");
+        store
+            .add_hypothesis(
+                investigation.id,
+                "clear hypothesis",
+                "",
+                Marking::TlpClear,
+                Provenance::Analyst,
+            )
+            .expect("clear hypothesis");
+        store
+            .add_hypothesis(
+                investigation.id,
+                "classified-red-hypothesis",
+                "",
+                Marking::TlpRed,
+                Provenance::Analyst,
+            )
+            .expect("red hypothesis");
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let open = client
+            .get(format!("{base}/v1/investigations/{id}/workbench/layouts"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("layouts");
+        assert_eq!(open.status(), reqwest::StatusCode::OK);
+        let open_body: serde_json::Value =
+            serde_json::from_slice(&open.bytes().await.expect("bytes")).expect("json");
+        let preset_ids: Vec<&str> = open_body["presets"]
+            .as_array()
+            .expect("presets")
+            .iter()
+            .map(|preset| preset["id"].as_str().expect("id"))
+            .collect();
+        assert_eq!(
+            preset_ids,
+            vec![
+                "graph-explorer",
+                "graph-timeline",
+                "geo-pol",
+                "oql-graph",
+                "ach-evidence",
+                "triage-proposals",
+                "resolution-merges",
+            ]
+        );
+        assert_eq!(open_body["case_signals"]["entities"], 2);
+        assert_eq!(open_body["passive_only"], true);
+
+        let redacted = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/workbench/layouts?max_marking=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("redacted layouts");
+        assert_eq!(redacted.status(), reqwest::StatusCode::OK);
+        let redacted_bytes = redacted.bytes().await.expect("bytes");
+        let encoded = String::from_utf8_lossy(&redacted_bytes);
+        assert!(!encoded.contains("secret-red.example"));
+        assert!(!encoded.contains("classified-red-hypothesis"));
+        let redacted_body: serde_json::Value =
+            serde_json::from_slice(&redacted_bytes).expect("json");
+        assert_eq!(redacted_body["case_signals"]["entities"], 1);
+        assert_eq!(redacted_body["case_signals"]["geo_entities"], 1);
+        assert_eq!(redacted_body["case_signals"]["hypotheses"], 1);
+        for preset in redacted_body["presets"].as_array().expect("presets") {
+            let reason = preset["reason"].as_str().expect("reason");
+            assert!(!reason.contains("secret"));
+            assert!(!reason.contains("classified"));
+        }
+
+        let missing = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/workbench/layouts"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing");
+        assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let bad_marking = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/workbench/layouts?max_marking=not-a-marking"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad marking");
+        assert_eq!(bad_marking.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let known_without_as_of = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/workbench/layouts?known_at=2024-06-01T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("known_at");
+        assert_eq!(
+            known_without_as_of.status(),
+            reqwest::StatusCode::BAD_REQUEST
+        );
+
+        let as_of_past = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/workbench/layouts?as_of=2000-01-01T00:00:00Z&known_at=2000-01-01T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("as_of layouts");
+        assert_eq!(as_of_past.status(), reqwest::StatusCode::OK);
+        let as_of_body: serde_json::Value =
+            serde_json::from_slice(&as_of_past.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(as_of_body["case_signals"]["entities"], 0);
+        assert_eq!(as_of_body["case_signals"]["hypotheses"], 0);
     }
 }

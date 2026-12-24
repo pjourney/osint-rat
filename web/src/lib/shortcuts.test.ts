@@ -188,6 +188,29 @@ describe("reduceChord", () => {
     expect(cleared.state.prefix).toBeNull();
   });
 
+  it("toggles split on backslash and opens a preset after g", () => {
+    const toggled = reduceChord(createChordState(), key("\\"), {
+      editable: false,
+      helpOpen: false,
+      now: 1,
+    });
+    expect(toggled.action).toEqual({ type: "toggleSplit" });
+    expect(toggled.consumed).toBe(true);
+
+    const pending = reduceChord(createChordState(), key("g"), {
+      editable: false,
+      helpOpen: false,
+      now: 10,
+    });
+    const preset = reduceChord(pending.state, key("\\"), {
+      editable: false,
+      helpOpen: false,
+      now: 20,
+    });
+    expect(preset.action).toEqual({ type: "openSplitPreset" });
+    expect(preset.consumed).toBe(true);
+  });
+
   it("shows a pending chord pill label while waiting", () => {
     vi.useFakeTimers();
     const now = Date.now();

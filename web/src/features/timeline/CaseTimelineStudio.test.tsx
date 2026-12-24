@@ -166,6 +166,22 @@ describe("CaseTimelineStudio", () => {
     });
   });
 
+  it("focuses the shared selected entity", async () => {
+    const client = mockClient();
+    render(
+      <CaseTimelineStudio
+        client={client}
+        caseId="case-1"
+        entities={ENTITIES}
+        selectedEntityId="ent-1"
+        onSelectEntity={vi.fn()}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("timeline-entity-focus")).toHaveValue("ent-1");
+    });
+  });
+
   it("filters by text search client-side", async () => {
     const client = mockClient();
     render(

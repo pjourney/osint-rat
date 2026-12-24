@@ -55,6 +55,7 @@ type Props = {
   caseId: string;
   caseMarking?: Marking;
   entities: Entity[];
+  selectedEntityId?: string | null;
   onSelectEntity: (entityId: string) => void;
   onOpenInGraph?: (entityId: string) => void;
   onHighlightInGraph?: (entityIds: string[]) => void;
@@ -66,6 +67,7 @@ export function CaseTimelineStudio({
   caseId,
   caseMarking = "unmarked",
   entities,
+  selectedEntityId = null,
   onSelectEntity,
   onOpenInGraph,
   onHighlightInGraph,
@@ -85,6 +87,15 @@ export function CaseTimelineStudio({
   useEffect(() => {
     setUi((current) => syncTimelineMarkingCeiling(current, caseMarking));
   }, [caseMarking]);
+
+  useEffect(() => {
+    const nextFocus = selectedEntityId ?? "";
+    setUi((current) =>
+      current.entityFocusId === nextFocus
+        ? current
+        : patchTimelineState(current, { entityFocusId: nextFocus }),
+    );
+  }, [selectedEntityId]);
 
   const entityById = useMemo(() => {
     const map = new Map<string, Entity>();

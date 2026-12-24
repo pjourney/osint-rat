@@ -35,6 +35,7 @@ type Props = {
   client: ApiClient;
   caseId: string;
   entities: Entity[];
+  selectedEntityId?: string | null;
   onSelectEntity: (entityId: string) => void;
   onOpenInGraph?: (entityId: string) => void;
   onHighlightInGraph?: (entityIds: string[]) => void;
@@ -72,6 +73,7 @@ export function OqlStudio({
   client,
   caseId,
   entities,
+  selectedEntityId = null,
   onSelectEntity,
   onOpenInGraph,
   onHighlightInGraph,
@@ -655,7 +657,11 @@ export function OqlStudio({
                   <tr
                     key={match.entity_id}
                     className="border-b"
-                    style={{ borderColor: "var(--border)" }}
+                    style={{
+                      borderColor: "var(--border)",
+                      background:
+                        selectedEntityId === match.entity_id ? "var(--accent-soft)" : "transparent",
+                    }}
                     data-testid={`oql-match-${match.entity_id}`}
                   >
                     <td className="px-3 py-2">

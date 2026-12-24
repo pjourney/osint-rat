@@ -437,6 +437,42 @@ export interface SavedViewStudioRow {
   exceeds_max_marking: boolean;
 }
 
+export interface WorkbenchCaseSignals {
+  entities: number;
+  links: number;
+  geo_entities: number;
+  timeline_events: number;
+  hypotheses: number;
+  pending_proposals: number;
+  watchlist_alerts: number;
+  resolution_candidates: number;
+}
+
+export interface WorkbenchLayoutPreset {
+  id: string;
+  label: string;
+  description: string;
+  primary_view: string;
+  secondary_view: string;
+  default_split_ratio: number;
+  recommended: boolean;
+  reason: string;
+}
+
+export interface WorkbenchLayoutsView {
+  case_id: string;
+  case_name: string;
+  effective_marking: Marking;
+  max_marking?: Marking | null;
+  as_of?: string | null;
+  known_at?: string | null;
+  presets: WorkbenchLayoutPreset[];
+  case_signals: WorkbenchCaseSignals;
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
+}
+
 export interface ViewsStudioView {
   investigation_id: string;
   max_marking?: Marking | null;

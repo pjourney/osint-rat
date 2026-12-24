@@ -58,11 +58,17 @@ const ITEMS: NavItem[] = [
 
 type Props = {
   active: AppView;
+  secondaryActive?: AppView | null;
   onSelect: (view: AppView) => void;
   pendingProposalCount?: number;
 };
 
-export function LeftRail({ active, onSelect, pendingProposalCount = 0 }: Props) {
+export function LeftRail({
+  active,
+  secondaryActive = null,
+  onSelect,
+  pendingProposalCount = 0,
+}: Props) {
   return (
     <nav
       className="flex h-full flex-col border-r"
@@ -91,6 +97,7 @@ export function LeftRail({ active, onSelect, pendingProposalCount = 0 }: Props) 
         {ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = active === item.id;
+          const isSecondary = secondaryActive === item.id && !isActive;
           return (
             <li key={item.id}>
               <button
@@ -98,9 +105,17 @@ export function LeftRail({ active, onSelect, pendingProposalCount = 0 }: Props) 
                 onClick={() => onSelect(item.id)}
                 className="flex w-full items-center gap-2 rounded-[3px] px-2 py-1.5 text-left transition-colors"
                 style={{
-                  background: isActive ? "var(--accent-soft)" : "transparent",
-                  color: isActive ? "var(--text)" : "var(--text-muted)",
-                  boxShadow: isActive ? "inset 2px 0 0 var(--accent)" : "none",
+                  background: isActive
+                    ? "var(--accent-soft)"
+                    : isSecondary
+                      ? "rgba(45, 114, 210, 0.08)"
+                      : "transparent",
+                  color: isActive || isSecondary ? "var(--text)" : "var(--text-muted)",
+                  boxShadow: isActive
+                    ? "inset 2px 0 0 var(--accent)"
+                    : isSecondary
+                      ? "inset 2px 0 0 var(--border-strong)"
+                      : "none",
                 }}
                 data-testid={`nav-${item.id}`}
               >
