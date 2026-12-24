@@ -604,3 +604,163 @@ fn plain_jobs_list_does_not_leak_unicode_status_marks() {
     assert!(!text.contains('✓'), "{text}");
     assert!(text.contains("...") || text.contains("DNS"), "{text}");
 }
+
+#[test]
+fn schema_set_validate_max_marking_and_doctor() {
+    let (dir, config, data) = sandbox();
+    let paths = AppPaths::new(config.clone(), data.clone());
+    paths.ensure_dirs().expect("dirs");
+    let mut store = Store::open(&paths.database()).expect("store");
+    let investigation = store
+        .create_investigation("Schema Case", "")
+        .expect("investigation");
+    let mut batch = os_int::model::EvidenceBatch::new();
+    let source = batch.add_source(os_int::model::NewSource::collected(
+        os_int::model::SourceKind::Dns,
+        "dns",
+        "DNS",
+    ));
+    let domain = batch.entity(
+        os_int::model::EntityKind::Domain,
+        "example.com",
+        Some(source),
+    );
+    let ip = batch.entity(os_int::model::EntityKind::Ip, "192.0.2.1", Some(source));
+    batch.relate(
+        &domain,
+        os_int::model::relation::RESOLVES_TO,
+        &ip,
+        Some(source),
+    );
+    store
+        .apply_batch(
+            os_int::storage::ApplyContext {
+                investigation_id: investigation.id,
+                page_id: None,
+                job_id: None,
+            },
+            &batch,
+        )
+        .expect("apply");
+    let entity = store
+        .load_investigation(investigation.id)
+        .expect("load")
+        .entities
+        .into_iter()
+        .find(|item| item.value == "example.com")
+        .expect("domain");
+    store
+        .assert_property(
+            investigation.id,
+            os_int::model::NewPropertyAssertion {
+                entity_id: entity.id,
+                key: "score".into(),
+                value: "not-an-int".into(),
+                provenance: os_int::model::Provenance::Analyst,
+                confidence: os_int::model::Confidence::High,
+                source_id: None,
+                asserted_by: "tester".into(),
+                asserted_at: None,
+                valid_from: None,
+                valid_to: None,
+                admiralty: None,
+            },
+        )
+        .expect("assert");
+    store
+        .set_entity_marking(entity.id, os_int::model::Marking::TlpRed)
+        .expect("mark");
+    drop(store);
+    let schema_path = dir.path().join("schema.json");
+    std::fs::write(
+        &schema_path,
+        r#"{
+          "mode": "strict_links",
+          "object_types": [{
+            "name": "domain",
+            "properties": [
+              {"key": "registrar", "value_type": "string", "required": true, "allow_multiple": false},
+              {"key": "score", "value_type": "integer", "required": false, "allow_multiple": false}
+            ]
+          }],
+          "link_types": [{
+            "kind": "resolves_to",
+            "allowed_sources": ["domain"],
+            "allowed_targets": ["ip"],
+            "allow_self_loop": false,
+            "max_per_source": 2
+          }]
+        }"#,
+    )
+    .expect("write schema");
+    let set = run(
+        &config,
+        &data,
+        &[
+            "schema",
+            "set",
+            "Schema Case",
+            "--file",
+            schema_path.to_str().expect("utf-8"),
+        ],
+    );
+    assert!(set.status.success(), "{}", stderr(&set));
+    let validate = run(
+        &config,
+        &data,
+        &[
+            "--json",
+            "schema",
+            "validate",
+            "Schema Case",
+            "--strict-exit",
+        ],
+    );
+    assert_eq!(validate.status.code(), Some(1), "{}", stderr(&validate));
+    let report: serde_json::Value =
+        serde_json::from_str(&stdout(&validate)).expect("validate json");
+    assert_eq!(report["conformant"], false);
+    assert!(report["violation_count"].as_u64().unwrap_or(0) >= 1);
+    let isolated = run(
+        &config,
+        &data,
+        &[
+            "--json",
+            "schema",
+            "validate",
+            "Schema Case",
+            "--max-marking",
+            "tlp:green",
+        ],
+    );
+    assert!(isolated.status.success(), "{}", stderr(&isolated));
+    let isolated_report: serde_json::Value =
+        serde_json::from_str(&stdout(&isolated)).expect("isolated json");
+    let blob = isolated_report.to_string();
+    assert!(
+        !blob.contains(&entity.id.to_string()),
+        "redacted entity id must not appear in violations: {blob}"
+    );
+    assert!(
+        !blob.contains("not-an-int"),
+        "above-ceiling property value must not leak: {blob}"
+    );
+    assert!(
+        isolated_report["redaction_manifest"]["total_redacted"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
+        "{isolated_report}"
+    );
+    let doctor = run(&config, &data, &["--json", "doctor"]);
+    assert!(doctor.status.success(), "{}", stderr(&doctor));
+    let checks: serde_json::Value = serde_json::from_str(&stdout(&doctor)).expect("doctor");
+    assert!(
+        checks
+            .as_array()
+            .expect("array")
+            .iter()
+            .any(|check| check["name"] == "Database" && check["status"] == "ok"),
+        "{checks}"
+    );
+}

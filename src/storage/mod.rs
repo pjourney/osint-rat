@@ -21,6 +21,7 @@ mod playbook;
 mod resolution;
 mod rows;
 mod scale;
+mod schema;
 mod search;
 mod views;
 

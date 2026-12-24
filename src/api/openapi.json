@@ -452,6 +452,69 @@
         }
       }
     },
+    "/v1/investigations/{id}/schema": {
+      "get": {
+        "summary": "Get the per-case ontology schema",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Schema object or null when none configured" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      },
+      "put": {
+        "summary": "Validate and persist a per-case ontology schema",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Normalized schema" },
+          "400": { "description": "Invalid schema definition" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
+          "404": { "description": "Unknown investigation" }
+        }
+      },
+      "delete": {
+        "summary": "Clear the per-case ontology schema",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Cleared flag" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/schema/validate": {
+      "get": {
+        "summary": "Run ontology schema conformance validation",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } }
+        ],
+        "responses": {
+          "200": { "description": "Conformance report" },
+          "400": { "description": "No schema configured or invalid query" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
     "/v1/investigations/{id}/entities/{entity_id}/conflicts": {
       "get": {
         "summary": "Unresolved property conflicts on an entity (post-merge inspection)",

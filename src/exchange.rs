@@ -777,6 +777,93 @@ mod tests {
     }
 
     #[test]
+    fn format5_archive_round_trips_ontology_schema_without_version_bump() {
+        use crate::model::{
+            LinkTypeSchema, ObjectTypeSchema, OntologySchema, PropertySchema, PropertyValueType,
+            SchemaMode,
+        };
+        let stamp = now();
+        let investigation_id = uuid::Uuid::from_u128(62);
+        let mut data = InvestigationData::empty(Investigation {
+            id: investigation_id,
+            name: "Schema Case".into(),
+            description: String::new(),
+            tags: Vec::new(),
+            marking: Marking::Unmarked,
+            created_at: stamp,
+            updated_at: stamp,
+        });
+        data.ontology_schema = Some(OntologySchema {
+            mode: SchemaMode::StrictLinks,
+            object_types: vec![ObjectTypeSchema {
+                name: "domain".into(),
+                description: String::new(),
+                properties: vec![PropertySchema {
+                    key: "registrar".into(),
+                    value_type: PropertyValueType::String,
+                    required: true,
+                    allow_multiple: false,
+                    description: String::new(),
+                }],
+            }],
+            link_types: vec![LinkTypeSchema {
+                kind: "resolves_to".into(),
+                description: String::new(),
+                allowed_sources: vec!["domain".into()],
+                allowed_targets: vec!["ip".into()],
+                allow_self_loop: false,
+                max_per_source: Some(2),
+            }],
+        });
+        let directory = tempfile::tempdir().expect("tempdir");
+        let files_root = directory.path().join("files-root");
+        fs::create_dir_all(&files_root).expect("dirs");
+        let export_dir = directory.path().join("archive");
+        export_data(&data, &files_root, &export_dir).expect("export");
+        let manifest: ArchiveManifest = serde_json::from_str(
+            &fs::read_to_string(export_dir.join(MANIFEST_NAME)).expect("manifest"),
+        )
+        .expect("parse");
+        assert_eq!(manifest.format_version, FORMAT_VERSION);
+        assert_eq!(FORMAT_VERSION, 5);
+        assert!(manifest.data.ontology_schema.is_some());
+        let mut target = Store::open_in_memory().expect("target");
+        let paths = crate::paths::AppPaths::new(
+            directory.path().join("cfg"),
+            directory.path().join("data"),
+        );
+        paths.ensure_dirs().expect("dirs");
+        let imported =
+            import_investigation(&mut target, &export_dir, &paths, false).expect("import");
+        let schema = imported.ontology_schema.expect("schema");
+        assert_eq!(schema.mode, SchemaMode::StrictLinks);
+        assert_eq!(schema.object_types[0].name, "domain");
+        let older = serde_json::json!({
+            "format": "os-int-investigation",
+            "format_version": 5,
+            "exported_at": stamp.to_rfc3339(),
+            "data": {
+                "investigation": imported.investigation,
+                "pages": [],
+                "sources": [],
+                "findings": [],
+                "entities": [],
+                "relationships": [],
+                "notes": [],
+                "artifacts": [],
+                "timeline": [],
+                "jobs": [],
+                "agent_runs": [],
+                "proposals": [],
+                "page_entities": []
+            }
+        });
+        let without_schema: ArchiveManifest =
+            serde_json::from_value(older).expect("older format-5 still imports");
+        assert!(without_schema.data.ontology_schema.is_none());
+    }
+
+    #[test]
     fn copy_tree_skips_symlinks_instead_of_following_them() {
         let directory = tempfile::tempdir().expect("tempdir");
         let files_root = directory.path().join("orig-files");
@@ -1579,6 +1666,7 @@ mod tests {
             hypotheses: Vec::new(),
             hypothesis_evidence: Vec::new(),
             saved_views: Vec::new(),
+            ontology_schema: None,
             resolution_rejections: Vec::new(),
         };
         let manifest = ArchiveManifest {

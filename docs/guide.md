@@ -360,6 +360,17 @@ os-int view delete domains --case "Example Corp"
 
 When a saved view has a default marking ceiling and the caller also passes `--max-marking`, the **stricter** (lower) ceiling wins.
 
+### Per-case ontology schemas
+
+Optional, versioned object/link type definitions for one investigation (Gotham/Foundry style). Declare required properties, typed property values (`string`, `integer`, `float`, `boolean`, `timestamp`, `uri`, `enum`), link endpoint constraints, self-loop policy, and outgoing cardinality. Modes are `advisory` (default) and `strict_links` (also flags undeclared relationship kinds). Validation is an explicit audit: it never silently drops collected facts. Compose `--as-of` / `--known-at` and `--max-marking` the same way as OQL so above-ceiling ids/values never appear in the report.
+
+```bash
+os-int schema set "Example Corp" --file schema.json
+os-int schema show "Example Corp" --json
+os-int schema validate "Example Corp" --max-marking tlp:green --strict-exit
+os-int schema clear "Example Corp"
+```
+
 A shared `--data-dir` plus roles is optional. Empty membership is single-user owner. Conflict policy is last-write-wins with audit. Threat model and handoff: [collaboration.md](collaboration.md). Configure `[identity]` so audit rows name the operator.
 
 ### Safe merge practices
@@ -700,6 +711,7 @@ os-int [OPTIONS] [COMMAND]
 | `graph communities <name> [--min-size N] [--max-marking …]` | Label Propagation communities (`--json` supported) |
 | `oql <query> [--case …] [--as-of …] [--known-at …] [--max-marking …]` | Typed OQL over visible entities (`--json` supported) |
 | `view save\|list\|run\|delete` | Persist and run named OQL views (stricter marking ceiling wins on run) |
+| `schema show\|set\|clear\|validate` | Per-case ontology schema (object/link types) and conformance validation (`--strict-exit`, `--max-marking`, `--as-of`) |
 | `search <name> <query> [--kind entity\|source\|finding\|note\|event] [--limit N] [--cursor …]` | Case-wide FTS5 search (JSON with `--json`) |
 | `resolve suggest\|propose\|merge\|unresolve\|reject` | Suggestions include structured evidence; `propose` is pending; `merge [--dry-run]` / `reject` are analyst actions |
 | `serve [--bind 127.0.0.1:8743]` | Localhost ontology HTTP API |

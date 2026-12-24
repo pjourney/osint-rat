@@ -56,6 +56,10 @@ token = ""
 | `POST` | `/v1/investigations/{id}/views` | Create/update a saved view (`name`, `query`, optional `description` / `default_max_marking`) |
 | `GET` | `/v1/investigations/{id}/views/{name}/run` | Run a saved view (caller `max_marking` cannot widen past the view default) |
 | `DELETE` | `/v1/investigations/{id}/views/{name}` | Delete a saved view (**404** if missing) |
+| `GET` | `/v1/investigations/{id}/schema` | Per-case ontology schema (`{ "schema": … }`; `null` when none configured) |
+| `PUT` | `/v1/investigations/{id}/schema` | Validate and persist a schema JSON body (**400** on invalid definition) |
+| `DELETE` | `/v1/investigations/{id}/schema` | Clear the schema (`{ "cleared": true\|false }`) |
+| `GET` | `/v1/investigations/{id}/schema/validate?max_marking=…&as_of=…&known_at=…` | Conformance report against the stored schema (**400** if none configured / bad query) |
 | `GET` | `/v1/investigations/{id}/resolutions/suggestions` | Scored merge suggestions with `evidence` + pre-merge `conflicts` (never applied; `/resolutions/suggest` is an alias) |
 | `POST` | `/v1/investigations/{id}/actions` | Propose Actions; **202** with `status: pending` |
 | `GET` | `/v1/investigations/{id}/proposals` | List proposals |
@@ -85,6 +89,8 @@ A `reader` on a shared-data-dir case receives **403** on POST.
 os-int oql 'kind = domain' --case CASE
 os-int view save domains --query 'kind = domain' --case CASE
 os-int view run domains --case CASE --json
+os-int schema set CASE --file schema.json
+os-int schema validate CASE --json --strict-exit
 os-int pivot lookup example.com --kind domain --max-marking tlp:green --json
 os-int pivot overlaps --case CASE --min-cases 2 --json
 os-int objects CASE

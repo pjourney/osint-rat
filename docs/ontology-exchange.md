@@ -71,6 +71,7 @@ Paths inside `data` stay **relative** to the investigation directory. Export doe
 | `hypotheses` | Competing hypotheses for ACH. Empty / omitted on older Format-5 archives (`#[serde(default)]`). Does **not** bump `FORMAT_VERSION`. |
 | `hypothesis_evidence` | Stance/weight links from hypotheses to sources, findings, entities, events, or notes. Empty / omitted on older Format-5 archives. |
 | `saved_views` | Named OQL queries (`name`, `query`, optional `description` / `default_max_marking`). Empty / omitted on older Format-5 archives (`#[serde(default, skip_serializing_if = "Vec::is_empty")]`). Does **not** bump `FORMAT_VERSION`. |
+| `ontology_schema` | Optional per-case ontology schema (`mode`, `object_types`, `link_types`). Absent / omitted on older Format-5 archives (`#[serde(default, skip_serializing_if = "Option::is_none")]`). Does **not** bump `FORMAT_VERSION`. |
 
 **Not exported:** `ui_state` (last view, last page, agent thread), `playbook_runs`, `automations`, and `resolution_rejections`. Those are local workbench chrome, not case evidence. Playbook YAML lives under [`playbooks/`](../playbooks/) or a path you pass to `os-int playbook run`; it is not packed into the archive.
 

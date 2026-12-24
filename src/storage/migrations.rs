@@ -65,6 +65,11 @@ pub const MIGRATIONS: &[(i64, &str, &str)] = &[
         V13,
     ),
     (14, "saved OQL views per investigation", V14),
+    (
+        15,
+        "per-investigation ontology schemas for conformance validation",
+        V15,
+    ),
 ];
 
 const V1: &str = r#"
@@ -863,6 +868,17 @@ CREATE TABLE saved_views (
 CREATE INDEX saved_views_investigation ON saved_views (investigation_id, name COLLATE NOCASE);
 "#;
 
+/// Per-investigation ontology schemas. Forward-only: do not edit.
+///
+/// One JSON document per investigation. Absent row means no custom schema.
+const V15: &str = r#"
+CREATE TABLE ontology_schemas (
+    investigation_id TEXT PRIMARY KEY REFERENCES investigations (id) ON DELETE CASCADE,
+    schema_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"#;
+
 /// Applies all pending migrations inside individual transactions. Returns the number applied.
 pub fn migrate(connection: &mut Connection) -> rusqlite::Result<usize> {
     connection.execute_batch(
@@ -1049,7 +1065,7 @@ mod tests {
             .expect("v1 finding");
         assert_eq!(current_version(&connection).expect("v1 version"), 1);
         let applied = migrate(&mut connection).expect("applies later versions");
-        assert_eq!(applied, 13);
+        assert_eq!(applied, 14);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1097,7 +1113,7 @@ mod tests {
         assert_eq!(count, 1);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 14",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 15",
                 [],
                 |row| row.get(0),
             )
@@ -1157,7 +1173,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v2 version"), 2);
         let applied = migrate(&mut connection).expect("applies v3+");
-        assert_eq!(applied, 12);
+        assert_eq!(applied, 13);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1222,7 +1238,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v3 version"), 3);
         let applied = migrate(&mut connection).expect("applies v4+");
-        assert_eq!(applied, 11);
+        assert_eq!(applied, 12);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1238,7 +1254,7 @@ mod tests {
         assert_eq!(entity_value, "example.com");
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 14",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 15",
                 [],
                 |row| row.get(0),
             )
@@ -1284,7 +1300,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v4 version"), 4);
         let applied = migrate(&mut connection).expect("applies v5+");
-        assert_eq!(applied, 10);
+        assert_eq!(applied, 11);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1304,7 +1320,7 @@ mod tests {
         assert_eq!(count, 0);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 14",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 15",
                 [],
                 |row| row.get(0),
             )
@@ -1344,7 +1360,7 @@ mod tests {
             .expect("investigation");
         assert_eq!(current_version(&connection).expect("v5 version"), 5);
         let applied = migrate(&mut connection).expect("applies v6+");
-        assert_eq!(applied, 9);
+        assert_eq!(applied, 10);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1412,7 +1428,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v6 version"), 6);
         let applied = migrate(&mut connection).expect("applies v7+");
-        assert_eq!(applied, 8);
+        assert_eq!(applied, 9);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1520,7 +1536,7 @@ mod tests {
             .expect("event");
         assert_eq!(current_version(&connection).expect("v7 version"), 7);
         let applied = migrate(&mut connection).expect("applies v8+");
-        assert_eq!(applied, 7);
+        assert_eq!(applied, 8);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1602,7 +1618,7 @@ mod tests {
             .expect("entity source");
         assert_eq!(current_version(&connection).expect("v8 version"), 8);
         let applied = migrate(&mut connection).expect("applies v9+");
-        assert_eq!(applied, 6);
+        assert_eq!(applied, 7);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1685,7 +1701,7 @@ mod tests {
             )
             .expect("audit 2");
         let applied = migrate(&mut connection).expect("applies v10+");
-        assert_eq!(applied, 5);
+        assert_eq!(applied, 6);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1740,6 +1756,7 @@ mod tests {
             "hypotheses",
             "hypothesis_evidence",
             "saved_views",
+            "ontology_schemas",
         ];
         for table in expected {
             let count: i64 = connection
@@ -1781,7 +1798,7 @@ mod tests {
         }
         assert_eq!(current_version(&connection).expect("v10"), 10);
         let applied = migrate(&mut connection).expect("applies later versions");
-        assert_eq!(applied, 4);
+        assert_eq!(applied, 5);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1854,7 +1871,7 @@ mod tests {
         }
         assert_eq!(current_version(&connection).expect("v11"), 11);
         let applied = migrate(&mut connection).expect("applies v12+");
-        assert_eq!(applied, 3);
+        assert_eq!(applied, 4);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1917,7 +1934,7 @@ mod tests {
         }
         assert_eq!(current_version(&connection).expect("v12"), 12);
         let applied = migrate(&mut connection).expect("applies v13+");
-        assert_eq!(applied, 2);
+        assert_eq!(applied, 3);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1966,8 +1983,8 @@ mod tests {
                 .expect("record");
         }
         assert_eq!(current_version(&connection).expect("v13"), 13);
-        let applied = migrate(&mut connection).expect("applies v14");
-        assert_eq!(applied, 1);
+        let applied = migrate(&mut connection).expect("applies v14+");
+        assert_eq!(applied, 2);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -2011,6 +2028,72 @@ mod tests {
             sql.to_ascii_uppercase()
                 .contains("UNIQUE (INVESTIGATION_ID, NAME COLLATE NOCASE)"),
             "V14 must enforce case-insensitive name uniqueness: {sql}"
+        );
+    }
+
+    #[test]
+    fn v15_adds_ontology_schemas_from_existing_v14() {
+        let mut connection = Connection::open_in_memory().expect("in-memory db");
+        connection
+            .execute_batch(
+                "CREATE TABLE schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    description TEXT NOT NULL,
+                    applied_at TEXT NOT NULL
+                );",
+            )
+            .expect("migrations table");
+        for (version, description, sql) in &MIGRATIONS[..14] {
+            connection.execute_batch(sql).expect("migration sql");
+            if *version == 10 {
+                connection
+                    .execute_batch(V10_AUDIT_TRIGGERS)
+                    .expect("v10 triggers");
+            }
+            connection
+                .execute(
+                    "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?1, ?2, ?3)",
+                    params![version, description, now().to_rfc3339()],
+                )
+                .expect("record");
+        }
+        assert_eq!(current_version(&connection).expect("v14"), 14);
+        let applied = migrate(&mut connection).expect("applies v15");
+        assert_eq!(applied, 1);
+        assert_eq!(
+            current_version(&connection).expect("latest"),
+            latest_version()
+        );
+        assert_eq!(migrate(&mut connection).expect("idempotent"), 0);
+        let table: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'ontology_schemas'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("table");
+        assert_eq!(table, 1);
+        for column in ["investigation_id", "schema_json", "updated_at"] {
+            let count: i64 = connection
+                .query_row(
+                    "SELECT COUNT(*) FROM pragma_table_info('ontology_schemas') WHERE name = ?1",
+                    params![column],
+                    |row| row.get(0),
+                )
+                .expect("pragma");
+            assert_eq!(count, 1, "ontology_schemas.{column}");
+        }
+        let sql: String = connection
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ontology_schemas'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("table sql");
+        assert!(
+            sql.to_ascii_uppercase()
+                .contains("REFERENCES INVESTIGATIONS"),
+            "V15 must FK to investigations: {sql}"
         );
     }
 }

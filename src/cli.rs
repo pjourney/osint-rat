@@ -320,6 +320,11 @@ pub enum Command {
         #[command(subcommand)]
         command: ViewCommand,
     },
+    /// Show, set, clear, or validate a per-case ontology schema.
+    Schema {
+        #[command(subcommand)]
+        command: SchemaCommand,
+    },
     /// Cross-case entity pivot: lookup a value or find overlaps across investigations.
     Pivot {
         #[command(subcommand)]
@@ -842,6 +847,48 @@ pub enum ViewCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum SchemaCommand {
+    /// Show the case ontology schema (or report that none is configured).
+    Show {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+    },
+    /// Parse, validate, and persist a schema JSON document.
+    Set {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Path to schema JSON, or `-` for stdin.
+        #[arg(long = "file", short = 'f')]
+        file: PathBuf,
+    },
+    /// Remove the custom ontology schema for a case.
+    Clear {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+    },
+    /// Run conformance validation against the stored schema (or an ad-hoc `--schema` file).
+    Validate {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Optional schema JSON override (does not persist).
+        #[arg(long = "schema")]
+        schema: Option<PathBuf>,
+        /// Strip records above this TLP ceiling before validation.
+        #[arg(long)]
+        max_marking: Option<String>,
+        /// Valid-time as-of (RFC3339).
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339); requires `--as-of`.
+        #[arg(long)]
+        known_at: Option<String>,
+        /// Exit non-zero when violations are present.
+        #[arg(long)]
+        strict_exit: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum PivotCommand {
     /// Find every visible occurrence of a value across investigations.
     Lookup {
@@ -1237,6 +1284,7 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
             max_marking.as_deref(),
         ),
         Some(Command::View { ref command }) => view_command(&cli, command),
+        Some(Command::Schema { ref command }) => schema_command(&cli, command),
         Some(Command::Pivot { ref command }) => pivot_command(&cli, command),
         Some(Command::Diff {
             ref investigation,
@@ -3709,6 +3757,181 @@ fn view_delete_command(cli: &Cli, name: &str, case: Option<&str>) -> Result<()> 
         return print_json(&view);
     }
     println!("deleted view {}", view.name);
+    Ok(())
+}
+
+fn schema_command(cli: &Cli, command: &SchemaCommand) -> Result<()> {
+    match command {
+        SchemaCommand::Show { investigation } => schema_show_command(cli, investigation),
+        SchemaCommand::Set {
+            investigation,
+            file,
+        } => schema_set_command(cli, investigation, file),
+        SchemaCommand::Clear { investigation } => schema_clear_command(cli, investigation),
+        SchemaCommand::Validate {
+            investigation,
+            schema,
+            max_marking,
+            as_of,
+            known_at,
+            strict_exit,
+        } => schema_validate_command(
+            cli,
+            investigation,
+            schema.as_ref(),
+            max_marking.as_deref(),
+            as_of.as_deref(),
+            known_at.as_deref(),
+            *strict_exit,
+        ),
+    }
+}
+
+fn read_schema_json(path: &std::path::Path) -> Result<crate::model::OntologySchema> {
+    let raw = if path.as_os_str() == "-" {
+        use std::io::Read;
+        let mut buffer = String::new();
+        std::io::stdin()
+            .read_to_string(&mut buffer)
+            .wrap_err("failed to read schema JSON from stdin")?;
+        buffer
+    } else {
+        std::fs::read_to_string(path)
+            .wrap_err_with(|| format!("failed to read schema file {}", path.display()))?
+    };
+    let parsed: crate::model::OntologySchema = serde_json::from_str(&raw)
+        .map_err(|error| user_err(format!("invalid schema JSON: {error}")))?;
+    crate::model::validate_schema_definition(&parsed).map_err(user_err)
+}
+
+fn schema_show_command(cli: &Cli, investigation: &str) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(investigation)?;
+    let schema = runtime.store.get_ontology_schema(investigation.id)?;
+    if cli.json {
+        return print_json(&serde_json::json!({ "schema": schema }));
+    }
+    match schema {
+        None => println!(
+            "Investigation {} has no ontology schema configured.",
+            investigation.name
+        ),
+        Some(schema) => {
+            println!(
+                "Ontology schema for {}  mode={}  object_types={}  link_types={}",
+                investigation.name,
+                schema.mode.as_str(),
+                schema.object_types.len(),
+                schema.link_types.len()
+            );
+            for object in &schema.object_types {
+                println!(
+                    "  object {}  properties={}",
+                    object.name,
+                    object.properties.len()
+                );
+            }
+            for link in &schema.link_types {
+                println!("  link {}", link.kind);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn schema_set_command(cli: &Cli, investigation: &str, file: &std::path::Path) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(investigation)?;
+    let schema = read_schema_json(file)?;
+    let saved = runtime
+        .store
+        .set_ontology_schema(investigation.id, &schema)
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&saved);
+    }
+    println!(
+        "Set ontology schema for {}  mode={}  object_types={}  link_types={}",
+        investigation.name,
+        saved.mode.as_str(),
+        saved.object_types.len(),
+        saved.link_types.len()
+    );
+    Ok(())
+}
+
+fn schema_clear_command(cli: &Cli, investigation: &str) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(investigation)?;
+    let cleared = runtime
+        .store
+        .clear_ontology_schema(investigation.id)
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&serde_json::json!({ "cleared": cleared }));
+    }
+    if cleared {
+        println!("Cleared ontology schema for {}.", investigation.name);
+    } else {
+        println!(
+            "Investigation {} had no ontology schema to clear.",
+            investigation.name
+        );
+    }
+    Ok(())
+}
+
+fn schema_validate_command(
+    cli: &Cli,
+    investigation: &str,
+    schema_path: Option<&PathBuf>,
+    max_marking: Option<&str>,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+    strict_exit: bool,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(investigation)?;
+    let schema = match schema_path {
+        Some(path) => read_schema_json(path)?,
+        None => runtime
+            .store
+            .get_ontology_schema(investigation.id)?
+            .ok_or_else(|| {
+                user_err(format!(
+                    "investigation {} has no ontology schema; pass --schema <path> or run `os-int schema set`",
+                    investigation.name
+                ))
+            })?,
+    };
+    let known_at_ts = parse_optional_rfc3339(known_at, "--known-at")?;
+    let as_of_ts = as_of
+        .map(|value| parse_rfc3339_arg(value, "--as-of"))
+        .transpose()?;
+    if known_at_ts.is_some() && as_of_ts.is_none() {
+        return Err(user_err(
+            "--known-at requires --as-of (transaction time is only meaningful with a valid-time)",
+        ));
+    }
+    let ceiling = parse_max_marking(max_marking)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let report = crate::model::validate_investigation_schema(
+        &data,
+        &schema,
+        &crate::model::SchemaValidationOptions {
+            max_marking: ceiling,
+            as_of: as_of_ts,
+            known_at: known_at_ts,
+        },
+    );
+    if cli.json {
+        print_json(&report)?;
+    } else {
+        print!("{}", report.to_markdown());
+    }
+    if strict_exit && !report.conformant {
+        std::process::exit(1);
+    }
     Ok(())
 }
 

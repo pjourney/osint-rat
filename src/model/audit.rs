@@ -38,6 +38,8 @@ pub enum AuditKind {
     AssertionAdmiraltyChanged,
     SavedViewCreated,
     SavedViewDeleted,
+    OntologySchemaSet,
+    OntologySchemaCleared,
 }
 
 impl AuditKind {
@@ -63,6 +65,8 @@ impl AuditKind {
             AuditKind::AssertionAdmiraltyChanged => "assertion_admiralty_changed",
             AuditKind::SavedViewCreated => "saved_view_created",
             AuditKind::SavedViewDeleted => "saved_view_deleted",
+            AuditKind::OntologySchemaSet => "ontology_schema_set",
+            AuditKind::OntologySchemaCleared => "ontology_schema_cleared",
         }
     }
 
@@ -88,6 +92,8 @@ impl AuditKind {
             "assertion_admiralty_changed" => Ok(AuditKind::AssertionAdmiraltyChanged),
             "saved_view_created" => Ok(AuditKind::SavedViewCreated),
             "saved_view_deleted" => Ok(AuditKind::SavedViewDeleted),
+            "ontology_schema_set" | "schema_set" => Ok(AuditKind::OntologySchemaSet),
+            "ontology_schema_cleared" | "schema_cleared" => Ok(AuditKind::OntologySchemaCleared),
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -114,6 +120,8 @@ impl AuditKind {
             AuditKind::AssertionAdmiraltyChanged => "assertion admiralty",
             AuditKind::SavedViewCreated => "saved view created",
             AuditKind::SavedViewDeleted => "saved view deleted",
+            AuditKind::OntologySchemaSet => "ontology schema set",
+            AuditKind::OntologySchemaCleared => "ontology schema cleared",
         }
     }
 }

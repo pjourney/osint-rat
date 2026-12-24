@@ -26,6 +26,7 @@ use super::oql::SavedView;
 use super::page::Page;
 use super::relationship::Relationship;
 use super::resolution::{Resolution, ResolutionRejection};
+use super::schema::OntologySchema;
 use super::source::Source;
 use super::timeline::TimelineEvent;
 
@@ -77,6 +78,10 @@ pub struct InvestigationData {
     /// Named OQL saved views. Empty on older Format-5 archives; does not bump FORMAT_VERSION.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub saved_views: Vec<SavedView>,
+    /// Optional per-case ontology schema. Absent on older Format-5 archives; does not bump
+    /// `FORMAT_VERSION`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ontology_schema: Option<OntologySchema>,
     /// Local not-same decisions. Loaded from SQLite; omitted from archives (`skip_serializing`).
     #[serde(default, skip_serializing)]
     pub resolution_rejections: Vec<ResolutionRejection>,
@@ -106,6 +111,7 @@ impl InvestigationData {
             hypotheses: Vec::new(),
             hypothesis_evidence: Vec::new(),
             saved_views: Vec::new(),
+            ontology_schema: None,
             resolution_rejections: Vec::new(),
         }
     }

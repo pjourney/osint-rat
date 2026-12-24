@@ -843,6 +843,7 @@ mod tests {
             hypotheses: Vec::new(),
             hypothesis_evidence: Vec::new(),
             saved_views: Vec::new(),
+            ontology_schema: None,
             resolution_rejections: Vec::new(),
         };
         (data, domain, ip, nameserver, asn, ns_ip, isolated)
@@ -1088,6 +1089,7 @@ mod tests {
             hypotheses: Vec::new(),
             hypothesis_evidence: Vec::new(),
             saved_views: Vec::new(),
+            ontology_schema: None,
             resolution_rejections: Vec::new(),
         };
         let one = search_around(&data, &SearchAroundQuery::new(vec![domain.id], 1));
@@ -1132,6 +1134,7 @@ mod tests {
             hypotheses: Vec::new(),
             hypothesis_evidence: Vec::new(),
             saved_views: Vec::new(),
+            ontology_schema: None,
             resolution_rejections: Vec::new(),
         };
         let one = search_around(&data, &SearchAroundQuery::new(vec![alpha.id], 1));
@@ -1178,6 +1181,7 @@ mod tests {
             hypotheses: Vec::new(),
             hypothesis_evidence: Vec::new(),
             saved_views: Vec::new(),
+            ontology_schema: None,
             resolution_rejections: Vec::new(),
         };
         let mut query = SearchAroundQuery::new(vec![domain.id], 2);
@@ -1250,6 +1254,7 @@ mod tests {
             hypotheses: Vec::new(),
             hypothesis_evidence: Vec::new(),
             saved_views: Vec::new(),
+            ontology_schema: None,
             resolution_rejections: Vec::new(),
         };
         data.investigation.id = domain.investigation_id;

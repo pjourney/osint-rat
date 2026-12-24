@@ -20,10 +20,11 @@ use crate::config::{ApiConfig, DEFAULT_API_BIND};
 use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
-    AchMatrix, AgentAction, CorroborationReport, InvestigationData, Marking, ObjectView, Proposal,
-    SavedView, SnapshotDelta, SnapshotDeltaOptions, TemporalQuery, Timestamp, Workspace,
-    ach_matrix, analyze_corroboration_as_of, diff_graph_as_of, redact_investigation,
-    snapshot_as_of,
+    AchMatrix, AgentAction, CorroborationReport, InvestigationData, Marking, ObjectView,
+    OntologySchema, Proposal, SavedView, SchemaValidationOptions, SnapshotDelta,
+    SnapshotDeltaOptions, TemporalQuery, Timestamp, Workspace, ach_matrix,
+    analyze_corroboration_as_of, diff_graph_as_of, redact_investigation, snapshot_as_of,
+    validate_investigation_schema, validate_schema_definition,
 };
 use crate::query::{
     SearchAroundView, bridges_view, centrality_view, common_neighbors_view, communities_view,
@@ -204,6 +205,16 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
         .route(
             "/v1/investigations/{id}/views/{name}",
             delete(delete_view_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/schema",
+            get(get_schema_handler)
+                .put(put_schema_handler)
+                .delete(delete_schema_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/schema/validate",
+            get(validate_schema_handler),
         )
         .route(
             "/v1/investigations/{id}/resolutions/suggest",
@@ -1322,6 +1333,135 @@ async fn delete_view_handler(
             }
         })?;
     Ok(Json(view))
+}
+
+async fn get_schema_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let schema = store
+        .get_ontology_schema(investigation.id)
+        .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::json!({ "schema": schema })))
+}
+
+async fn put_schema_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<OntologySchema>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<OntologySchema>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let normalized = validate_schema_definition(&body)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.to_string())))?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let saved = store
+        .set_ontology_schema(investigation.id, &normalized)
+        .map_err(|error| {
+            let message = error.to_string();
+            if message.contains("cannot modify") || message.contains("reader") {
+                ApiError::forbidden(error)
+            } else {
+                ApiError::bad_request(error)
+            }
+        })?;
+    Ok((StatusCode::OK, Json(saved)))
+}
+
+async fn delete_schema_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let cleared = store
+        .clear_ontology_schema(investigation.id)
+        .map_err(|error| {
+            let message = error.to_string();
+            if message.contains("cannot modify") || message.contains("reader") {
+                ApiError::forbidden(error)
+            } else {
+                ApiError::internal(error)
+            }
+        })?;
+    Ok(Json(serde_json::json!({ "cleared": cleared })))
+}
+
+#[derive(Debug, Deserialize)]
+struct SchemaValidateQuery {
+    max_marking: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+}
+
+async fn validate_schema_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<SchemaValidateQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let schema = store
+        .get_ontology_schema(investigation.id)
+        .map_err(ApiError::internal)?
+        .ok_or_else(|| {
+            ApiError::bad_request(color_eyre::eyre::eyre!(
+                "investigation has no ontology schema configured"
+            ))
+        })?;
+    let as_of = query
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    if known_at.is_some() && as_of.is_none() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "known_at requires as_of"
+        )));
+    }
+    let ceiling = match query.max_marking.as_deref() {
+        None => None,
+        Some(raw) => Some(
+            Marking::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let report = validate_investigation_schema(
+        &data,
+        &schema,
+        &SchemaValidationOptions {
+            max_marking: ceiling,
+            as_of,
+            known_at,
+        },
+    );
+    Ok(Json(serde_json::json!(report)))
 }
 
 async fn list_entity_conflicts(
@@ -2768,6 +2908,114 @@ mod tests {
             .await
             .expect("delete");
         assert_eq!(delete.status(), reqwest::StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn schema_routes_auth_put_get_validate_and_delete() {
+        let store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/schema"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let empty = client
+            .get(format!("{base}/v1/investigations/{id}/schema"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("get empty");
+        assert_eq!(empty.status(), reqwest::StatusCode::OK);
+        let empty_body: serde_json::Value =
+            serde_json::from_slice(&empty.bytes().await.expect("bytes")).expect("json");
+        assert!(empty_body["schema"].is_null());
+        let missing_validate = client
+            .get(format!("{base}/v1/investigations/{id}/schema/validate"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("validate missing");
+        assert_eq!(missing_validate.status(), reqwest::StatusCode::BAD_REQUEST);
+        let bad_put = client
+            .put(format!("{base}/v1/investigations/{id}/schema"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"object_types":[{"name":"","properties":[]}]}"#)
+            .send()
+            .await
+            .expect("bad put");
+        assert_eq!(bad_put.status(), reqwest::StatusCode::BAD_REQUEST);
+        let put = client
+            .put(format!("{base}/v1/investigations/{id}/schema"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                r#"{
+                    "mode": "strict_links",
+                    "object_types": [{
+                        "name": "domain",
+                        "properties": [{
+                            "key": "registrar",
+                            "value_type": "string",
+                            "required": true,
+                            "allow_multiple": false
+                        }]
+                    }],
+                    "link_types": []
+                }"#,
+            )
+            .send()
+            .await
+            .expect("put");
+        assert_eq!(put.status(), reqwest::StatusCode::OK);
+        let get = client
+            .get(format!("{base}/v1/investigations/{id}/schema"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("get");
+        assert_eq!(get.status(), reqwest::StatusCode::OK);
+        let get_body: serde_json::Value =
+            serde_json::from_slice(&get.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(get_body["schema"]["mode"], "strict_links");
+        let validate = client
+            .get(format!("{base}/v1/investigations/{id}/schema/validate"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("validate");
+        assert_eq!(validate.status(), reqwest::StatusCode::OK);
+        let report: serde_json::Value =
+            serde_json::from_slice(&validate.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(report["conformant"], false);
+        let unknown = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-4000-8000-000000000000/schema"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("404");
+        assert_eq!(unknown.status(), reqwest::StatusCode::NOT_FOUND);
+        let delete = client
+            .delete(format!("{base}/v1/investigations/{id}/schema"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("delete");
+        assert_eq!(delete.status(), reqwest::StatusCode::OK);
+        let delete_body: serde_json::Value =
+            serde_json::from_slice(&delete.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(delete_body["cleared"], true);
     }
 
     fn pivot_seeded_store() -> Store {
