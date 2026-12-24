@@ -30,15 +30,16 @@ use crate::model::{
     DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
     DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES,
     DEFAULT_MIN_COMMON_NEIGHBORS, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
-    DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, DossierComposeResult,
-    DossierExportError, DossierExportView, DossierFormat, DossierRequest, DossierSection,
-    EgoDiffOptions, Entity, EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields,
-    Finding, GeoStudioView, GeoView, GraphWorkbenchQuery, GraphWorkbenchStamp, GraphWorkbenchView,
-    Hypothesis, HypothesisEvidence, HypothesisStatus, IngestCommitReport, IngestEntityRef,
-    IngestEntityStatus, IngestPreviewReport, IntelligenceDossierView, InvestigationData,
-    LineageStudioOptions, LineageStudioView, LinkPredictOptions, LinkPredictRankBy,
-    MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES, MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS,
-    MAX_NOTEBOOK_PAYLOAD_BYTES, MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES, MAX_TZ_OFFSET_MINUTES,
+    DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, Dossier360Options,
+    Dossier360View, DossierComposeResult, DossierExportError, DossierExportView, DossierFormat,
+    DossierRequest, DossierSection, EgoDiffOptions, Entity, EntityKind, EvidenceKind,
+    EvidenceStance, EvidenceWeight, Fields, Finding, GeoStudioView, GeoView, GraphWorkbenchQuery,
+    GraphWorkbenchStamp, GraphWorkbenchView, Hypothesis, HypothesisEvidence, HypothesisStatus,
+    IngestCommitReport, IngestEntityRef, IngestEntityStatus, IngestPreviewReport,
+    IntelligenceDossierView, InvestigationData, LineageStudioOptions, LineageStudioView,
+    LinkPredictOptions, LinkPredictRankBy, MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES,
+    MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS, MAX_NOTEBOOK_PAYLOAD_BYTES,
+    MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES, MAX_TZ_OFFSET_MINUTES,
     MAX_VISUAL_QUERY_PAYLOAD_BYTES, MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES,
     Marking, MotifsOptions, NotebookDocumentInput, NotebookExportView, NotebookPreviewView,
     ObjectExplorerView, OntologySchema, OntologySchemaPage, OntologySchemaSaveResult,
@@ -72,19 +73,20 @@ use crate::query::{
     co_occurrence_view, collector_studio_view, common_neighbors_view, communities_view,
     components_view, custody_audit_view, custody_release_preview_view,
     custody_signature_verify_view, cycles_view, decide_proposal, delta_error_is_not_found,
-    dossier_preview_view, effective_view_marking, ego_diff_view, entity_merge_view,
-    entity_merge_views, evaluate_watches_view, geo_studio_view, geo_view, graph_as_of_view,
-    graph_temporal_diff_view, graph_workbench_view, lineage_studio_error_is_not_found,
-    lineage_studio_view, link_predict_error_is_not_found, list_collector_snapshots_view,
-    list_objects, motif_error_is_not_found, motifs_view, notebook_preview_view,
-    object_explorer_view_for_ref, operations_overview_view, parse_entity_seed,
-    parse_notebook_document, pattern_of_life_view, pivot_lookup_view, pivot_matrix_view,
-    pivot_overlaps_view, portfolio_matrix_error_is_bad_request, portfolio_matrix_view,
-    proposal_studio_view, propose_actions, resolution_studio_view, resolution_suggestion_views,
-    run_oql_view, run_visual_query_view, schema_conformance_view, search_all_cases_view,
-    search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
-    unmerge_entities_result, validate_sidecar_manifest_view, views_studio_error_is_not_found,
-    views_studio_preview, views_studio_view, workbench_layouts_view,
+    dossier_360_error_is_not_found, dossier_360_view, dossier_preview_view, effective_view_marking,
+    ego_diff_view, entity_merge_view, entity_merge_views, evaluate_watches_view, geo_studio_view,
+    geo_view, graph_as_of_view, graph_temporal_diff_view, graph_workbench_view,
+    lineage_studio_error_is_not_found, lineage_studio_view, link_predict_error_is_not_found,
+    list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
+    notebook_preview_view, object_explorer_view_for_ref, operations_overview_view,
+    parse_entity_seed, parse_notebook_document, pattern_of_life_view, pivot_lookup_view,
+    pivot_matrix_view, pivot_overlaps_view, portfolio_matrix_error_is_bad_request,
+    portfolio_matrix_view, proposal_studio_view, propose_actions, resolution_studio_view,
+    resolution_suggestion_views, run_oql_view, run_visual_query_view, schema_conformance_view,
+    search_all_cases_view, search_around_view, search_case_view, shortest_paths_view,
+    snapshot_delta_view, unmerge_entities_result, validate_sidecar_manifest_view,
+    views_studio_error_is_not_found, views_studio_preview, views_studio_view,
+    workbench_layouts_view,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -409,6 +411,10 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/lineage/studio",
             get(lineage_studio_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/entities/{entity_id}/dossier-360",
+            get(dossier_360_handler),
         )
         .route("/v1/investigations/{id}/oql", post(oql_handler))
         .route(
@@ -3216,6 +3222,72 @@ async fn lineage_studio_handler(
     match lineage_studio_view(&data, &options) {
         Ok(view) => Ok(Json(view)),
         Err(error) if lineage_studio_error_is_not_found(&error) => {
+            Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
+        }
+        Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct Dossier360Query {
+    marking_ceiling: Option<String>,
+    max_marking: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+}
+
+async fn dossier_360_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, entity_id)): Path<(String, String)>,
+    Query(query): Query<Dossier360Query>,
+) -> ApiResult<Json<Dossier360View>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let entity_uuid = Uuid::parse_str(entity_id.trim()).map_err(|_| {
+        ApiError::not_found(color_eyre::eyre::eyre!(
+            "entity does not exist in this investigation"
+        ))
+    })?;
+    let ceiling_raw = query
+        .marking_ceiling
+        .as_deref()
+        .or(query.max_marking.as_deref());
+    let marking_ceiling = parse_optional_ceiling_marking(ceiling_raw)?;
+    let as_of = query
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    if known_at.is_some() && as_of.is_none() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "known_at requires as_of"
+        )));
+    }
+    let options = Dossier360Options {
+        entity_id: entity_uuid,
+        marking_ceiling,
+        as_of,
+        known_at,
+    };
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let merges = store
+        .list_entity_merges(investigation.id)
+        .map_err(ApiError::internal)?;
+    let other_cases = crate::query::load_all_investigations(&store).map_err(ApiError::internal)?;
+    match dossier_360_view(&data, &other_cases, &merges, &options) {
+        Ok(view) => Ok(Json(view)),
+        Err(error) if dossier_360_error_is_not_found(&error) => {
             Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
         }
         Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
@@ -12489,5 +12561,170 @@ mod tests {
             .await
             .expect("missing");
         assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn dossier_360_redacts_and_404s_hidden_entity() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store.create_investigation("Dossier 360", "").expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark green");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let dns = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let rdap = batch.add_source(NewSource::collected(SourceKind::Rdap, "rdap", "RDAP"));
+        let clear = batch.entity(EntityKind::Domain, "clear.example", Some(dns));
+        let pair = batch.entity(EntityKind::Ip, "192.0.2.10", Some(rdap));
+        batch.relate(&clear, relation::RESOLVES_TO, &pair, Some(dns));
+        let red = batch.entity(EntityKind::Domain, "secret-red.example", Some(dns));
+        batch.annotate(&red, "marking", "tlp:red");
+        batch.relate(&clear, relation::ALIAS_OF, &red, Some(dns));
+        store.apply_batch(context, &batch).expect("apply");
+        let other = store
+            .create_investigation("Other Clear", "")
+            .expect("other");
+        store
+            .set_marking(other.id, Marking::TlpGreen)
+            .expect("other green");
+        let other_ctx = ApplyContext {
+            investigation_id: other.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut other_batch = EvidenceBatch::new();
+        let other_src = other_batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        other_batch.entity(EntityKind::Domain, "clear.example", Some(other_src));
+        store
+            .apply_batch(other_ctx, &other_batch)
+            .expect("other apply");
+        let secret = store
+            .create_investigation("Secret Case", "")
+            .expect("secret");
+        store
+            .set_marking(secret.id, Marking::TlpRed)
+            .expect("secret red");
+        let secret_ctx = ApplyContext {
+            investigation_id: secret.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut secret_batch = EvidenceBatch::new();
+        let secret_src =
+            secret_batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        secret_batch.entity(EntityKind::Domain, "clear.example", Some(secret_src));
+        store
+            .apply_batch(secret_ctx, &secret_batch)
+            .expect("secret apply");
+        let loaded = store.load_investigation(investigation.id).expect("load");
+        let red_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "secret-red.example")
+            .expect("red")
+            .id;
+        let clear_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "clear.example")
+            .expect("clear")
+            .id;
+        let id = investigation.id;
+        let secret_id = secret.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/entities/{clear_id}/dossier-360"
+            ))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let known_without_as_of = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/entities/{clear_id}/dossier-360?known_at=2024-01-01T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("known_at");
+        assert_eq!(
+            known_without_as_of.status(),
+            reqwest::StatusCode::BAD_REQUEST
+        );
+
+        let open = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/entities/{clear_id}/dossier-360"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("open");
+        assert_eq!(open.status(), reqwest::StatusCode::OK);
+        let open_body: serde_json::Value =
+            serde_json::from_slice(&open.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(open_body["passive_only"], true);
+        assert_eq!(open_body["identity"]["id"], clear_id.to_string());
+        assert_eq!(
+            open_body["citation"]["token"],
+            format!("[[entity:{clear_id}]]")
+        );
+
+        let redacted = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/entities/{clear_id}/dossier-360?marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("redacted");
+        assert_eq!(redacted.status(), reqwest::StatusCode::OK);
+        let redacted_bytes = redacted.bytes().await.expect("bytes");
+        let redacted_text = String::from_utf8_lossy(&redacted_bytes);
+        assert!(!redacted_text.contains("secret-red.example"));
+        assert!(!redacted_text.contains(&red_id.to_string()));
+        assert!(!redacted_text.contains("Secret Case"));
+        assert!(!redacted_text.contains(&secret_id.to_string()));
+        let redacted_body: serde_json::Value =
+            serde_json::from_slice(&redacted_bytes).expect("json");
+        assert_eq!(redacted_body["case_name"], "Dossier 360");
+        assert!(
+            redacted_body["cross_case"]
+                .as_array()
+                .expect("cross")
+                .iter()
+                .all(|hit| hit["investigation_name"] != "Secret Case")
+        );
+
+        let hidden = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/entities/{red_id}/dossier-360?marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hidden");
+        assert_eq!(hidden.status(), reqwest::StatusCode::NOT_FOUND);
+        let hidden_bytes = hidden.bytes().await.expect("bytes");
+        let hidden_text = String::from_utf8_lossy(&hidden_bytes);
+        assert!(!hidden_text.contains("secret-red.example"));
+
+        let missing_entity = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/entities/00000000-0000-0000-0000-000000000099/dossier-360"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing entity");
+        assert_eq!(missing_entity.status(), reqwest::StatusCode::NOT_FOUND);
     }
 }

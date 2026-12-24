@@ -42,6 +42,7 @@ export type EntityInspectorProps = {
   onSetPathSource?: (entityId: string) => void;
   onSetPathTarget?: (entityId: string) => void;
   onEgoDiff?: (entityId: string) => void;
+  onOpenDossier360?: (entityId: string) => void;
 };
 
 export function EntityInspector({
@@ -63,6 +64,7 @@ export function EntityInspector({
   onSetPathSource,
   onSetPathTarget,
   onEgoDiff,
+  onOpenDossier360,
 }: EntityInspectorProps) {
   const [tab, setTab] = useState<ExplorerTab>("properties");
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
@@ -246,6 +248,14 @@ export function EntityInspector({
           onClick={() => onSearchAround(focusedEntity.id)}
           testId="inspector-search-around"
         />
+        {onOpenDossier360 && (
+          <ActionChip
+            icon={<Radar size={11} />}
+            label="Open 360° Dossier"
+            onClick={() => onOpenDossier360(focusedEntity.id)}
+            testId="inspector-open-dossier360"
+          />
+        )}
         <ActionChip
           icon={<Radar size={11} />}
           label="Predict Links"

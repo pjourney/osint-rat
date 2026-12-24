@@ -24,6 +24,7 @@ pub mod custody;
 pub mod custody_studio;
 pub mod delta;
 pub mod dossier;
+pub mod dossier_360;
 pub mod entity;
 pub mod event;
 pub mod finding;
@@ -155,6 +156,13 @@ pub use dossier::{
     build_dossier_export_payload, build_intelligence_dossier, case_exceeds_dossier_ceiling,
     dossier_filename, dossier_payload_sha256_hex, render_dossier_html, render_dossier_markdown,
     render_dossier_with_digest,
+};
+pub use dossier_360::{
+    Dossier360AlertHit, Dossier360Assertion, Dossier360Citation, Dossier360CrossCaseHit,
+    Dossier360Error, Dossier360EvidenceItem, Dossier360GradeCount, Dossier360HypothesisHit,
+    Dossier360Identity, Dossier360Link, Dossier360MergeHit, Dossier360Neighbor, Dossier360Options,
+    Dossier360PropertyGroup, Dossier360RelationshipGroup, Dossier360View,
+    MAX_DOSSIER_EXCERPT_CHARS, build_dossier_360, dossier_360_json_for_leak_check,
 };
 pub use entity::{Entity, EntityKind};
 pub use event::{Event, NewEvent};

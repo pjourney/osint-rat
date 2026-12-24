@@ -45,6 +45,7 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "briefing", label: "Open Briefing Studio", hint: "executive dossier · server preview" },
   { id: "notebook", label: "Open Investigator Notebook Studio", hint: "live citations · TLP preview · audited export" },
   { id: "lineage", label: "Open Data Lineage & Source Reliability Studio", hint: "provenance DAG · Admiralty · AI-only triage" },
+  { id: "dossier360", label: "Open Entity Dossier 360 Studio", hint: "object view · relationships · citation" },
   { id: "snapshots", label: "Open Snapshot Delta-Diffing Studio", hint: "passive collector runs" },
   {
     id: "playbooks",

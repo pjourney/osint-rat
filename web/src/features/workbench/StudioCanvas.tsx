@@ -23,6 +23,7 @@ import { GeoMapStudio } from "../geo";
 import { GovernanceStudio } from "../governance";
 import { GraphWorkbench, type OverlayFlags } from "../graph";
 import { IntelWorkbench } from "../intel";
+import { Dossier360Studio } from "../dossier360";
 import { LineageStudio } from "../lineage";
 import { NotebookStudio } from "../notebook";
 import { MissionControlView, type MissionControlDeepLink } from "../operations";
@@ -440,6 +441,28 @@ export function StudioCanvas(props: StudioCanvasProps) {
           caseMarking={caseMarking}
           entities={bundle.entities}
           onSelectEntity={props.onSelectEntity}
+        />
+      )}
+      {investigation && view === "dossier360" && (
+        <Dossier360Studio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          asOf={props.asOf ?? ""}
+          knownAt={props.knownAt ?? ""}
+          entities={bundle.entities}
+          selectedEntityId={selectedEntityId}
+          onSelectEntity={props.onSelectEntity}
+          onOpenInGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+            props.onSearchAround(entityId);
+            props.onFitGraph();
+          }}
+          onOpenLineage={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("lineage");
+          }}
         />
       )}
       {investigation && view === "lineage" && (

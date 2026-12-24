@@ -894,6 +894,26 @@
         }
       }
     },
+    "/v1/investigations/{id}/entities/{entity_id}/dossier-360": {
+      "get": {
+        "summary": "Entity Dossier 360 & Relationship Deep-Dive (read-only)",
+        "description": "Applies as_of/known_at then marking_ceiling (alias max_marking) redaction before assembling identity, property assertions, 1-hop relationships, evidence, cross-case appearances, ACH hypotheses, watchlist alerts, V17 merge lineage, and a notebook citation snippet. known_at without as_of returns 400. A missing, above-ceiling, or temporally invisible entity_id returns 404 without revealing hidden objects. Above-ceiling neighbors, evidence, and investigations are omitted entirely. Never writes SQLite.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "entity_id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "marking_ceiling", "in": "query", "schema": { "type": "string" }, "description": "TLP ceiling (tlp:clear|green|amber|amber+strict|red). max_marking is accepted as an alias." },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } }
+        ],
+        "responses": {
+          "200": { "description": "Dossier360View with identity, properties, relationships, evidence, cross-case, hypotheses, alerts, merges, and citation" },
+          "400": { "description": "Invalid marking_ceiling, timestamp, or known_at without as_of" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation, or entity_id missing / withheld by TLP or as_of" }
+        }
+      }
+    },
     "/v1/investigations/{id}/lineage/studio": {
       "get": {
         "summary": "Data Lineage & Source Reliability Studio (read-only provenance DAG)",
