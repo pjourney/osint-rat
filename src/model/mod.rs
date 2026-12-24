@@ -35,6 +35,7 @@ pub mod note;
 pub mod ontology;
 pub mod oql;
 pub mod page;
+pub mod pattern_of_life;
 pub mod pivot;
 pub mod playbook;
 pub mod redaction;
@@ -137,6 +138,15 @@ pub use oql::{
     run_oql, stricter_marking,
 };
 pub use page::{Page, PageKind};
+pub use pattern_of_life::{
+    ActivityObservation, CoOccurrenceOptions, CoOccurrencePair, CoOccurrenceReport,
+    DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_MIN_CO_OCCURRENCES,
+    DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, MAX_BUCKET_SECS, MAX_CO_OCCURRENCE_SAMPLES,
+    MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS, MIN_BURST_COUNT, MIN_TZ_OFFSET_MINUTES,
+    ObservationKind, PatternOfLifeError, PatternOfLifeOptions, PatternOfLifeReport, QuietGap,
+    TemporalBurst, TimeSpan, co_occurrence_report, extract_activity_observations,
+    pattern_of_life_report, shannon_entropy_bits,
+};
 pub use pivot::{
     DEFAULT_MIN_CASES, PivotCluster, PivotKey, PivotLookupReport, PivotOccurrence, PivotOptions,
     PivotReport, case_overlaps, cross_case_overlaps, pivot_lookup,

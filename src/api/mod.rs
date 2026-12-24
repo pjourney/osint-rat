@@ -20,18 +20,21 @@ use crate::config::{ApiConfig, DEFAULT_API_BIND};
 use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
-    AchMatrix, AgentAction, CorroborationReport, InvestigationData, Marking, ObjectView,
-    OntologySchema, Proposal, SavedView, SchemaValidationOptions, SnapshotDelta,
+    AchMatrix, AgentAction, CoOccurrenceOptions, CorroborationReport, DEFAULT_BUCKET_SECS,
+    DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_MIN_CO_OCCURRENCES, DEFAULT_WINDOW_SECS,
+    DEFAULT_Z_THRESHOLD, InvestigationData, MAX_BUCKET_SECS, MAX_TZ_OFFSET_MINUTES,
+    MAX_WINDOW_SECS, MIN_TZ_OFFSET_MINUTES, Marking, ObjectView, OntologySchema,
+    PatternOfLifeOptions, Proposal, SavedView, SchemaValidationOptions, SnapshotDelta,
     SnapshotDeltaOptions, TemporalQuery, Timestamp, Workspace, ach_matrix,
     analyze_corroboration_as_of, diff_graph_as_of, redact_investigation, snapshot_as_of,
     validate_investigation_schema, validate_schema_definition,
 };
 use crate::query::{
-    SearchAroundView, bridges_view, centrality_view, common_neighbors_view, communities_view,
-    components_view, delta_error_is_not_found, effective_view_marking, list_objects,
-    object_view_for_ref, pivot_lookup_view, pivot_overlaps_view, propose_actions,
-    resolution_suggestion_views, run_oql_view, search_around_view, search_case_view,
-    shortest_paths_view, snapshot_delta_view,
+    SearchAroundView, bridges_view, centrality_view, co_occurrence_view, common_neighbors_view,
+    communities_view, components_view, delta_error_is_not_found, effective_view_marking,
+    list_objects, object_view_for_ref, parse_entity_seed, pattern_of_life_view, pivot_lookup_view,
+    pivot_overlaps_view, propose_actions, resolution_suggestion_views, run_oql_view,
+    search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
 };
 use crate::storage::{SearchPage, Store};
 
@@ -175,6 +178,14 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
         .route(
             "/v1/investigations/{id}/graph/communities",
             get(graph_communities_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/analytics/pattern-of-life",
+            get(pattern_of_life_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/analytics/co-occurrence",
+            get(co_occurrence_handler),
         )
         .route(
             "/v1/investigations/{id}/graph/diff",
@@ -771,6 +782,27 @@ struct GraphCommunitiesQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct PatternOfLifeQuery {
+    entity_id: Option<String>,
+    tz_offset_minutes: Option<i32>,
+    bucket_secs: Option<u64>,
+    z_threshold: Option<f64>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+    max_marking: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CoOccurrenceAnalyticsQuery {
+    window_secs: Option<u64>,
+    min_count: Option<usize>,
+    limit: Option<usize>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+    max_marking: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct GraphDiffQuery {
     from: String,
     to: String,
@@ -960,6 +992,107 @@ async fn graph_communities_handler(
         query.max_marking.as_deref(),
     )?;
     Ok(Json(communities_view(&workspace, query.min_size)))
+}
+
+fn parse_pattern_of_life_options(
+    workspace: &Workspace,
+    query: &PatternOfLifeQuery,
+) -> ApiResult<PatternOfLifeOptions> {
+    let tz_offset_minutes = query.tz_offset_minutes.unwrap_or(0);
+    if !(MIN_TZ_OFFSET_MINUTES..=MAX_TZ_OFFSET_MINUTES).contains(&tz_offset_minutes) {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "tz_offset_minutes must be in [{MIN_TZ_OFFSET_MINUTES}, {MAX_TZ_OFFSET_MINUTES}]"
+        )));
+    }
+    let bucket_secs = query.bucket_secs.unwrap_or(DEFAULT_BUCKET_SECS);
+    if bucket_secs == 0 || bucket_secs > MAX_BUCKET_SECS {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "bucket_secs must be in 1..={MAX_BUCKET_SECS}"
+        )));
+    }
+    let z_threshold = query.z_threshold.unwrap_or(DEFAULT_Z_THRESHOLD);
+    if !z_threshold.is_finite() || z_threshold <= 0.0 {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "z_threshold must be finite and greater than 0"
+        )));
+    }
+    let entity_id = match query.entity_id.as_deref() {
+        None => None,
+        Some(raw) => Some(parse_entity_seed(workspace, raw).map_err(ApiError::bad_request)?),
+    };
+    Ok(PatternOfLifeOptions {
+        entity_id,
+        tz_offset_minutes,
+        bucket_secs,
+        z_threshold,
+        gap_threshold_secs: None,
+    })
+}
+
+fn parse_co_occurrence_options(
+    query: &CoOccurrenceAnalyticsQuery,
+) -> ApiResult<CoOccurrenceOptions> {
+    let window_secs = query.window_secs.unwrap_or(DEFAULT_WINDOW_SECS);
+    if window_secs == 0 || window_secs > MAX_WINDOW_SECS {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "window_secs must be in 1..={MAX_WINDOW_SECS}"
+        )));
+    }
+    Ok(CoOccurrenceOptions {
+        window_secs,
+        min_co_occurrences: query.min_count.unwrap_or(DEFAULT_MIN_CO_OCCURRENCES),
+        limit: query.limit.unwrap_or(DEFAULT_CO_OCCURRENCE_LIMIT),
+    })
+}
+
+async fn pattern_of_life_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<PatternOfLifeQuery>,
+) -> ApiResult<Json<crate::model::PatternOfLifeReport>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = workspace_as_of_redacted(
+        data,
+        query.as_of.as_deref(),
+        query.known_at.as_deref(),
+        query.max_marking.as_deref(),
+    )?;
+    let options = parse_pattern_of_life_options(&workspace, &query)?;
+    let report = pattern_of_life_view(&workspace, options).map_err(ApiError::bad_request)?;
+    Ok(Json(report))
+}
+
+async fn co_occurrence_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<CoOccurrenceAnalyticsQuery>,
+) -> ApiResult<Json<crate::model::CoOccurrenceReport>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = workspace_as_of_redacted(
+        data,
+        query.as_of.as_deref(),
+        query.known_at.as_deref(),
+        query.max_marking.as_deref(),
+    )?;
+    let options = parse_co_occurrence_options(&query)?;
+    let report = co_occurrence_view(&workspace, options).map_err(ApiError::bad_request)?;
+    Ok(Json(report))
 }
 
 async fn graph_diff_handler(
@@ -2272,6 +2405,98 @@ mod tests {
             .await
             .expect("bad as_of");
         assert_eq!(bad_as_of.status(), reqwest::StatusCode::BAD_REQUEST);
+        let pattern = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/analytics/pattern-of-life"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("pattern-of-life");
+        assert_eq!(pattern.status(), reqwest::StatusCode::OK);
+        let pattern_body: serde_json::Value =
+            serde_json::from_slice(&pattern.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(pattern_body["analytical_lead_only"], true);
+        let bad_bucket = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/analytics/pattern-of-life?bucket_secs=0"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad bucket");
+        assert_eq!(bad_bucket.status(), reqwest::StatusCode::BAD_REQUEST);
+        let huge_bucket = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/analytics/pattern-of-life?bucket_secs={}",
+                u64::MAX
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("huge bucket");
+        assert_eq!(huge_bucket.status(), reqwest::StatusCode::BAD_REQUEST);
+        let bad_tz = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/analytics/pattern-of-life?tz_offset_minutes=900"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad tz");
+        assert_eq!(bad_tz.status(), reqwest::StatusCode::BAD_REQUEST);
+        let bad_z = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/analytics/pattern-of-life?z_threshold=-1"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad z");
+        assert_eq!(bad_z.status(), reqwest::StatusCode::BAD_REQUEST);
+        let co_occurrence = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/analytics/co-occurrence?min_count=1"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("co-occurrence");
+        assert_eq!(co_occurrence.status(), reqwest::StatusCode::OK);
+        let co_body: serde_json::Value =
+            serde_json::from_slice(&co_occurrence.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(co_body["never_auto_link"], true);
+        assert_eq!(co_body["never_writes_store"], true);
+        let bad_window = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/analytics/co-occurrence?window_secs=0"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad window");
+        assert_eq!(bad_window.status(), reqwest::StatusCode::BAD_REQUEST);
+        let huge_window = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/analytics/co-occurrence?window_secs={}",
+                u64::MAX
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("huge window");
+        assert_eq!(huge_window.status(), reqwest::StatusCode::BAD_REQUEST);
+        let pattern_unauthorized = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/analytics/pattern-of-life"
+            ))
+            .send()
+            .await
+            .expect("pattern unauthorized");
+        assert_eq!(
+            pattern_unauthorized.status(),
+            reqwest::StatusCode::UNAUTHORIZED
+        );
     }
 
     #[tokio::test]
