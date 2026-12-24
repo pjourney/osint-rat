@@ -30,7 +30,9 @@ import type {
   Investigation,
   InvestigationsResponse,
   Marking,
+  EntityMergeRecord,
   MergeResolutionResponse,
+  UnmergeResult,
   MotifsReport,
   OntologySchema,
   OqlResponse,
@@ -319,6 +321,25 @@ export class ApiClient {
   ): Promise<ResolutionRejection> {
     return this.sendJson<ResolutionRejection>(
       `/v1/investigations/${encodeURIComponent(id)}/resolutions/reject`,
+      "POST",
+      body,
+    );
+  }
+
+  async listEntityMerges(
+    id: string,
+  ): Promise<{ merges: EntityMergeRecord[] }> {
+    return this.getJson<{ merges: EntityMergeRecord[] }>(
+      `/v1/investigations/${encodeURIComponent(id)}/resolutions/merges`,
+    );
+  }
+
+  async unmergeResolution(
+    id: string,
+    body: { merge_id: string; reason?: string },
+  ): Promise<UnmergeResult> {
+    return this.sendJson<UnmergeResult>(
+      `/v1/investigations/${encodeURIComponent(id)}/resolutions/unmerge`,
       "POST",
       body,
     );
