@@ -858,7 +858,7 @@ CREATE TABLE saved_views (
     default_max_marking TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    UNIQUE (investigation_id, name)
+    UNIQUE (investigation_id, name COLLATE NOCASE)
 );
 CREATE INDEX saved_views_investigation ON saved_views (investigation_id, name COLLATE NOCASE);
 "#;
@@ -2000,5 +2000,17 @@ mod tests {
                 .expect("pragma");
             assert_eq!(count, 1, "saved_views.{column}");
         }
+        let sql: String = connection
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'saved_views'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("table sql");
+        assert!(
+            sql.to_ascii_uppercase()
+                .contains("UNIQUE (INVESTIGATION_ID, NAME COLLATE NOCASE)"),
+            "V14 must enforce case-insensitive name uniqueness: {sql}"
+        );
     }
 }

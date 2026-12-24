@@ -955,19 +955,25 @@ pub fn parse_oql(source: &str) -> Result<OqlQuery, OqlParseError> {
 /// Evaluates a parsed query over already-visible investigation data.
 ///
 /// Callers must compose `snapshot_as_of` / `redact_investigation` before this.
+///
+/// Every `within N hops of …` predicate is resolved once up front (before the
+/// entity loop) so missing/ambiguous anchors always error — even under
+/// `AND`/`OR` short-circuiting or an empty investigation — and each hop clause
+/// runs a single BFS rather than one per entity.
 pub fn evaluate_oql(
     data: &InvestigationData,
     query: &OqlQuery,
     context: OqlEvalContext,
 ) -> Result<Vec<OqlMatch>, OqlEvalError> {
     let graph = VisibleGraphIndex::build(data);
+    let reachable = precompute_within_hops(data, &graph, &query.expression)?;
     let mut matched = Vec::new();
     for entity in data
         .entities
         .iter()
         .filter(|entity| !data.is_absorbed(entity.id))
     {
-        if eval_expr(data, &graph, entity, &query.expression, context)? {
+        if eval_expr(data, &graph, &reachable, entity, &query.expression, context) {
             matched.push(entity_match(entity, graph.degree(entity.id)));
         }
     }
@@ -1058,10 +1064,9 @@ impl VisibleGraphIndex {
             .is_some_and(|kinds| kinds.contains(kind))
     }
 
-    fn within_hops(&self, start: Uuid, hops: u32, candidate: Uuid) -> bool {
-        if start == candidate {
-            return true;
-        }
+    /// Entities reachable from `start` within at most `hops` undirected steps
+    /// (including `start` itself at distance 0).
+    fn reachable_within(&self, start: Uuid, hops: u32) -> HashSet<Uuid> {
         let mut seen = HashSet::new();
         let mut queue = VecDeque::new();
         seen.insert(start);
@@ -1077,13 +1082,45 @@ impl VisibleGraphIndex {
                 if !seen.insert(*neighbor) {
                     continue;
                 }
-                if *neighbor == candidate {
-                    return true;
-                }
                 queue.push_back((*neighbor, distance + 1));
             }
         }
-        false
+        seen
+    }
+}
+
+fn precompute_within_hops(
+    data: &InvestigationData,
+    graph: &VisibleGraphIndex,
+    expr: &OqlExpr,
+) -> Result<HashMap<(u32, String), HashSet<Uuid>>, OqlEvalError> {
+    let mut reachable = HashMap::new();
+    collect_within_hops(data, graph, expr, &mut reachable)?;
+    Ok(reachable)
+}
+
+fn collect_within_hops(
+    data: &InvestigationData,
+    graph: &VisibleGraphIndex,
+    expr: &OqlExpr,
+    reachable: &mut HashMap<(u32, String), HashSet<Uuid>>,
+) -> Result<(), OqlEvalError> {
+    match expr {
+        OqlExpr::Predicate(OqlPredicate::WithinHops { hops, anchor }) => {
+            let key = (*hops, anchor.clone());
+            if reachable.contains_key(&key) {
+                return Ok(());
+            }
+            let anchor_id = resolve_anchor(data, anchor)?;
+            reachable.insert(key, graph.reachable_within(anchor_id, *hops));
+            Ok(())
+        }
+        OqlExpr::Predicate(_) => Ok(()),
+        OqlExpr::Not(inner) => collect_within_hops(data, graph, inner, reachable),
+        OqlExpr::And(left, right) | OqlExpr::Or(left, right) => {
+            collect_within_hops(data, graph, left, reachable)?;
+            collect_within_hops(data, graph, right, reachable)
+        }
     }
 }
 
@@ -1131,28 +1168,36 @@ fn cmp_ignore_case(left: &str, right: &str) -> std::cmp::Ordering {
 fn eval_expr(
     data: &InvestigationData,
     graph: &VisibleGraphIndex,
+    reachable: &HashMap<(u32, String), HashSet<Uuid>>,
     entity: &Entity,
     expr: &OqlExpr,
     context: OqlEvalContext,
-) -> Result<bool, OqlEvalError> {
+) -> bool {
     match expr {
-        OqlExpr::Predicate(predicate) => eval_predicate(data, graph, entity, predicate, context),
-        OqlExpr::Not(inner) => Ok(!eval_expr(data, graph, entity, inner, context)?),
-        OqlExpr::And(left, right) => Ok(eval_expr(data, graph, entity, left, context)?
-            && eval_expr(data, graph, entity, right, context)?),
-        OqlExpr::Or(left, right) => Ok(eval_expr(data, graph, entity, left, context)?
-            || eval_expr(data, graph, entity, right, context)?),
+        OqlExpr::Predicate(predicate) => {
+            eval_predicate(data, graph, reachable, entity, predicate, context)
+        }
+        OqlExpr::Not(inner) => !eval_expr(data, graph, reachable, entity, inner, context),
+        OqlExpr::And(left, right) => {
+            eval_expr(data, graph, reachable, entity, left, context)
+                && eval_expr(data, graph, reachable, entity, right, context)
+        }
+        OqlExpr::Or(left, right) => {
+            eval_expr(data, graph, reachable, entity, left, context)
+                || eval_expr(data, graph, reachable, entity, right, context)
+        }
     }
 }
 
 fn eval_predicate(
     data: &InvestigationData,
     graph: &VisibleGraphIndex,
+    reachable: &HashMap<(u32, String), HashSet<Uuid>>,
     entity: &Entity,
     predicate: &OqlPredicate,
     context: OqlEvalContext,
-) -> Result<bool, OqlEvalError> {
-    Ok(match predicate {
+) -> bool {
+    match predicate {
         OqlPredicate::KindEq(kind) => entity.kind == *kind,
         OqlPredicate::KindIn(kinds) => kinds.contains(&entity.kind),
         OqlPredicate::LabelEq(wanted) => entity.label.eq_ignore_ascii_case(wanted),
@@ -1176,11 +1221,10 @@ fn eval_predicate(
         OqlPredicate::DegreeGe(value) => graph.degree(entity.id) >= *value,
         OqlPredicate::DegreeLe(value) => graph.degree(entity.id) <= *value,
         OqlPredicate::HasRel(kind) => graph.has_rel(entity.id, kind),
-        OqlPredicate::WithinHops { hops, anchor } => {
-            let anchor_id = resolve_anchor(data, anchor)?;
-            graph.within_hops(anchor_id, *hops, entity.id)
-        }
-    })
+        OqlPredicate::WithinHops { hops, anchor } => reachable
+            .get(&(*hops, anchor.clone()))
+            .is_some_and(|set| set.contains(&entity.id)),
+    }
 }
 
 fn contains_ignore_case(haystack: &str, needle: &str) -> bool {
@@ -1769,5 +1813,38 @@ mod tests {
         )
         .expect_err("missing");
         assert!(missing.contains("no visible entity"));
+    }
+
+    #[test]
+    fn within_hops_anchor_errors_even_when_and_short_circuits() {
+        // No ip entities: without pre-resolution, `kind = ip AND within …` would
+        // short-circuit to [] and hide the missing-anchor error.
+        let mut data = empty_data();
+        data.entities.push(entity(
+            Uuid::from_u128(1),
+            EntityKind::Domain,
+            "example.com",
+            "Example",
+            Provenance::Collected,
+            stamp(2024, 1, 1),
+        ));
+        let error = run_oql(
+            &data,
+            r#"kind = ip AND within 1 hops of "Nobody""#,
+            OqlEvalContext::default(),
+        )
+        .expect_err("missing anchor must error");
+        assert!(
+            error.contains("no visible entity"),
+            "expected missing-anchor error, got {error}"
+        );
+        let empty = empty_data();
+        let empty_error = run_oql(
+            &empty,
+            r#"within 1 hops of "Nobody""#,
+            OqlEvalContext::default(),
+        )
+        .expect_err("empty investigation must still resolve anchors");
+        assert!(empty_error.contains("no visible entity"));
     }
 }

@@ -268,4 +268,31 @@ mod tests {
                 .any(|entry| entry.kind == AuditKind::SavedViewDeleted)
         );
     }
+
+    #[test]
+    fn saved_view_names_are_unique_case_insensitively() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("ViewsCase", "")
+            .expect("investigation");
+        store
+            .save_view(investigation.id, "domains", "", "kind = domain", None)
+            .expect("save");
+        // Direct insert of a case variant must hit the NOCASE unique constraint.
+        let view = SavedView {
+            id: Uuid::new_v4(),
+            investigation_id: investigation.id,
+            name: "DOMAINS".into(),
+            description: String::new(),
+            query: "kind = ip".into(),
+            default_max_marking: None,
+            created_at: now(),
+            updated_at: now(),
+        };
+        let error = insert_saved_view_record(store.connection(), &view).expect_err("nocase unique");
+        assert!(
+            error.to_string().to_ascii_lowercase().contains("unique"),
+            "expected UNIQUE failure, got {error}"
+        );
+    }
 }
