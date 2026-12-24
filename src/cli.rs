@@ -12,11 +12,12 @@ use crate::ingest::{
 };
 use crate::jobs::JobContext;
 use crate::model::{
-    AdmiraltyRating, AgentAction, AuditKind, Confidence, DEFAULT_SEARCH_HOPS, EntityKind,
-    EvidenceKind, EvidenceStance, EvidenceWeight, HypothesisStatus, JobRecord, JobStatus,
-    MAX_CONCURRENT_PLAYBOOK_JOBS, Marking, NewPropertyAssertion, PageKind, Provenance, RefKind,
-    Role, Target, TargetKind, TemporalQuery, Timestamp, Workspace, ach_matrix,
-    analyze_corroboration_as_of, diff_graph_as_of, now, redact_investigation, snapshot_as_of,
+    AdmiraltyRating, AgentAction, AlertStatus, AuditKind, Confidence, DEFAULT_MAX_CYCLE_LEN,
+    DEFAULT_SEARCH_HOPS, EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight,
+    HypothesisStatus, JobRecord, JobStatus, MAX_CONCURRENT_PLAYBOOK_JOBS, Marking,
+    NewPropertyAssertion, PageKind, Provenance, RefKind, Role, Target, TargetKind, TemporalQuery,
+    Timestamp, WatchCondition, WatchSeverity, Workspace, ach_matrix, analyze_corroboration_as_of,
+    diff_graph_as_of, now, redact_investigation, snapshot_as_of,
 };
 use crate::paths::AppPaths;
 use crate::playbook::{
@@ -25,7 +26,7 @@ use crate::playbook::{
 use crate::storage::{ApplyContext, NewPage, Store};
 use crate::tools::ToolRegistry;
 use chrono::{DateTime, SubsecRound, Utc};
-use clap::{Parser, Subcommand};
+use clap::{ArgGroup, Parser, Subcommand};
 use color_eyre::eyre::{Result, WrapErr};
 use tokio_util::sync::CancellationToken;
 use tracing_appender::non_blocking::WorkerGuard;
@@ -213,29 +214,19 @@ pub enum Command {
         #[command(subcommand)]
         command: PlaybookCommand,
     },
-    /// Re-run a playbook's collect steps (watch set). Dry-run prints planned Actions.
+    /// Declarative passive watch rules, evaluation, and playbook watch-sets.
     ///
-    /// `--once` runs a single pass. `--interval` loops until Ctrl+C. Automations propose
-    /// on changes; they do not silently write findings.
+    /// `watch add|list|remove|evaluate` manage local analytical rules. `watch playbook`
+    /// re-runs a playbook's collect steps. Evaluation never probes, never merges, and
+    /// never silently mutates collected facts.
     Watch {
-        /// Bundled playbook id or YAML file.
-        #[arg(long)]
-        playbook: String,
-        /// Case name or UUID. Created on run when the name is new; dry-run requires it to exist.
-        #[arg(short, long)]
-        investigation: Option<String>,
-        /// Seed value of the playbook's type. Required when the case has no matching page.
-        #[arg(long)]
-        target: Option<String>,
-        /// Print planned Actions without applying.
-        #[arg(long)]
-        dry_run: bool,
-        /// Run one pass and exit (deterministic; used by tests).
-        #[arg(long)]
-        once: bool,
-        /// Seconds between passes when looping (ignored with `--once` or `--dry-run`).
-        #[arg(long)]
-        interval: Option<u64>,
+        #[command(subcommand)]
+        command: WatchCommand,
+    },
+    /// List or triage analytical alerts produced by watch evaluation.
+    Alerts {
+        #[command(subcommand)]
+        command: AlertsCommand,
     },
     /// Check the local environment.
     ///
@@ -976,6 +967,132 @@ pub enum AssertionCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum WatchCommand {
+    /// Create a declarative watch rule on a case.
+    #[command(group(
+        ArgGroup::new("watch_condition")
+            .required(true)
+            .multiple(false)
+            .args(["oql", "schema_violations", "bridges", "cycles", "cross_case_pivot"]),
+    ))]
+    Add {
+        /// Rule name (unique enough for operators; trimmed, max 120 characters).
+        #[arg(long)]
+        name: String,
+        /// Severity: info, low, medium, high, or critical.
+        #[arg(long)]
+        severity: String,
+        /// OQL query; fires when match count is at least `--min`.
+        #[arg(long)]
+        oql: Option<String>,
+        /// Minimum matches / violations / bridges / cycles / overlaps (default 1).
+        #[arg(long)]
+        min: Option<usize>,
+        /// Fire when schema conformance reports at least `--min` violations.
+        #[arg(long = "schema-violations")]
+        schema_violations: bool,
+        /// Fire when bridge detection finds at least `--min` cut-edges.
+        #[arg(long)]
+        bridges: bool,
+        /// Fire when bounded cycle detection finds at least `--min` cycles.
+        #[arg(long)]
+        cycles: bool,
+        /// Treat relationships as undirected when `--cycles` is set.
+        #[arg(long)]
+        undirected: bool,
+        /// Maximum cycle length when `--cycles` is set (default 5, range 2..=8).
+        #[arg(long = "max-len")]
+        max_len: Option<usize>,
+        /// Fire when cross-case pivot finds at least `--min` shared keys.
+        #[arg(long = "cross-case-pivot")]
+        cross_case_pivot: bool,
+        /// Optional TLP ceiling for this rule (`tlp-green`, `TLP:AMBER`, …).
+        #[arg(long)]
+        max_marking: Option<String>,
+        /// Investigation name, UUID, or unique UUID prefix.
+        #[arg(long = "case")]
+        case: Option<String>,
+    },
+    /// List watch rules for a case.
+    List {
+        /// Investigation name, UUID, or unique UUID prefix.
+        #[arg(long = "case")]
+        case: Option<String>,
+    },
+    /// Delete a watch rule.
+    Remove {
+        /// Watch rule UUID.
+        rule_id: String,
+        /// Investigation name, UUID, or unique UUID prefix.
+        #[arg(long = "case")]
+        case: Option<String>,
+    },
+    /// Evaluate enabled watch rules and persist new analytical alerts.
+    Evaluate {
+        /// Restrict evaluation to one rule UUID.
+        #[arg(long)]
+        rule: Option<String>,
+        /// Auto-resolve open alerts whose condition no longer matches.
+        #[arg(long = "auto-resolve")]
+        auto_resolve: bool,
+        /// Investigation name, UUID, or unique UUID prefix.
+        #[arg(long = "case")]
+        case: Option<String>,
+    },
+    /// Re-run a playbook's collect steps (watch set). Dry-run prints planned Actions.
+    ///
+    /// `--once` runs a single pass. `--interval` loops until Ctrl+C. Automations propose
+    /// on changes; they do not silently write findings.
+    Playbook {
+        /// Bundled playbook id or YAML file.
+        #[arg(long)]
+        playbook: String,
+        /// Case name or UUID. Created on run when the name is new; dry-run requires it to exist.
+        #[arg(short, long)]
+        investigation: Option<String>,
+        /// Seed value of the playbook's type. Required when the case has no matching page.
+        #[arg(long)]
+        target: Option<String>,
+        /// Print planned Actions without applying.
+        #[arg(long)]
+        dry_run: bool,
+        /// Run one pass and exit (deterministic; used by tests).
+        #[arg(long)]
+        once: bool,
+        /// Seconds between passes when looping (ignored with `--once` or `--dry-run`).
+        #[arg(long)]
+        interval: Option<u64>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AlertsCommand {
+    /// List alerts for a case.
+    List {
+        /// Filter by status: open, acknowledged, dismissed, or resolved.
+        #[arg(long)]
+        status: Option<String>,
+        /// Investigation name, UUID, or unique UUID prefix.
+        #[arg(long = "case")]
+        case: Option<String>,
+    },
+    /// Acknowledge, dismiss, or resolve an alert.
+    Triage {
+        /// Alert UUID.
+        alert_id: String,
+        /// New status: acknowledged, dismissed, or resolved.
+        #[arg(long)]
+        status: String,
+        /// Optional triage note.
+        #[arg(long)]
+        note: Option<String>,
+        /// Investigation name, UUID, or unique UUID prefix.
+        #[arg(long = "case")]
+        case: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum ViewCommand {
     /// Persist an OQL query as a named view.
     Save {
@@ -1402,25 +1519,8 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
             max_marking.as_deref(),
         ),
         Some(Command::Playbook { ref command }) => playbook_command(&cli, command).await,
-        Some(Command::Watch {
-            ref playbook,
-            ref investigation,
-            ref target,
-            dry_run,
-            once,
-            interval,
-        }) => {
-            watch_command(
-                &cli,
-                playbook,
-                investigation.as_deref(),
-                target.as_deref(),
-                dry_run,
-                once,
-                interval,
-            )
-            .await
-        }
+        Some(Command::Watch { ref command }) => watch_dispatch(&cli, command).await,
+        Some(Command::Alerts { ref command }) => alerts_command(&cli, command),
         Some(Command::Doctor) => doctor(&cli),
         Some(Command::Config) => show_config(&cli),
         Some(Command::Marking { ref command }) => marking_command(&cli, command),
@@ -2184,6 +2284,305 @@ impl Drop for CtrlCGuard {
     fn drop(&mut self) {
         self.task.abort();
     }
+}
+
+async fn watch_dispatch(cli: &Cli, command: &WatchCommand) -> Result<()> {
+    match command {
+        WatchCommand::Playbook {
+            playbook,
+            investigation,
+            target,
+            dry_run,
+            once,
+            interval,
+        } => {
+            watch_command(
+                cli,
+                playbook,
+                investigation.as_deref(),
+                target.as_deref(),
+                *dry_run,
+                *once,
+                *interval,
+            )
+            .await
+        }
+        WatchCommand::Add {
+            name,
+            severity,
+            oql,
+            min,
+            schema_violations,
+            bridges,
+            cycles,
+            undirected,
+            max_len,
+            cross_case_pivot,
+            max_marking,
+            case,
+        } => watch_add_command(
+            cli,
+            name,
+            severity,
+            oql.as_deref(),
+            *min,
+            *schema_violations,
+            *bridges,
+            *cycles,
+            *undirected,
+            *max_len,
+            *cross_case_pivot,
+            max_marking.as_deref(),
+            case.as_deref(),
+        ),
+        WatchCommand::List { case } => watch_list_command(cli, case.as_deref()),
+        WatchCommand::Remove { rule_id, case } => {
+            watch_remove_command(cli, rule_id, case.as_deref())
+        }
+        WatchCommand::Evaluate {
+            rule,
+            auto_resolve,
+            case,
+        } => watch_evaluate_command(cli, rule.as_deref(), *auto_resolve, case.as_deref()),
+    }
+}
+
+fn alerts_command(cli: &Cli, command: &AlertsCommand) -> Result<()> {
+    match command {
+        AlertsCommand::List { status, case } => {
+            alerts_list_command(cli, status.as_deref(), case.as_deref())
+        }
+        AlertsCommand::Triage {
+            alert_id,
+            status,
+            note,
+            case,
+        } => alerts_triage_command(cli, alert_id, status, note.as_deref(), case.as_deref()),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn watch_add_command(
+    cli: &Cli,
+    name: &str,
+    severity: &str,
+    oql: Option<&str>,
+    min: Option<usize>,
+    schema_violations: bool,
+    bridges: bool,
+    cycles: bool,
+    undirected: bool,
+    max_len: Option<usize>,
+    cross_case_pivot: bool,
+    max_marking: Option<&str>,
+    case: Option<&str>,
+) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = require_case(&runtime.store, case)?;
+    let severity = WatchSeverity::parse(severity).map_err(user_err)?;
+    let condition = parse_watch_condition(
+        oql,
+        min,
+        schema_violations,
+        bridges,
+        cycles,
+        undirected,
+        max_len,
+        cross_case_pivot,
+    )?;
+    let ceiling = parse_max_marking(max_marking)?;
+    let rule = runtime
+        .store
+        .add_watch_rule(investigation.id, name, severity, condition, ceiling, true)
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&rule);
+    }
+    println!(
+        "watch rule {} ({})  {}  {}",
+        rule.name,
+        rule.id,
+        rule.severity,
+        rule.condition.kind_key()
+    );
+    Ok(())
+}
+
+fn watch_list_command(cli: &Cli, case: Option<&str>) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = require_case(&runtime.store, case)?;
+    let rules = runtime.store.list_watch_rules(investigation.id)?;
+    if cli.json {
+        return print_json(&rules);
+    }
+    if rules.is_empty() {
+        println!("No watch rules.");
+        return Ok(());
+    }
+    for rule in &rules {
+        let marking = rule.max_marking.map(|value| value.as_str()).unwrap_or("-");
+        println!(
+            "{}\t{}\t{}\t{}\tmarking={}\tenabled={}",
+            rule.id,
+            rule.name,
+            rule.severity,
+            rule.condition.kind_key(),
+            marking,
+            rule.enabled
+        );
+    }
+    Ok(())
+}
+
+fn watch_remove_command(cli: &Cli, rule_id: &str, case: Option<&str>) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = require_case(&runtime.store, case)?;
+    let rule_id = parse_uuid_arg(rule_id, "rule id")?;
+    let rule = runtime
+        .store
+        .remove_watch_rule(investigation.id, rule_id)
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&rule);
+    }
+    println!("removed watch rule {} ({})", rule.name, rule.id);
+    Ok(())
+}
+
+fn watch_evaluate_command(
+    cli: &Cli,
+    rule: Option<&str>,
+    auto_resolve: bool,
+    case: Option<&str>,
+) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = require_case(&runtime.store, case)?;
+    let rule_id = match rule {
+        Some(raw) => Some(parse_uuid_arg(raw, "--rule")?),
+        None => None,
+    };
+    let report = crate::query::evaluate_watches_view(
+        &mut runtime.store,
+        investigation.id,
+        rule_id,
+        auto_resolve,
+    )
+    .map_err(user_err)?;
+    if cli.json {
+        return print_json(&report);
+    }
+    println!(
+        "WATCH  evaluated={}  triggered={}  created={}  deduped={}  auto_resolved={}",
+        report.evaluated_rules,
+        report.triggered_rules,
+        report.created_alerts,
+        report.deduped_alerts,
+        report.auto_resolved_alerts
+    );
+    for alert in &report.alerts {
+        println!(
+            "  {}  {}  {}  {}",
+            alert.id, alert.status, alert.severity, alert.title
+        );
+    }
+    Ok(())
+}
+
+fn alerts_list_command(cli: &Cli, status: Option<&str>, case: Option<&str>) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = require_case(&runtime.store, case)?;
+    let status = match status {
+        Some(raw) => Some(AlertStatus::parse(raw).map_err(user_err)?),
+        None => None,
+    };
+    let alerts = runtime.store.list_alerts(investigation.id, status)?;
+    if cli.json {
+        return print_json(&alerts);
+    }
+    if alerts.is_empty() {
+        println!("No alerts.");
+        return Ok(());
+    }
+    for alert in &alerts {
+        println!(
+            "{}\t{}\t{}\t{}\t{}",
+            alert.id, alert.status, alert.severity, alert.rule_name, alert.title
+        );
+    }
+    Ok(())
+}
+
+fn alerts_triage_command(
+    cli: &Cli,
+    alert_id: &str,
+    status: &str,
+    note: Option<&str>,
+    case: Option<&str>,
+) -> Result<()> {
+    let mut runtime = Runtime::load(cli)?;
+    let investigation = require_case(&runtime.store, case)?;
+    let alert_id = parse_uuid_arg(alert_id, "alert id")?;
+    let status = AlertStatus::parse(status).map_err(user_err)?;
+    let alert = runtime
+        .store
+        .triage_alert(investigation.id, alert_id, status, note)
+        .map_err(user_err)?;
+    if cli.json {
+        return print_json(&alert);
+    }
+    println!("triaged alert {} to {}", alert.id, alert.status);
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn parse_watch_condition(
+    oql: Option<&str>,
+    min: Option<usize>,
+    schema_violations: bool,
+    bridges: bool,
+    cycles: bool,
+    undirected: bool,
+    max_len: Option<usize>,
+    cross_case_pivot: bool,
+) -> Result<WatchCondition> {
+    let min = min.unwrap_or(1);
+    if min < 1 {
+        return Err(user_err("--min must be >= 1"));
+    }
+    if !cycles && (undirected || max_len.is_some()) {
+        return Err(user_err("--undirected and --max-len require --cycles"));
+    }
+    if let Some(query) = oql {
+        return Ok(WatchCondition::OqlMatchCount {
+            query: query.to_string(),
+            min_matches: min,
+        });
+    }
+    if schema_violations {
+        return Ok(WatchCondition::SchemaViolation {
+            min_violations: min,
+        });
+    }
+    if bridges {
+        return Ok(WatchCondition::BridgeDetected { min_bridges: min });
+    }
+    if cycles {
+        return Ok(WatchCondition::CycleDetected {
+            directed: !undirected,
+            max_cycle_len: max_len.unwrap_or(DEFAULT_MAX_CYCLE_LEN),
+            min_cycles: min,
+        });
+    }
+    if cross_case_pivot {
+        return Ok(WatchCondition::CrossCasePivot { min_overlaps: min });
+    }
+    Err(user_err(
+        "pass one of --oql, --schema-violations, --bridges, --cycles, or --cross-case-pivot",
+    ))
+}
+
+fn parse_uuid_arg(raw: &str, label: &str) -> Result<Uuid> {
+    Uuid::parse_str(raw.trim()).map_err(|_| user_err(format!("invalid {label} {raw:?}")))
 }
 
 async fn watch_command(
@@ -6967,6 +7366,82 @@ mod tests {
         assert!(!text.contains("panic"), "{text}");
         assert_eq!(parse_watch_interval(30).expect("ok"), 30);
         assert_eq!(parse_watch_interval(0).expect("zero becomes 1"), 1);
+        let cli = Cli::try_parse_from([
+            "os-int",
+            "watch",
+            "playbook",
+            "--playbook",
+            "domain-infra",
+            "--investigation",
+            "Case",
+            "--interval",
+            "18446744073709551615",
+        ])
+        .expect("watch playbook parse");
+        assert!(matches!(
+            cli.command,
+            Some(Command::Watch {
+                command: WatchCommand::Playbook { .. }
+            })
+        ));
+    }
+
+    #[test]
+    fn parses_watch_add_and_alerts_triage() {
+        let add = Cli::try_parse_from([
+            "os-int",
+            "watch",
+            "add",
+            "--name",
+            "domains",
+            "--severity",
+            "medium",
+            "--oql",
+            "kind = domain",
+            "--min",
+            "1",
+            "--case",
+            "Case",
+        ])
+        .expect("watch add");
+        assert!(matches!(
+            add.command,
+            Some(Command::Watch {
+                command: WatchCommand::Add { .. }
+            })
+        ));
+        let both = Cli::try_parse_from([
+            "os-int",
+            "watch",
+            "add",
+            "--name",
+            "bad",
+            "--severity",
+            "low",
+            "--oql",
+            "kind = domain",
+            "--bridges",
+        ]);
+        assert!(both.is_err(), "conditions must be mutually exclusive");
+        let triage = Cli::try_parse_from([
+            "os-int",
+            "alerts",
+            "triage",
+            "11111111-1111-4111-8111-111111111111",
+            "--status",
+            "acknowledged",
+            "--note",
+            "looking",
+            "--case",
+            "Case",
+        ])
+        .expect("alerts triage");
+        assert!(matches!(
+            triage.command,
+            Some(Command::Alerts {
+                command: AlertsCommand::Triage { .. }
+            })
+        ));
     }
 
     #[test]

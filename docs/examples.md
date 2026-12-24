@@ -110,7 +110,7 @@ os-int-learn playbook list
 os-int-learn playbook validate domain-infra
 os-int-learn playbook run domain-infra --investigation "Example Corp" --target example.com --dry-run
 os-int-learn playbook run domain-infra --investigation "Example Corp" --target example.com
-os-int-learn watch --playbook domain-infra --investigation "Example Corp" --target example.com --once
+os-int-learn watch playbook --playbook domain-infra --investigation "Example Corp" --target example.com --once
 ```
 
 Inside the workbench, palette **Run playbook**. Left/Right cycles bundled ids. Esc leaves the entity selection in place. Palette **Playbook prompt** seeds the agent question; the agent still only proposes. YAML schema and caps: [playbooks.md](playbooks.md).

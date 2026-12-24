@@ -268,6 +268,7 @@ fn provenance_class(provenance: Provenance) -> &'static str {
         Provenance::Collected => "col",
         Provenance::External => "ext",
         Provenance::Analyst => "anl",
+        Provenance::Analytical => "anl",
         Provenance::Agent => "ai",
     }
 }

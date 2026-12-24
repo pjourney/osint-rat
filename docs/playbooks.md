@@ -58,9 +58,9 @@ os-int playbook validate domain-infra
 os-int playbook validate path/to/custom.yaml
 os-int playbook run domain-infra --investigation "Example Corp" --target example.com
 os-int playbook run domain-infra --investigation "Example Corp" --target example.com --dry-run
-os-int watch --playbook domain-infra --investigation "Example Corp" --target example.com --dry-run
-os-int watch --playbook domain-infra --investigation "Example Corp" --target example.com --once
-os-int watch --playbook domain-infra --investigation "Example Corp" --interval 3600
+os-int watch playbook --playbook domain-infra --investigation "Example Corp" --target example.com --dry-run
+os-int watch playbook --playbook domain-infra --investigation "Example Corp" --target example.com --once
+os-int watch playbook --playbook domain-infra --investigation "Example Corp" --interval 3600
 ```
 
 `--dry-run` prints planned Actions and applies nothing. It does not create an investigation or investigation directories; the case must already exist (missing names are an error). `--once` runs one watch pass. `--interval` loops until Ctrl+C (cancellation is observed during a pass, not only between intervals). Collect batches apply in **one SQLite transaction** after the steps finish; a cancelled or failed collect applies nothing.

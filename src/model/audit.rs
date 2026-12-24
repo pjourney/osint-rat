@@ -41,6 +41,10 @@ pub enum AuditKind {
     OntologySchemaSet,
     OntologySchemaCleared,
     ReleaseSigned,
+    WatchRuleCreated,
+    WatchRuleDeleted,
+    AlertTriggered,
+    AlertTriaged,
 }
 
 impl AuditKind {
@@ -69,6 +73,10 @@ impl AuditKind {
             AuditKind::OntologySchemaSet => "ontology_schema_set",
             AuditKind::OntologySchemaCleared => "ontology_schema_cleared",
             AuditKind::ReleaseSigned => "release_signed",
+            AuditKind::WatchRuleCreated => "watch_rule_created",
+            AuditKind::WatchRuleDeleted => "watch_rule_deleted",
+            AuditKind::AlertTriggered => "alert_triggered",
+            AuditKind::AlertTriaged => "alert_triaged",
         }
     }
 
@@ -97,6 +105,14 @@ impl AuditKind {
             "ontology_schema_set" | "schema_set" => Ok(AuditKind::OntologySchemaSet),
             "ontology_schema_cleared" | "schema_cleared" => Ok(AuditKind::OntologySchemaCleared),
             "release_signed" | "release" => Ok(AuditKind::ReleaseSigned),
+            "watch_rule_created" | "watch_created" | "watch_rule_create" => {
+                Ok(AuditKind::WatchRuleCreated)
+            }
+            "watch_rule_deleted" | "watch_deleted" | "watch_rule_delete" => {
+                Ok(AuditKind::WatchRuleDeleted)
+            }
+            "alert_triggered" | "alert_trigger" | "alert" => Ok(AuditKind::AlertTriggered),
+            "alert_triaged" | "alert_triage" => Ok(AuditKind::AlertTriaged),
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -126,6 +142,10 @@ impl AuditKind {
             AuditKind::OntologySchemaSet => "ontology schema set",
             AuditKind::OntologySchemaCleared => "ontology schema cleared",
             AuditKind::ReleaseSigned => "release signed",
+            AuditKind::WatchRuleCreated => "watch rule created",
+            AuditKind::WatchRuleDeleted => "watch rule deleted",
+            AuditKind::AlertTriggered => "alert triggered",
+            AuditKind::AlertTriaged => "alert triaged",
         }
     }
 }
@@ -345,6 +365,10 @@ mod tests {
             AuditKind::ActionAccepted,
             AuditKind::Export,
             AuditKind::MarkingChanged,
+            AuditKind::WatchRuleCreated,
+            AuditKind::WatchRuleDeleted,
+            AuditKind::AlertTriggered,
+            AuditKind::AlertTriaged,
         ] {
             assert_eq!(AuditKind::parse(kind.as_str()).expect("parse"), kind);
         }

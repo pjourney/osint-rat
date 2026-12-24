@@ -35,7 +35,7 @@ impl GlanceCounts {
         match provenance {
             Provenance::Collected => self.collected += 1,
             Provenance::External => self.external += 1,
-            Provenance::Analyst => self.analyst += 1,
+            Provenance::Analyst | Provenance::Analytical => self.analyst += 1,
             Provenance::Agent => self.agent += 1,
         }
     }

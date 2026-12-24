@@ -287,6 +287,7 @@ fn write_finding(out: &mut String, workspace: &Workspace, finding: &Finding) {
     let badge = match finding.provenance {
         Provenance::Agent => " — **AI inference (unverified)**",
         Provenance::Analyst => " — analyst",
+        Provenance::Analytical => " — analytical",
         Provenance::Collected => " — collected",
         Provenance::External => " — original material",
     };

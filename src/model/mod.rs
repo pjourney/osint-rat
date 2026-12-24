@@ -5,7 +5,8 @@
 //! [`ShortRef`] and are scoped to one investigation; the UUID is the primary key.
 //!
 //! Provenance ([`Provenance`]) is stored on the records analysts read: `collected`, `external`,
-//! `analyst`, and `agent`. Agent inference stays `agent` after a proposal is accepted.
+//! `analyst`, `analytical`, and `agent`. Analytical derivations stay unverified. Agent inference
+//! stays `agent` after a proposal is accepted.
 
 pub mod admiralty;
 pub mod agent;
@@ -48,6 +49,7 @@ pub mod target;
 pub mod temporal;
 pub mod time;
 pub mod timeline;
+pub mod watch;
 pub mod workspace;
 
 pub use admiralty::{
@@ -192,4 +194,8 @@ pub use temporal::{
 };
 pub use time::parse_timestamp_untrusted;
 pub use timeline::{TimelineEvent, TimelineKind, TimelineRow, TimelineRowOrigin, overlay_timeline};
+pub use watch::{
+    Alert, AlertStatus, MAX_WATCH_RULE_NAME_LEN, WatchCondition, WatchEvaluationReport, WatchRule,
+    WatchSeverity, alert_fingerprint, evaluate_watches, normalize_rule_name,
+};
 pub use workspace::{InvestigationData, PageEntityLink, Workspace, WorkspaceDelta};

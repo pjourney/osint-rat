@@ -495,14 +495,34 @@ os-int playbook list
 os-int playbook validate domain-infra
 os-int playbook run domain-infra --investigation "Example Corp" --target example.com
 os-int playbook run domain-infra --investigation "Example Corp" --target example.com --dry-run
-os-int watch --playbook domain-infra --investigation "Example Corp" --target example.com --dry-run
-os-int watch --playbook domain-infra --investigation "Example Corp" --target example.com --once
-os-int watch --playbook domain-infra --investigation "Example Corp" --interval 3600
+os-int watch playbook --playbook domain-infra --investigation "Example Corp" --target example.com --dry-run
+os-int watch playbook --playbook domain-infra --investigation "Example Corp" --target example.com --once
+os-int watch playbook --playbook domain-infra --investigation "Example Corp" --interval 3600
 ```
 
 `--dry-run` prints planned Actions and applies nothing. It does not create an investigation or investigation directories; the case must already exist. `--once` runs one watch pass. `--interval` loops until Ctrl+C (cancellation is observed during a pass). Collect batches apply in **one SQLite transaction** after the steps finish; a cancelled or failed collect applies nothing.
 
 Built-in collectors stay **passive-only**. Tools marked `active` are refused. Nested playbooks are refused. Untrusted YAML cannot set provenance or clear collected findings. Caps, the YAML schema, and the bundled files: [playbooks.md](playbooks.md).
+
+## Passive watchlists
+
+Declarative rules evaluate local case data only. Evaluation never runs collectors, never shells out, never auto-merges entities, and never silently changes collected facts. Fired alerts are `Provenance::Analytical` (`ANL`) with deterministic fingerprints so a second `evaluate` does not spam duplicates.
+
+```bash
+os-int watch add --name "domains" --severity medium --oql 'kind = domain' --min 1 --case "Example Corp"
+os-int watch add --name "bridges" --severity high --bridges --min 1 --case "Example Corp"
+os-int watch add --name "cycles" --severity low --cycles --max-len 5 --min 1 --case "Example Corp"
+os-int watch add --name "schema gaps" --severity medium --schema-violations --min 1 --case "Example Corp"
+os-int watch add --name "cross-case" --severity high --cross-case-pivot --min 1 --max-marking tlp:green --case "Example Corp"
+os-int watch list --case "Example Corp" --json
+os-int watch evaluate --case "Example Corp" --json
+os-int watch evaluate --auto-resolve --case "Example Corp"   # optional; default leaves open alerts for human triage
+os-int alerts list --status open --case "Example Corp" --json
+os-int alerts triage <alert-id> --status acknowledged --note "looking" --case "Example Corp"
+os-int watch remove <rule-id> --case "Example Corp"
+```
+
+Optional `--max-marking` on a rule is a ceiling for that evaluation (defaults to the investigation marking). Above-ceiling entities and other cases never leak into alert payloads.
 
 ## Diagnostics
 
@@ -711,7 +731,9 @@ os-int [OPTIONS] [COMMAND]
 | `playbook list` | Print bundled playbooks (`--json` supported) |
 | `playbook validate <id-or-file>` | Parse YAML without writing |
 | `playbook run <id-or-file> --investigation <name> --target <seed>` | Run a playbook (`--dry-run` plans only) |
-| `watch --playbook <id-or-file> --investigation <name>` | Re-run collect steps (`--dry-run`, `--once`, `--interval`) |
+| `watch playbook --playbook <id-or-file> --investigation <name>` | Re-run collect steps (`--dry-run`, `--once`, `--interval`) |
+| `watch add\|list\|remove\|evaluate` | Declarative passive watch rules (OQL / schema / bridges / cycles / cross-case pivot) |
+| `alerts list\|triage` | List or triage analytical alerts (`open` / `acknowledged` / `dismissed` / `resolved`) |
 | `report <name> [--format markdown\|json] [-o <file>] [--max-marking TLP]` | Write a report (optional marking ceiling + Redaction Notice) |
 | `export <name> [-o <path>] [--format archive\|geojson\|stix\|graphml\|csv\|csv-nodes\|csv-edges\|html] [--max-marking TLP] [--as-of RFC3339] [--known-at RFC3339]` | Write a portable directory, GeoJSON, STIX 2.1, GraphML, CSV graph views, or offline HTML dossier. Optional marking ceiling and bi-temporal as-of (interop formats). `-o -` writes a single-file format to stdout. Archive copy skips symbolic links |
 | `geojson <name> [-o <file>]` | Write a GeoJSON FeatureCollection |

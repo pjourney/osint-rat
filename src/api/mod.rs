@@ -20,24 +20,26 @@ use crate::config::{ApiConfig, DEFAULT_API_BIND};
 use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
-    AchMatrix, AgentAction, CoOccurrenceOptions, CorroborationReport, CyclesOptions,
-    DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
-    DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES,
-    DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD,
-    EgoDiffOptions, InvestigationData, MAX_BUCKET_SECS, MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS,
-    MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions, ObjectView, OntologySchema,
-    PatternOfLifeOptions, Proposal, SavedView, SchemaValidationOptions, SnapshotDelta,
-    SnapshotDeltaOptions, TemporalAxis, TemporalQuery, Timestamp, Workspace, ach_matrix,
+    AchMatrix, AgentAction, Alert, AlertStatus, CoOccurrenceOptions, CorroborationReport,
+    CyclesOptions, DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET,
+    DEFAULT_EGO_DEPTH, DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS,
+    DEFAULT_MIN_CO_OCCURRENCES, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
+    DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, EgoDiffOptions, InvestigationData, MAX_BUCKET_SECS,
+    MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions,
+    ObjectView, OntologySchema, PatternOfLifeOptions, Proposal, SavedView, SchemaValidationOptions,
+    SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery, Timestamp, WatchCondition,
+    WatchEvaluationReport, WatchRule, WatchSeverity, Workspace, ach_matrix,
     analyze_corroboration_as_of, diff_graph_as_of, redact_investigation, snapshot_as_of,
     validate_investigation_schema, validate_schema_definition,
 };
 use crate::query::{
     SearchAroundView, bridges_view, centrality_view, co_occurrence_view, common_neighbors_view,
     communities_view, components_view, cycles_view, delta_error_is_not_found,
-    effective_view_marking, ego_diff_view, list_objects, motif_error_is_not_found, motifs_view,
-    object_view_for_ref, parse_entity_seed, pattern_of_life_view, pivot_lookup_view,
-    pivot_overlaps_view, propose_actions, resolution_suggestion_views, run_oql_view,
-    search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
+    effective_view_marking, ego_diff_view, evaluate_watches_view, list_objects,
+    motif_error_is_not_found, motifs_view, object_view_for_ref, parse_entity_seed,
+    pattern_of_life_view, pivot_lookup_view, pivot_overlaps_view, propose_actions,
+    resolution_suggestion_views, run_oql_view, search_around_view, search_case_view,
+    shortest_paths_view, snapshot_delta_view,
 };
 use crate::storage::{SearchPage, Store};
 
@@ -237,6 +239,23 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
             get(get_schema_handler)
                 .put(put_schema_handler)
                 .delete(delete_schema_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/watches",
+            get(list_watches_handler).post(add_watch_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/watches/evaluate",
+            post(evaluate_watches_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/watches/{rule_id}",
+            delete(delete_watch_handler),
+        )
+        .route("/v1/investigations/{id}/alerts", get(list_alerts_handler))
+        .route(
+            "/v1/investigations/{id}/alerts/{alert_id}/triage",
+            post(triage_alert_handler),
         )
         .route(
             "/v1/investigations/{id}/schema/validate",
@@ -1772,6 +1791,191 @@ async fn validate_schema_handler(
         },
     );
     Ok(Json(serde_json::json!(report)))
+}
+
+fn map_watch_store_error(error: color_eyre::eyre::Report) -> ApiError {
+    let message = error.to_string();
+    if message.contains("does not exist") {
+        ApiError::not_found(error)
+    } else if message.contains("cannot modify") || message.contains("reader") {
+        ApiError::forbidden(error)
+    } else {
+        ApiError::bad_request(error)
+    }
+}
+
+fn parse_uuid_path(raw: &str, label: &str) -> ApiResult<Uuid> {
+    Uuid::parse_str(raw.trim())
+        .map_err(|_| ApiError::bad_request(color_eyre::eyre::eyre!("invalid {label} {raw:?}")))
+}
+
+#[derive(Debug, Deserialize)]
+struct AddWatchBody {
+    name: String,
+    severity: String,
+    condition: WatchCondition,
+    #[serde(default = "default_watch_enabled")]
+    enabled: bool,
+    max_marking: Option<String>,
+}
+
+fn default_watch_enabled() -> bool {
+    true
+}
+
+#[derive(Debug, Deserialize)]
+struct EvaluateWatchesBody {
+    rule_id: Option<Uuid>,
+    #[serde(default)]
+    auto_resolve: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct AlertsQuery {
+    status: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TriageAlertBody {
+    status: String,
+    note: Option<String>,
+}
+
+async fn list_watches_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let rules = store
+        .list_watch_rules(investigation.id)
+        .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::json!({ "watches": rules })))
+}
+
+async fn add_watch_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<AddWatchBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<WatchRule>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let severity = WatchSeverity::parse(&body.severity)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    body.condition
+        .validate()
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let ceiling = match body.max_marking.as_deref() {
+        None => None,
+        Some(raw) => Some(
+            Marking::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let rule = store
+        .add_watch_rule(
+            investigation.id,
+            &body.name,
+            severity,
+            body.condition,
+            ceiling,
+            body.enabled,
+        )
+        .map_err(map_watch_store_error)?;
+    Ok((StatusCode::OK, Json(rule)))
+}
+
+async fn delete_watch_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, rule_id)): Path<(String, String)>,
+) -> ApiResult<Json<WatchRule>> {
+    authorize(&headers, &state.token)?;
+    let rule_id = parse_uuid_path(&rule_id, "rule id")?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let rule = store
+        .remove_watch_rule(investigation.id, rule_id)
+        .map_err(map_watch_store_error)?;
+    Ok(Json(rule))
+}
+
+async fn evaluate_watches_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<EvaluateWatchesBody>, JsonRejection>,
+) -> ApiResult<Json<WatchEvaluationReport>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let report = evaluate_watches_view(
+        &mut store,
+        investigation.id,
+        body.rule_id,
+        body.auto_resolve,
+    )
+    .map_err(map_watch_store_error)?;
+    Ok(Json(report))
+}
+
+async fn list_alerts_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<AlertsQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let status = match query.status.as_deref() {
+        None => None,
+        Some(raw) => Some(
+            AlertStatus::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let alerts = store
+        .list_alerts(investigation.id, status)
+        .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::json!({ "alerts": alerts })))
+}
+
+async fn triage_alert_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, alert_id)): Path<(String, String)>,
+    body: Result<Json<TriageAlertBody>, JsonRejection>,
+) -> ApiResult<Json<Alert>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let alert_id = parse_uuid_path(&alert_id, "alert id")?;
+    let status = AlertStatus::parse(&body.status)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let alert = store
+        .triage_alert(investigation.id, alert_id, status, body.note.as_deref())
+        .map_err(map_watch_store_error)?;
+    Ok(Json(alert))
 }
 
 async fn list_entity_conflicts(
@@ -3517,6 +3721,126 @@ mod tests {
         let delete_body: serde_json::Value =
             serde_json::from_slice(&delete.bytes().await.expect("bytes")).expect("json");
         assert_eq!(delete_body["cleared"], true);
+    }
+
+    #[tokio::test]
+    async fn watch_routes_happy_path_invalid_oql_and_missing_ids() {
+        let store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let missing_rule = uuid::Uuid::new_v4();
+        let missing_alert = uuid::Uuid::new_v4();
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/watches"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let invalid = client
+            .post(format!("{base}/v1/investigations/{id}/watches"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                r#"{"name":"bad","severity":"medium","condition":{"type":"oql_match_count","query":"kind = domian","min_matches":1}}"#,
+            )
+            .send()
+            .await
+            .expect("invalid oql");
+        assert_eq!(invalid.status(), reqwest::StatusCode::BAD_REQUEST);
+        let created = client
+            .post(format!("{base}/v1/investigations/{id}/watches"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                r#"{"name":"domains","severity":"medium","condition":{"type":"oql_match_count","query":"kind = domain","min_matches":1}}"#,
+            )
+            .send()
+            .await
+            .expect("create");
+        assert_eq!(created.status(), reqwest::StatusCode::OK);
+        let created_body: serde_json::Value =
+            serde_json::from_slice(&created.bytes().await.expect("bytes")).expect("json");
+        let rule_id = created_body["id"].as_str().expect("rule id").to_string();
+        let listed = client
+            .get(format!("{base}/v1/investigations/{id}/watches"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("list");
+        assert_eq!(listed.status(), reqwest::StatusCode::OK);
+        let listed_body: serde_json::Value =
+            serde_json::from_slice(&listed.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(listed_body["watches"].as_array().expect("watches").len(), 1);
+        let evaluated = client
+            .post(format!("{base}/v1/investigations/{id}/watches/evaluate"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body("{}")
+            .send()
+            .await
+            .expect("evaluate");
+        assert_eq!(evaluated.status(), reqwest::StatusCode::OK);
+        let evaluated_body: serde_json::Value =
+            serde_json::from_slice(&evaluated.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(evaluated_body["created_alerts"], 1);
+        let alerts = client
+            .get(format!("{base}/v1/investigations/{id}/alerts?status=open"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("alerts");
+        assert_eq!(alerts.status(), reqwest::StatusCode::OK);
+        let alerts_body: serde_json::Value =
+            serde_json::from_slice(&alerts.bytes().await.expect("bytes")).expect("json");
+        let alert_id = alerts_body["alerts"][0]["id"]
+            .as_str()
+            .expect("alert id")
+            .to_string();
+        let triaged = client
+            .post(format!(
+                "{base}/v1/investigations/{id}/alerts/{alert_id}/triage"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"status":"acknowledged","note":"looking"}"#)
+            .send()
+            .await
+            .expect("triage");
+        assert_eq!(triaged.status(), reqwest::StatusCode::OK);
+        let missing_rule_resp = client
+            .delete(format!(
+                "{base}/v1/investigations/{id}/watches/{missing_rule}"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing rule");
+        assert_eq!(missing_rule_resp.status(), reqwest::StatusCode::NOT_FOUND);
+        let missing_alert_resp = client
+            .post(format!(
+                "{base}/v1/investigations/{id}/alerts/{missing_alert}/triage"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"status":"dismissed"}"#)
+            .send()
+            .await
+            .expect("missing alert");
+        assert_eq!(missing_alert_resp.status(), reqwest::StatusCode::NOT_FOUND);
+        let deleted = client
+            .delete(format!("{base}/v1/investigations/{id}/watches/{rule_id}"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("delete");
+        assert_eq!(deleted.status(), reqwest::StatusCode::OK);
     }
 
     fn pivot_seeded_store() -> Store {

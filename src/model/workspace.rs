@@ -29,6 +29,7 @@ use super::resolution::{Resolution, ResolutionRejection};
 use super::schema::OntologySchema;
 use super::source::Source;
 use super::timeline::TimelineEvent;
+use super::watch::{Alert, WatchRule};
 
 /// Links an entity to a page it appears on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -82,6 +83,12 @@ pub struct InvestigationData {
     /// `FORMAT_VERSION`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ontology_schema: Option<OntologySchema>,
+    /// Declarative passive watch rules. Empty on older Format-5 archives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub watch_rules: Vec<WatchRule>,
+    /// Deterministic analytical alerts. Empty on older Format-5 archives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alerts: Vec<Alert>,
     /// Local not-same decisions. Loaded from SQLite; omitted from archives (`skip_serializing`).
     #[serde(default, skip_serializing)]
     pub resolution_rejections: Vec<ResolutionRejection>,
@@ -112,6 +119,8 @@ impl InvestigationData {
             hypothesis_evidence: Vec::new(),
             saved_views: Vec::new(),
             ontology_schema: None,
+            watch_rules: Vec::new(),
+            alerts: Vec::new(),
             resolution_rejections: Vec::new(),
         }
     }

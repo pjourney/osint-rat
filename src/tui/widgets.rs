@@ -126,6 +126,7 @@ pub fn provenance_style(provenance: Provenance, theme: &Theme) -> Style {
         Provenance::Collected => theme.col,
         Provenance::External => theme.ext,
         Provenance::Analyst => theme.anl,
+        Provenance::Analytical => theme.anl,
     }
 }
 
