@@ -894,6 +894,25 @@
         }
       }
     },
+    "/v1/investigations/{id}/lineage/studio": {
+      "get": {
+        "summary": "Data Lineage & Source Reliability Studio (read-only provenance DAG)",
+        "description": "Applies as_of/known_at then max_marking redaction before building the 3-layer Source/Collector -> Evidence -> Claims DAG, 6x6 NATO Admiralty matrix, source concentration profiles, and Single-Source / AI-Only vulnerability rows. known_at without as_of returns 400. A missing or above-ceiling entity_id returns 404 without revealing hidden objects. When the investigation marking exceeds the ceiling, case_name is [redacted]. Never writes SQLite.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "entity_id", "in": "query", "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } }
+        ],
+        "responses": {
+          "200": { "description": "LineageStudioView with KPIs, DAG, Admiralty matrix, source profiles, and vulnerability triage" },
+          "400": { "description": "Invalid max_marking, entity_id, timestamp, or known_at without as_of" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation, or entity_id missing / withheld by TLP or as_of" }
+        }
+      }
+    },
     "/v1/investigations/{id}/corroboration": {
       "get": {
         "summary": "Corroboration and circular-reporting analysis",

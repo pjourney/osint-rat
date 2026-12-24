@@ -965,7 +965,8 @@ export type AppView =
   | "views"
   | "collectors"
   | "portfolio"
-  | "notebook";
+  | "notebook"
+  | "lineage";
 
 export type PortfolioSortKey = "risk" | "entities" | "alerts" | "proposals" | "name";
 
@@ -3061,4 +3062,102 @@ export interface NotebookExportView {
   effective_marking: Marking;
   citation_summary: NotebookCitationSummary;
   content: string;
+}
+
+export type LineageCorroborationGrade =
+  | "corroborated"
+  | "single_source"
+  | "ai_only"
+  | "unverified";
+
+export interface LineageProvenanceMix {
+  collected: number;
+  extracted: number;
+  analyst: number;
+  ai: number;
+}
+
+export interface LineageStudioKpis {
+  source_count: number;
+  evidence_count: number;
+  entity_count: number;
+  link_count: number;
+  corroborated_count: number;
+  single_source_count: number;
+  ai_only_count: number;
+  unverified_count: number;
+  provenance_mix: LineageProvenanceMix;
+}
+
+export interface LineageNode {
+  id: string;
+  layer: number;
+  kind: string;
+  label: string;
+  provenance: string;
+  marking: Marking;
+  admiralty?: string | null;
+  corroboration_grade?: LineageCorroborationGrade | string | null;
+  distinct_source_count?: number | null;
+  target_id?: string | null;
+}
+
+export interface LineageEdge {
+  from_id: string;
+  to_id: string;
+  kind: string;
+}
+
+export interface LineageDag {
+  nodes: LineageNode[];
+  edges: LineageEdge[];
+}
+
+export interface AdmiraltyCell {
+  reliability: string;
+  credibility: number;
+  evidence_count: number;
+  entity_support_count: number;
+}
+
+export interface SourceReliabilityProfile {
+  source: string;
+  evidence_count: number;
+  supported_entities: number;
+  provenance_mix: LineageProvenanceMix;
+  rated_count: number;
+  dominant_admiralty?: string | null;
+  share_pct: number;
+}
+
+export interface CorroborationRiskRow {
+  target_kind: "entity" | "hypothesis" | string;
+  target_id: string;
+  label: string;
+  provenance: string;
+  marking: Marking;
+  corroboration_grade: LineageCorroborationGrade | string;
+  distinct_source_count: number;
+  evidence_count: number;
+  has_ai_provenance: boolean;
+  recommendation: string;
+}
+
+export interface LineageStudioView {
+  case_id: string;
+  case_name: string;
+  effective_marking: Marking;
+  max_marking?: Marking | null;
+  as_of?: string | null;
+  known_at?: string | null;
+  focus_entity_id?: string | null;
+  kpis: LineageStudioKpis;
+  dag: LineageDag;
+  admiralty_matrix: AdmiraltyCell[];
+  unrated_evidence_count: number;
+  source_profiles: SourceReliabilityProfile[];
+  vulnerabilities: CorroborationRiskRow[];
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
 }

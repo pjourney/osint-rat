@@ -84,6 +84,7 @@ describe("reduceChord", () => {
       d: "dossier",
       b: "briefing",
       h: "notebook",
+      y: "lineage",
       v: "governance",
       x: "stix",
       f: "cases",

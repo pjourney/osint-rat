@@ -36,14 +36,14 @@ use crate::model::{
     Finding, GeoStudioView, GeoView, GraphWorkbenchQuery, GraphWorkbenchStamp, GraphWorkbenchView,
     Hypothesis, HypothesisEvidence, HypothesisStatus, IngestCommitReport, IngestEntityRef,
     IngestEntityStatus, IngestPreviewReport, IntelligenceDossierView, InvestigationData,
-    LinkPredictOptions, LinkPredictRankBy, MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES,
-    MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS, MAX_NOTEBOOK_PAYLOAD_BYTES,
-    MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES, MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS,
-    MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions, NotebookDocumentInput,
-    NotebookExportView, NotebookPreviewView, ObjectExplorerView, OntologySchema,
-    OntologySchemaPage, OntologySchemaSaveResult, PatternOfLifeOptions, PlaybookCatalog,
-    PlaybookCollectionHistory, PlaybookPlanOptions, PlaybookPlanReport, PlaybookRunReport,
-    Proposal, ProposalStatus, ProposalStudioKind, ProposalStudioOptions,
+    LineageStudioOptions, LineageStudioView, LinkPredictOptions, LinkPredictRankBy,
+    MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES, MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS,
+    MAX_NOTEBOOK_PAYLOAD_BYTES, MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES, MAX_TZ_OFFSET_MINUTES,
+    MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions,
+    NotebookDocumentInput, NotebookExportView, NotebookPreviewView, ObjectExplorerView,
+    OntologySchema, OntologySchemaPage, OntologySchemaSaveResult, PatternOfLifeOptions,
+    PlaybookCatalog, PlaybookCollectionHistory, PlaybookPlanOptions, PlaybookPlanReport,
+    PlaybookRunReport, Proposal, ProposalStatus, ProposalStudioKind, ProposalStudioOptions,
     ProposalStudioStatusFilter, Provenance, Relationship, ReleaseExportView, ReleasePreviewView,
     ResolutionRejection, ResolutionStudioOptions, ResolutionStudioView, SavedView,
     SchemaConformanceReport, SchemaValidationOptions, SidecarManifestValidationReport,
@@ -73,16 +73,17 @@ use crate::query::{
     custody_signature_verify_view, cycles_view, decide_proposal, delta_error_is_not_found,
     dossier_preview_view, effective_view_marking, ego_diff_view, entity_merge_view,
     entity_merge_views, evaluate_watches_view, geo_studio_view, geo_view, graph_as_of_view,
-    graph_temporal_diff_view, graph_workbench_view, link_predict_error_is_not_found,
-    list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
-    notebook_preview_view, object_explorer_view_for_ref, operations_overview_view,
-    parse_entity_seed, parse_notebook_document, pattern_of_life_view, pivot_lookup_view,
-    pivot_matrix_view, pivot_overlaps_view, portfolio_matrix_error_is_bad_request,
-    portfolio_matrix_view, proposal_studio_view, propose_actions, resolution_studio_view,
-    resolution_suggestion_views, run_oql_view, schema_conformance_view, search_all_cases_view,
-    search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
-    unmerge_entities_result, validate_sidecar_manifest_view, views_studio_error_is_not_found,
-    views_studio_preview, views_studio_view, workbench_layouts_view,
+    graph_temporal_diff_view, graph_workbench_view, lineage_studio_error_is_not_found,
+    lineage_studio_view, link_predict_error_is_not_found, list_collector_snapshots_view,
+    list_objects, motif_error_is_not_found, motifs_view, notebook_preview_view,
+    object_explorer_view_for_ref, operations_overview_view, parse_entity_seed,
+    parse_notebook_document, pattern_of_life_view, pivot_lookup_view, pivot_matrix_view,
+    pivot_overlaps_view, portfolio_matrix_error_is_bad_request, portfolio_matrix_view,
+    proposal_studio_view, propose_actions, resolution_studio_view, resolution_suggestion_views,
+    run_oql_view, schema_conformance_view, search_all_cases_view, search_around_view,
+    search_case_view, shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
+    validate_sidecar_manifest_view, views_studio_error_is_not_found, views_studio_preview,
+    views_studio_view, workbench_layouts_view,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -403,6 +404,10 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/corroboration",
             get(corroboration_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/lineage/studio",
+            get(lineage_studio_handler),
         )
         .route("/v1/investigations/{id}/oql", post(oql_handler))
         .route(
@@ -3107,6 +3112,67 @@ struct ViewsStudioQuery {
     q: Option<String>,
     as_of: Option<String>,
     known_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LineageStudioQuery {
+    entity_id: Option<String>,
+    max_marking: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+}
+
+async fn lineage_studio_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<LineageStudioQuery>,
+) -> ApiResult<Json<LineageStudioView>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let max_marking = parse_optional_ceiling_marking(query.max_marking.as_deref())?;
+    let as_of = query
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    if known_at.is_some() && as_of.is_none() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "known_at requires as_of"
+        )));
+    }
+    let entity_id = match query.entity_id.as_deref() {
+        None => None,
+        Some(raw) if raw.trim().is_empty() => None,
+        Some(raw) => Some(
+            Uuid::parse_str(raw.trim())
+                .map_err(|_| ApiError::bad_request(color_eyre::eyre::eyre!("invalid entity_id")))?,
+        ),
+    };
+    let options = LineageStudioOptions {
+        max_marking,
+        as_of,
+        known_at,
+        entity_id,
+    };
+    match lineage_studio_view(&data, &options) {
+        Ok(view) => Ok(Json(view)),
+        Err(error) if lineage_studio_error_is_not_found(&error) => {
+            Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
+        }
+        Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
 }
 
 async fn views_studio_handler(
@@ -12111,5 +12177,144 @@ mod tests {
             serde_json::from_slice(&as_of_past.bytes().await.expect("bytes")).expect("json");
         assert_eq!(as_of_body["case_signals"]["entities"], 0);
         assert_eq!(as_of_body["case_signals"]["hypotheses"], 0);
+    }
+
+    #[tokio::test]
+    async fn lineage_studio_redacts_hidden_records_and_404s_hidden_focus() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Lineage Studio", "")
+            .expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpAmber)
+            .expect("mark amber");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let dns = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let rdap = batch.add_source(NewSource::collected(SourceKind::Rdap, "rdap", "RDAP"));
+        let clear = batch.entity(EntityKind::Domain, "clear.example", Some(dns));
+        batch.entity(EntityKind::Domain, "pair.example", Some(dns));
+        let pair = batch.entity(EntityKind::Ip, "192.0.2.10", Some(rdap));
+        batch.relate(&clear, relation::RESOLVES_TO, &pair, Some(dns));
+        let red = batch.entity(EntityKind::Domain, "secret-red.example", Some(dns));
+        batch.annotate(&red, "marking", "tlp:red");
+        store.apply_batch(context, &batch).expect("apply");
+        let loaded = store.load_investigation(investigation.id).expect("load");
+        let red_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "secret-red.example")
+            .expect("red")
+            .id;
+        let clear_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "clear.example")
+            .expect("clear")
+            .id;
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/lineage/studio"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let known_without_as_of = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/lineage/studio?known_at=2024-01-01T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("known_at");
+        assert_eq!(
+            known_without_as_of.status(),
+            reqwest::StatusCode::BAD_REQUEST
+        );
+
+        let open = client
+            .get(format!("{base}/v1/investigations/{id}/lineage/studio"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("studio");
+        assert_eq!(open.status(), reqwest::StatusCode::OK);
+        let open_body: serde_json::Value =
+            serde_json::from_slice(&open.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(open_body["passive_only"], true);
+        assert_eq!(open_body["zero_writeback"], true);
+        assert_eq!(open_body["tlp_enforced"], true);
+        assert_eq!(
+            open_body["admiralty_matrix"]
+                .as_array()
+                .expect("matrix")
+                .len(),
+            36
+        );
+        assert!(
+            open_body["dag"]["nodes"]
+                .as_array()
+                .expect("nodes")
+                .iter()
+                .any(|node| node["id"].as_str().unwrap_or_default().starts_with("src:"))
+        );
+
+        let redacted = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/lineage/studio?max_marking=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("redacted");
+        assert_eq!(redacted.status(), reqwest::StatusCode::OK);
+        let redacted_bytes = redacted.bytes().await.expect("bytes");
+        let redacted_text = String::from_utf8_lossy(&redacted_bytes);
+        assert!(!redacted_text.contains("secret-red.example"));
+        assert!(!redacted_text.contains(&red_id.to_string()));
+        let redacted_body: serde_json::Value =
+            serde_json::from_slice(&redacted_bytes).expect("json");
+        assert_eq!(redacted_body["case_name"], "[redacted]");
+
+        let hidden_focus = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/lineage/studio?entity_id={red_id}&max_marking=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hidden focus");
+        assert_eq!(hidden_focus.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let focused = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/lineage/studio?entity_id={clear_id}"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("focus");
+        assert_eq!(focused.status(), reqwest::StatusCode::OK);
+        let focused_body: serde_json::Value =
+            serde_json::from_slice(&focused.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(focused_body["focus_entity_id"], clear_id.to_string());
+
+        let missing = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/lineage/studio"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing");
+        assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
     }
 }
