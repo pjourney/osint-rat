@@ -8003,9 +8003,11 @@ mod tests {
         let merges = store.list_entity_merges(case.id).expect("ledger");
         assert_eq!(merges.len(), 1);
         assert!(!merges[0].is_active());
-        assert!(!store
-            .load_investigation(case.id)
-            .expect("load")
-            .is_absorbed(right));
+        assert!(
+            !store
+                .load_investigation(case.id)
+                .expect("load")
+                .is_absorbed(right)
+        );
     }
 }
