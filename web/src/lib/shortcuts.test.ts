@@ -92,6 +92,7 @@ describe("reduceChord", () => {
       w: "views",
       z: "dossier360",
       "1": "pathfinding",
+      "2": "blueprints",
     };
     for (const [second, view] of Object.entries(expected)) {
       const pending = reduceChord(createChordState(), key("g"), {
@@ -153,7 +154,7 @@ describe("reduceChord", () => {
       helpOpen: false,
       now: 10,
     });
-    const reset = reduceChord(pending.state, key("2"), {
+    const reset = reduceChord(pending.state, key("3"), {
       editable: false,
       helpOpen: false,
       now: 20,

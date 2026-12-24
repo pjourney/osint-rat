@@ -11,26 +11,28 @@ use uuid::Uuid;
 use crate::model::{
     AbsorbedEntitySnapshot, AgentAction, ArchiveExportPreview, ArchiveImportCommitReport,
     ArchiveImportPreview, ArchiveObjectCounts, AuditChainHealth, AuditChainStatus, AuditKind,
-    BridgesReport, BuiltNotebookExport, CaseAuditChainStatus, CaseOperationalSummary,
-    CasePortfolioRow, CaseStudioDoctor, CaseStudioKpis, CaseStudioSafetyPosture, CaseStudioView,
-    CaseTimelineOptions, CaseTimelineReport, CentralityReport, CentralitySort, ChangedProperty,
-    CoOccurrenceOptions, CoOccurrenceReport, CollectorSnapshot, CollectorSnapshotFilter,
-    CollectorStudioOptions, CollectorStudioView, CommonNeighborsReport, CommunityReport,
-    ComponentsReport, Confidence, CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions,
-    CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
-    DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, Dossier360Error, Dossier360Options, Dossier360View,
-    DossierComposeResult, DossierExportError, DossierExportView, DossierFormat, DossierRequest,
-    EgoDiffOptions, EgoDiffReport, Entity, EntityKind, EntityMergeRecord, EntityMergeStatus,
-    Fields, GraphWorkbenchQuery, GraphWorkbenchStamp, GraphWorkbenchView, InvestigationData,
-    LineageStudioError, LineageStudioOptions, LineageStudioView, LinkPredictError,
-    LinkPredictOptions, LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence,
-    MotifError, MotifsOptions, MotifsReport, NotebookDocumentInput, NotebookPreviewView,
-    NotebookRequest, ObjectExplorerPivotSummary, ObjectExplorerView, ObjectView, OntologySchema,
-    OperationsKpis, OperationsOverviewView, OqlEvalContext, OqlMatch, PageKind, PageRankParams,
-    PathDirection, PathfindingError, PathfindingSpec, PathfindingView, PatternOfLifeOptions,
-    PatternOfLifeReport, PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport,
-    PortfolioMatrixView, PortfolioSort, PortfolioVisibleCase, PropertyConflict, Proposal,
-    ProposalStatus, ProposalStudioOptions, ProposalStudioView, Provenance, RecentAuditActivityItem,
+    BlueprintApplyOptions, BlueprintApplyReport, BlueprintComponentKind, BlueprintError,
+    BlueprintPlanItem, BlueprintStudioView, BridgesReport, BuiltNotebookExport,
+    CaseAuditChainStatus, CaseOperationalSummary, CasePortfolioRow, CaseStudioDoctor,
+    CaseStudioKpis, CaseStudioSafetyPosture, CaseStudioView, CaseTimelineOptions,
+    CaseTimelineReport, CentralityReport, CentralitySort, ChangedProperty, CoOccurrenceOptions,
+    CoOccurrenceReport, CollectorSnapshot, CollectorSnapshotFilter, CollectorStudioOptions,
+    CollectorStudioView, CommonNeighborsReport, CommunityReport, ComponentsReport, Confidence,
+    CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS,
+    DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES, DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError,
+    Dossier360Error, Dossier360Options, Dossier360View, DossierComposeResult, DossierExportError,
+    DossierExportView, DossierFormat, DossierRequest, EgoDiffOptions, EgoDiffReport, Entity,
+    EntityKind, EntityMergeRecord, EntityMergeStatus, Fields, GraphWorkbenchQuery,
+    GraphWorkbenchStamp, GraphWorkbenchView, InvestigationData, LineageStudioError,
+    LineageStudioOptions, LineageStudioView, LinkPredictError, LinkPredictOptions,
+    LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence, MotifError,
+    MotifsOptions, MotifsReport, NotebookDocumentInput, NotebookPreviewView, NotebookRequest,
+    ObjectExplorerPivotSummary, ObjectExplorerView, ObjectView, OntologySchema, OperationsKpis,
+    OperationsOverviewView, OqlEvalContext, OqlMatch, PageKind, PageRankParams, PathDirection,
+    PathfindingError, PathfindingSpec, PathfindingView, PatternOfLifeOptions, PatternOfLifeReport,
+    PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport, PortfolioMatrixView,
+    PortfolioSort, PortfolioVisibleCase, PropertyConflict, Proposal, ProposalStatus,
+    ProposalStudioOptions, ProposalStudioView, Provenance, RecentAuditActivityItem,
     RedactionCounts, RedactionManifest, RefKind, Relationship, ReleaseExportView,
     ReleasePreviewView, ResolutionStudioOptions, ResolutionStudioView,
     STUDIO_ARCHIVE_FORMAT_VERSION, SavedView, SchemaConformanceReport, SchemaValidationOptions,
@@ -39,21 +41,22 @@ use crate::model::{
     TemporalAxis, TemporalQuery, Timestamp, UnmergeResult, ViewsStudioOptions, ViewsStudioPreview,
     ViewsStudioView, VisualQueryError, VisualQueryResultView, VisualQuerySpec, WatchCondition,
     WatchEvaluationReport, WorkbenchLayoutsOptions, WorkbenchLayoutsView, Workspace,
-    archive_payload_sha256_hex, build_case_timeline, build_dossier_360,
-    build_dossier_export_payload, build_graph_workbench, build_intelligence_dossier,
-    build_lineage_studio, build_match_query, build_notebook_export as compose_notebook_export,
-    build_notebook_preview, build_object_explorer_for_entity, build_portfolio_matrix,
-    build_schema_conformance_report, case_exceeds_release_ceiling, case_overlaps,
-    centrality_report, co_occurrence_report, common_neighbors, connected_components,
-    cross_case_matrix, cross_case_overlaps, custody_audit_report_view, detect_communities,
-    detect_cycles, detect_motifs, detect_property_conflicts, diff_graph_as_of, diff_snapshot,
-    dossier_filename, ego_diff, evaluate_oql, find_bridges_and_articulations,
-    list_collector_snapshots, marking_from_fields, original_audit_chain_ok, parse_oql,
-    pattern_of_life_report, payload_sha256_hex, pivot_lookup, predict_missing_links,
-    preview_saved_view, redact_investigation, release_filename, release_preview_view,
-    run_visual_query, search_around, shortest_paths, signature_verify_view, snapshot_as_of,
-    stricter_marking, suggest_resolutions, summarize_pivot_for_case, tlp_distribution,
-    validate_batch_decide, validate_investigation_schema, verify_audit_chain,
+    archive_payload_sha256_hex, blueprint_apply_report, build_blueprint_studio,
+    build_case_timeline, build_dossier_360, build_dossier_export_payload, build_graph_workbench,
+    build_intelligence_dossier, build_lineage_studio, build_match_query,
+    build_notebook_export as compose_notebook_export, build_notebook_preview,
+    build_object_explorer_for_entity, build_portfolio_matrix, build_schema_conformance_report,
+    canonical_blueprint_slug, case_exceeds_release_ceiling, case_overlaps, centrality_report,
+    co_occurrence_report, common_neighbors, connected_components, cross_case_matrix,
+    cross_case_overlaps, custody_audit_report_view, detect_communities, detect_cycles,
+    detect_motifs, detect_property_conflicts, diff_graph_as_of, diff_snapshot, dossier_filename,
+    ego_diff, evaluate_oql, find_bridges_and_articulations, list_collector_snapshots,
+    marking_from_fields, merge_blueprint_schema, original_audit_chain_ok, parse_oql,
+    pattern_of_life_report, payload_sha256_hex, pivot_lookup, plan_blueprint_apply,
+    predict_missing_links, preview_saved_view, redact_investigation, release_filename,
+    release_preview_view, run_visual_query, search_around, shortest_paths, signature_verify_view,
+    snapshot_as_of, stricter_marking, suggest_resolutions, summarize_pivot_for_case,
+    tlp_distribution, validate_batch_decide, validate_investigation_schema, verify_audit_chain,
 };
 use crate::model::{BatchDecideOutcome, BatchDecideOutcomeStatus, BatchDecideReport};
 use crate::model::{enforce_archive_payload_cap, provenance_breakdown};
@@ -2820,6 +2823,140 @@ pub fn archive_import_commit_view(
         audit_entry_id: audit.id,
         audit_hash: audit.hash,
     })
+}
+
+/// Curated investigation blueprint catalog. Optional case inspection is TLP-filtered.
+pub fn blueprint_studio_view(
+    data: Option<&InvestigationData>,
+    max_marking: Option<Marking>,
+) -> Result<BlueprintStudioView> {
+    build_blueprint_studio(data, max_marking).map_err(|error| eyre!(error))
+}
+
+/// Dry-run or idempotent apply of a curated blueprint onto an investigation.
+pub fn apply_investigation_blueprint(
+    store: &mut Store,
+    investigation_id: Uuid,
+    options: &BlueprintApplyOptions,
+) -> Result<BlueprintApplyReport> {
+    let data = store.load_investigation(investigation_id)?;
+    let (blueprint, would_create, would_skip) =
+        plan_blueprint_apply(&data, options).map_err(|error| eyre!(error))?;
+    if options.dry_run {
+        return Ok(blueprint_apply_report(
+            options,
+            would_create,
+            would_skip,
+            Vec::new(),
+            Vec::new(),
+        ));
+    }
+    let marking = options.marking.unwrap_or(data.investigation.marking);
+    create_missing_blueprint_items(store, investigation_id, &blueprint, &would_create, marking)?;
+    let mut details = Fields::new();
+    details.push("blueprint_id", options.blueprint_id.as_str());
+    details.push("created_count", would_create.len().to_string());
+    details.push("skipped_count", would_skip.len().to_string());
+    details.push("dry_run", "false");
+    details.push("marking", marking.as_str());
+    if let Some(actor) = options.actor.as_deref() {
+        details.push("actor", actor);
+    }
+    if let Some(reason) = options.reason.as_deref() {
+        details.push("reason", reason);
+    }
+    store.record_blueprint_apply(investigation_id, details)?;
+    Ok(blueprint_apply_report(
+        options,
+        Vec::new(),
+        Vec::new(),
+        would_create,
+        would_skip,
+    ))
+}
+
+/// True when a blueprint error should map to HTTP 404.
+pub fn blueprint_error_is_not_found(error: &BlueprintError) -> bool {
+    error.is_not_found()
+}
+
+fn create_missing_blueprint_items(
+    store: &mut Store,
+    investigation_id: Uuid,
+    blueprint: &crate::model::InvestigationBlueprint,
+    missing: &[BlueprintPlanItem],
+    marking: Marking,
+) -> Result<()> {
+    let missing_objects: BTreeSet<String> = missing
+        .iter()
+        .filter(|item| item.kind == BlueprintComponentKind::SchemaObject)
+        .map(|item| canonical_blueprint_slug(&item.slug))
+        .collect();
+    let missing_links: BTreeSet<String> = missing
+        .iter()
+        .filter(|item| item.kind == BlueprintComponentKind::SchemaLink)
+        .map(|item| canonical_blueprint_slug(&item.slug))
+        .collect();
+    if !missing_objects.is_empty() || !missing_links.is_empty() {
+        let existing = store.get_ontology_schema(investigation_id)?;
+        let merged = merge_blueprint_schema(
+            existing.as_ref(),
+            blueprint,
+            &missing_objects,
+            &missing_links,
+        )
+        .map_err(|error| eyre!(error))?;
+        store.set_ontology_schema(investigation_id, &merged)?;
+    }
+    for item in missing {
+        match item.kind {
+            BlueprintComponentKind::Watchlist => {
+                let watch = blueprint
+                    .watchlists
+                    .iter()
+                    .find(|watch| watch.slug == item.slug)
+                    .ok_or_else(|| eyre!("missing watchlist {}", item.slug))?;
+                store.add_watch_rule(
+                    investigation_id,
+                    &watch.name,
+                    watch.severity,
+                    watch.condition.clone(),
+                    Some(marking),
+                    true,
+                )?;
+            }
+            BlueprintComponentKind::SavedView => {
+                let view = blueprint
+                    .views
+                    .iter()
+                    .find(|view| view.slug == item.slug)
+                    .ok_or_else(|| eyre!("missing saved view {}", item.slug))?;
+                store.save_view(
+                    investigation_id,
+                    &view.name,
+                    &view.description,
+                    &view.query,
+                    Some(marking),
+                )?;
+            }
+            BlueprintComponentKind::Hypothesis => {
+                let hypothesis = blueprint
+                    .hypotheses
+                    .iter()
+                    .find(|hypothesis| hypothesis.slug == item.slug)
+                    .ok_or_else(|| eyre!("missing hypothesis {}", item.slug))?;
+                store.add_hypothesis(
+                    investigation_id,
+                    &hypothesis.title,
+                    &hypothesis.statement,
+                    marking,
+                    Provenance::Analyst,
+                )?;
+            }
+            BlueprintComponentKind::SchemaObject | BlueprintComponentKind::SchemaLink => {}
+        }
+    }
+    Ok(())
 }
 
 /// Maps studio archive errors to a client-facing message.

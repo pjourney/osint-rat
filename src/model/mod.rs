@@ -14,6 +14,7 @@ pub mod artifact;
 pub mod assertion;
 pub mod audit;
 pub mod batch;
+pub mod blueprints;
 pub mod case_archive_studio;
 pub mod case_timeline;
 pub mod collaboration;
@@ -94,6 +95,17 @@ pub use audit::{
 pub use batch::{
     EntityKey, EvidenceBatch, NewArtifact, NewCollectedFinding, NewEntity, NewRelationship,
     NewSource, NewTimelineEvent, SourceKey,
+};
+pub use blueprints::{
+    BlueprintApplyOptions, BlueprintApplyReport, BlueprintApplyRequest, BlueprintCaseSnapshot,
+    BlueprintComponentItem, BlueprintComponentKind, BlueprintError, BlueprintHypothesis,
+    BlueprintItemPresence, BlueprintPlanItem, BlueprintSavedView, BlueprintSchemaLink,
+    BlueprintSchemaObject, BlueprintStudioCard, BlueprintStudioView, BlueprintWatchlist,
+    InvestigationBlueprint, MAX_BLUEPRINT_APPLY_PAYLOAD_BYTES, PASSIVE_BUILTIN_COLLECTORS,
+    blueprint_apply_report, blueprint_by_id, build_blueprint_studio, canonical_blueprint_name,
+    canonical_blueprint_slug, curated_blueprints, enforce_blueprint_payload_cap,
+    is_passive_builtin_collector, merge_blueprint_schema, plan_blueprint_apply, snapshot_from_data,
+    validate_blueprint_apply_request, validate_curated_blueprints,
 };
 pub use case_archive_studio::{
     ArchiveExportPreview, ArchiveImportCommitReport, ArchiveImportPreview, ArchiveObjectCounts,

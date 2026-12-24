@@ -2236,6 +2236,60 @@
         }
       }
     },
+    "/v1/blueprints/studio": {
+      "get": {
+        "summary": "Investigation Blueprints & Guided Onboarding Studio catalog",
+        "description": "Returns the four curated passive OSINT blueprints with passive_only, no_active_collectors, and no_ai_writeback locked true. Optional investigation_id annotates every schema/watchlist/view/hypothesis item as new vs already_present after TLP ceiling filtering (marking_ceiling alias max_marking). Unknown investigation or above-ceiling case → 404. Invalid marking → 400. Read-only; Schema V17 / Format 5 unchanged.",
+        "parameters": [
+          { "name": "investigation_id", "in": "query", "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } },
+          { "name": "marking_ceiling", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "BlueprintStudioView" },
+          "400": { "description": "Invalid max_marking or marking_ceiling" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/blueprints/apply": {
+      "post": {
+        "summary": "Dry-run or idempotently apply a curated investigation blueprint",
+        "description": "Payload cap 32 KiB. dry_run defaults to true and performs zero writes and zero audit entries, returning would_create vs would_skip. dry_run false creates only missing schema types, watchlists, saved views, and analyst-seeded hypotheses (skipping existing canonical slug/name/title), then appends a SHA-256 hash-chained blueprint_apply audit event. Optional include_* toggles default true. Invalid TLP marking or oversized payload → 400. Unknown blueprint or investigation → 404. Never runs collectors and never writes AI/COL provenance.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["blueprint_id"],
+                "properties": {
+                  "blueprint_id": { "type": "string" },
+                  "dry_run": { "type": "boolean", "default": true },
+                  "include_schemas": { "type": "boolean", "default": true },
+                  "include_watchlists": { "type": "boolean", "default": true },
+                  "include_views": { "type": "boolean", "default": true },
+                  "include_hypotheses": { "type": "boolean", "default": true },
+                  "marking": { "type": "string" },
+                  "actor": { "type": "string" },
+                  "reason": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "BlueprintApplyReport" },
+          "400": { "description": "Malformed JSON, oversized payload, or invalid marking" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or blueprint" }
+        }
+      }
+    },
     "/v1/collectors/studio": {
       "get": {
         "summary": "Passive Collector & Sidecar Registry Studio",

@@ -86,6 +86,9 @@ import type {
   Dossier360View,
   PathfindingSpec,
   PathfindingView,
+  BlueprintApplyReport,
+  BlueprintApplyRequest,
+  BlueprintStudioView,
   LineageStudioView,
   VisualQueryResultView,
   VisualQuerySpec,
@@ -349,6 +352,32 @@ export class ApiClient {
 
   async listPlaybooks(): Promise<PlaybookCatalog> {
     return this.getJson<PlaybookCatalog>("/v1/playbooks");
+  }
+
+  async getBlueprintStudio(options: {
+    investigationId?: string;
+    maxMarking?: Marking;
+  } = {}): Promise<BlueprintStudioView> {
+    const params = new URLSearchParams();
+    if (options.investigationId) {
+      params.set("investigation_id", options.investigationId);
+    }
+    if (options.maxMarking) {
+      params.set("marking_ceiling", options.maxMarking);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<BlueprintStudioView>(`/v1/blueprints/studio${suffix}`);
+  }
+
+  async applyBlueprint(
+    investigationId: string,
+    body: BlueprintApplyRequest,
+  ): Promise<BlueprintApplyReport> {
+    return this.sendJson<BlueprintApplyReport>(
+      `/v1/investigations/${encodeURIComponent(investigationId)}/blueprints/apply`,
+      "POST",
+      body,
+    );
   }
 
   async getCollectorStudio(options: {

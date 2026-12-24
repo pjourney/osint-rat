@@ -969,7 +969,8 @@ export type AppView =
   | "lineage"
   | "queryBuilder"
   | "dossier360"
-  | "pathfinding";
+  | "pathfinding"
+  | "blueprints";
 
 export type PortfolioSortKey = "risk" | "entities" | "alerts" | "proposals" | "name";
 
@@ -3474,4 +3475,84 @@ export interface PathfindingView {
   passive_only: boolean;
   zero_writeback: boolean;
   tlp_enforced: boolean;
+}
+
+export type BlueprintItemPresence = "new" | "already_present";
+
+export type BlueprintComponentKind =
+  | "schema_object"
+  | "schema_link"
+  | "watchlist"
+  | "saved_view"
+  | "hypothesis";
+
+export interface BlueprintComponentItem {
+  kind: BlueprintComponentKind;
+  slug: string;
+  title: string;
+  presence?: BlueprintItemPresence | null;
+}
+
+export interface BlueprintStudioCard {
+  id: string;
+  title: string;
+  category: string;
+  summary: string;
+  recommended_collectors: string[];
+  schema_objects: BlueprintComponentItem[];
+  schema_links: BlueprintComponentItem[];
+  watchlists: BlueprintComponentItem[];
+  views: BlueprintComponentItem[];
+  hypotheses: BlueprintComponentItem[];
+  component_count: number;
+  new_count?: number | null;
+  already_present_count?: number | null;
+}
+
+export interface BlueprintStudioView {
+  passive_only: boolean;
+  no_active_collectors: boolean;
+  no_ai_writeback: boolean;
+  investigation_id?: string | null;
+  max_marking?: Marking | null;
+  blueprints: BlueprintStudioCard[];
+}
+
+export interface BlueprintPlanItem {
+  kind: BlueprintComponentKind;
+  slug: string;
+  title: string;
+}
+
+export interface BlueprintApplyRequest {
+  blueprint_id: string;
+  dry_run?: boolean;
+  include_schemas?: boolean;
+  include_watchlists?: boolean;
+  include_views?: boolean;
+  include_hypotheses?: boolean;
+  marking?: Marking;
+  actor?: string;
+  reason?: string;
+}
+
+export interface BlueprintApplyReport {
+  blueprint_id: string;
+  dry_run: boolean;
+  passive_only: boolean;
+  no_active_collectors: boolean;
+  no_ai_writeback: boolean;
+  include_schemas: boolean;
+  include_watchlists: boolean;
+  include_views: boolean;
+  include_hypotheses: boolean;
+  marking?: Marking | null;
+  would_create: BlueprintPlanItem[];
+  would_skip: BlueprintPlanItem[];
+  created: BlueprintPlanItem[];
+  skipped: BlueprintPlanItem[];
+  created_count: number;
+  skipped_count: number;
+  would_create_count: number;
+  would_skip_count: number;
 }

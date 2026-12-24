@@ -306,6 +306,8 @@ Output lists appeared / disappeared / changed entities, relationships, and prope
 
 **Passive Collector & Sidecar Registry Studio (embedded UI)** — Rail **Collectors** (`g n`) lists every built-in passive collector and any configured `[[collectors.external]]` / `[[tools.custom]]` sidecar, with `COL` provenance badges, passive-only lock pills, supported entity-kind chips, and optional case snapshot coverage under the active TLP ceiling (`GET /v1/collectors/studio`). The compatibility matrix maps entity kinds to admitted passive collectors and deep-links to **Playbooks**. **Policy & Safety Posture** verifies the hard invariants: passive-only built-ins, active sidecars refused, no shell execution, provenance lock `COL`, and untrusted collected-data fencing. **Sidecar Manifest Dry-Run Validator** accepts TOML or JSON and calls `POST /v1/collectors/validate-manifest` — zero execution, zero writeback. Export the visible catalog as JSON or CSV.
 
+**Investigation Blueprints & Guided Onboarding Studio (embedded UI)** — Rail **Blueprints** (`g 2`) lists four curated passive templates: Infrastructure Attribution, Corporate Beneficial Ownership, Coordinated Information Network, and Threat Actor Tracking. Each card shows recommended passive collectors and, for the active case, live `X new · Y already present` counts (`GET /v1/blueprints/studio`). Toggle schemas, watchlists, saved views, and starter ACH hypotheses, pick a TLP marking, run **Dry-Run Preview** (`dry_run: true`), then **Apply Blueprint** (`dry_run: false`) after an explicit confirmation. Repeated applies skip existing canonical names and write a hash-chained `blueprint_apply` audit row. Starter hypotheses are analyst-seeded (`ANL`), never `COL` or `AI`. Export the catalog as JSON.
+
 ## Timeline and geospatial
 
 Time and place are first-class. The time lens overlays **collection log rows** (`T-n`) and **Event objects** (`C-n`) on Evidence and Graph. An Event is an instant when `ended_at` is absent, otherwise an interval. STIX `first_observed` / `last_observed` and Evidence Batch `events` import as Events. Observation-hash changes and diagnostic flips also promote Events (`change_intelligence` on the field bag). Agent-suggested findings still require accept.
@@ -1048,6 +1050,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g y` | Data Lineage & Source Reliability Studio |
 | `g z` | Entity Dossier 360 & Relationship Deep-Dive Studio |
 | `g 1` | Pathfinding & Chokepoint Studio |
+| `g 2` | Investigation Blueprints & Guided Onboarding Studio |
 | `g x` | STIX 2.1 Indicator Studio |
 | `g f` | Cases & Archives Studio |
 | `g w` | Saved Views & Workspaces Studio |
