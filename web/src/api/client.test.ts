@@ -349,6 +349,88 @@ describe("ApiClient", () => {
     );
   });
 
+  it("calls snapshots list and diff with query contracts", async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (String(url).includes("/snapshots/diff")) {
+        return new Response(
+          JSON.stringify({
+            mode: "source_run",
+            investigation_id: "case",
+            base_source_id: "a",
+            head_source_id: "b",
+            counts: {
+              appeared_entities: 1,
+              disappeared_entities: 0,
+              changed_entities: 0,
+              appeared_relationships: 0,
+              disappeared_relationships: 0,
+              added_assertions: 0,
+              removed_assertions: 0,
+              changed_assertions: 0,
+            },
+            appeared_entities: [],
+            disappeared_entities: [],
+            changed_entities: [],
+            appeared_relationships: [],
+            disappeared_relationships: [],
+            added_assertions: [],
+            removed_assertions: [],
+            changed_assertions: [],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          snapshots: [
+            {
+              id: "a",
+              investigation_id: "case",
+              seq: 1,
+              short_ref: "S-1",
+              collector: "dns",
+              target: "example.com",
+              title: "DNS records for example.com",
+              kind: "dns",
+              collected_at: "2024-01-01T00:00:00Z",
+              content_hash: "abc",
+              provenance: "collected",
+              status: "complete",
+              summary: { entities: 1, relationships: 0, assertions: 0 },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+    const client = new ApiClient({
+      token: "secret",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const listed = await client.listSnapshots("case", {
+      collector: "dns",
+      target: "example.com",
+    });
+    expect(listed.snapshots).toHaveLength(1);
+    expect(listed.snapshots[0]?.collector).toBe("dns");
+    const delta = await client.diffSnapshots("case", {
+      from: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      to: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      maxMarking: "tlp:green",
+    });
+    expect(delta.mode).toBe("source_run");
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/snapshots?collector=dns&target=example.com",
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "/v1/investigations/case/snapshots/diff?from=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa&to=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb&max_marking=tlp%3Agreen",
+      ),
+      expect.any(Object),
+    );
+  });
+
   it("calls graph path and ego-diff with query contracts", async () => {
     const fetchImpl = vi.fn(async (url: string) => {
       if (String(url).includes("/graph/path")) {

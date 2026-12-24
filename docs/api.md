@@ -67,6 +67,8 @@ token = ""
 | `GET` | `/v1/investigations/{id}/analytics/co-occurrence?window_secs=&min_count=&limit=&as_of=&max_marking=` | Temporal co-occurrence pairs (analytical lead only; never auto-links). `window_secs=0` or `> MAX_WINDOW_SECS` (~100y) → **400** |
 | `GET` | `/v1/investigations/{id}/graph/diff?from=…&to=…&known_at=…` | Bi-temporal graph/property diff |
 | `GET` | `/v1/investigations/{id}/diff?from=…&to=…` or `?base_source=…&head_source=…` or `?collector=dns&latest=true` (+ optional `max_marking`) | Passive collector snapshot delta (`SnapshotDelta`). Invalid mode mix → **400**; unknown case/source → **404** |
+| `GET` | `/v1/investigations/{id}/snapshots?collector=…&target=…` | Passive collector run ledger (`CollectorSnapshot[]`: id, collector, target, collected_at, content_hash, provenance, summary counts, status). Empty when none match. Unknown case → **404** |
+| `GET` | `/v1/investigations/{id}/snapshots/diff?from=<uuid>&to=<uuid>` (+ optional `max_marking`) | Diff two snapshot Source UUIDs in the same case (reuses the PR #86 engine). Invalid UUID → **400**; cross-investigation / unknown ids → **404** |
 | `GET` | `/v1/investigations/{id}/hypotheses` | Competing hypotheses |
 | `POST` | `/v1/investigations/{id}/hypotheses` | Create hypothesis (`title`, optional `statement` / `marking`); analyst provenance. **201** |
 | `PATCH` | `/v1/investigations/{id}/hypotheses/{hid}` | Update hypothesis `status` (`open` / `supported` / `refuted` / `archived`) |

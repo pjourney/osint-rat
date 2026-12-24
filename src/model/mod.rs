@@ -88,9 +88,11 @@ pub use custody::{
     load_private_key, load_trusted_public_key, sign_target, verify_target,
 };
 pub use delta::{
-    DeltaAssertion, DeltaAssertionChange, DeltaEntity, DeltaEntityChange, DeltaError,
-    DeltaRelationship, SnapshotDelta, SnapshotDeltaCounts, SnapshotDeltaMode, SnapshotDeltaOptions,
-    diff_snapshot, render_snapshot_delta_markdown, resolve_latest_collector_runs,
+    CollectorSnapshot, CollectorSnapshotCounts, CollectorSnapshotFilter, DeltaAssertion,
+    DeltaAssertionChange, DeltaEntity, DeltaEntityChange, DeltaError, DeltaRelationship,
+    SnapshotDelta, SnapshotDeltaCounts, SnapshotDeltaMode, SnapshotDeltaOptions, diff_snapshot,
+    list_collector_snapshots, render_snapshot_delta_markdown, resolve_latest_collector_runs,
+    resolve_snapshot_target,
 };
 pub use entity::{Entity, EntityKind};
 pub use event::{Event, NewEvent};

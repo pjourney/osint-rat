@@ -24,6 +24,7 @@ import { TokenGate } from "./components/TokenGate";
 import { TopBar } from "./components/TopBar";
 import { AchMatrixView } from "./features/ach";
 import { AuthoringModals, type AuthoringKind } from "./features/authoring";
+import { SnapshotsStudio } from "./features/collectors";
 import { DossierComposer } from "./features/dossier";
 import { GovernanceStudio } from "./features/governance";
 import { GraphWorkbench } from "./features/graph";
@@ -260,6 +261,7 @@ export default function App() {
       view === "oql" ||
       view === "intel" ||
       view === "dossier" ||
+      view === "snapshots" ||
       view === "proposals" ||
       view === "governance");
 
@@ -574,6 +576,13 @@ export default function App() {
                 events={bundle.events}
                 sources={bundle.sources}
                 verify={verify}
+                onSelectEntity={setSelectedEntityId}
+              />
+            )}
+            {activeInvestigation && view === "snapshots" && (
+              <SnapshotsStudio
+                client={client}
+                caseId={activeInvestigation.id}
                 onSelectEntity={setSelectedEntityId}
               />
             )}

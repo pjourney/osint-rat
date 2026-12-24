@@ -22,13 +22,13 @@ use crate::config::{ApiConfig, DEFAULT_API_BIND};
 use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
-    AchMatrix, AgentAction, Alert, AlertStatus, AuditKind, CoOccurrenceOptions, Confidence,
-    CorroborationReport, CyclesOptions, DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT,
-    DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH, DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES,
-    DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES, DEFAULT_MIN_SHARED_PIVOTS,
-    DEFAULT_MIN_STAR_DEGREE, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, EgoDiffOptions, Entity,
-    EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields, Finding, Hypothesis,
-    HypothesisEvidence, HypothesisStatus, InvestigationData, MAX_BUCKET_SECS,
+    AchMatrix, AgentAction, Alert, AlertStatus, AuditKind, CoOccurrenceOptions,
+    CollectorSnapshotFilter, Confidence, CorroborationReport, CyclesOptions, DEFAULT_BUCKET_SECS,
+    DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
+    DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES,
+    DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD,
+    EgoDiffOptions, Entity, EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields,
+    Finding, Hypothesis, HypothesisEvidence, HypothesisStatus, InvestigationData, MAX_BUCKET_SECS,
     MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions,
     ObjectView, OntologySchema, PatternOfLifeOptions, Proposal, ProposalStatus, Provenance,
     Relationship, ResolutionRejection, SavedView, SchemaValidationOptions, SnapshotDelta,
@@ -40,8 +40,8 @@ use crate::model::{
 use crate::query::{
     SearchAroundView, bridges_view, centrality_view, co_occurrence_view, common_neighbors_view,
     communities_view, components_view, cycles_view, decide_proposal, delta_error_is_not_found,
-    effective_view_marking, ego_diff_view, evaluate_watches_view, list_objects,
-    motif_error_is_not_found, motifs_view, object_view_for_ref, parse_entity_seed,
+    effective_view_marking, ego_diff_view, evaluate_watches_view, list_collector_snapshots_view,
+    list_objects, motif_error_is_not_found, motifs_view, object_view_for_ref, parse_entity_seed,
     pattern_of_life_view, pivot_lookup_view, pivot_overlaps_view, propose_actions,
     resolution_suggestion_views, run_oql_view, search_around_view, search_case_view,
     shortest_paths_view, snapshot_delta_view,
@@ -266,6 +266,14 @@ pub fn router_with_ui(
             get(graph_ego_diff_handler),
         )
         .route("/v1/investigations/{id}/diff", get(snapshot_diff_handler))
+        .route(
+            "/v1/investigations/{id}/snapshots",
+            get(list_snapshots_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/snapshots/diff",
+            get(snapshots_diff_handler),
+        )
         .route(
             "/v1/investigations/{id}/hypotheses",
             get(list_hypotheses_handler).post(create_hypothesis_handler),
@@ -1547,6 +1555,100 @@ async fn snapshot_diff_handler(
         head_source,
         collector: query.collector.clone(),
         latest: query.latest.unwrap_or(false),
+        max_marking: ceiling,
+    };
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let delta = snapshot_delta_view(&data, options).map_err(|error| {
+        if delta_error_is_not_found(&error) {
+            ApiError::not_found(color_eyre::eyre::eyre!(error))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!(error))
+        }
+    })?;
+    Ok(Json(delta))
+}
+
+#[derive(Debug, Deserialize)]
+struct ListSnapshotsQuery {
+    collector: Option<String>,
+    target: Option<String>,
+}
+
+async fn list_snapshots_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<ListSnapshotsQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let filter = CollectorSnapshotFilter {
+        collector: query.collector,
+        target: query.target,
+    };
+    let snapshots = list_collector_snapshots_view(&data, filter);
+    Ok(Json(serde_json::json!({ "snapshots": snapshots })))
+}
+
+#[derive(Debug, Deserialize)]
+struct SnapshotsDiffQuery {
+    from: String,
+    to: String,
+    max_marking: Option<String>,
+}
+
+fn parse_required_source_id(raw: &str, name: &str) -> ApiResult<Uuid> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "{name} is required"
+        )));
+    }
+    Uuid::parse_str(trimmed).map_err(|_| {
+        ApiError::bad_request(color_eyre::eyre::eyre!(
+            "invalid UUID for {name}: {trimmed:?}"
+        ))
+    })
+}
+
+/// Diff two snapshot (source) UUIDs via the pure PR #86 engine.
+///
+/// Cross-investigation IDs resolve as unknown sources → **404**.
+async fn snapshots_diff_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<SnapshotsDiffQuery>,
+) -> ApiResult<Json<SnapshotDelta>> {
+    authorize(&headers, &state.token)?;
+    let base_source = parse_required_source_id(&query.from, "from")?;
+    let head_source = parse_required_source_id(&query.to, "to")?;
+    let ceiling = match query.max_marking.as_deref() {
+        None => None,
+        Some(raw) => Some(
+            Marking::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    let options = SnapshotDeltaOptions {
+        from: None,
+        to: None,
+        base_source: Some(base_source),
+        head_source: Some(head_source),
+        collector: None,
+        latest: false,
         max_marking: ceiling,
     };
     let store = state.store.lock().await;
@@ -5572,6 +5674,156 @@ mod tests {
         let window_body: serde_json::Value =
             serde_json::from_slice(&window.bytes().await.expect("bytes")).expect("json");
         assert_eq!(window_body["mode"], "time_window");
+    }
+
+    #[tokio::test]
+    async fn list_snapshots_auth_empty_populated_and_filters() {
+        let empty_store = Store::open_in_memory().expect("store");
+        let empty_case = empty_store
+            .create_investigation("Empty Snapshots", "")
+            .expect("case");
+        let empty_id = empty_case.id;
+        let empty_base = spawn_api(empty_store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!(
+                "{empty_base}/v1/investigations/{empty_id}/snapshots"
+            ))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let empty = client
+            .get(format!(
+                "{empty_base}/v1/investigations/{empty_id}/snapshots"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("empty");
+        assert_eq!(empty.status(), reqwest::StatusCode::OK);
+        let empty_body: serde_json::Value =
+            serde_json::from_slice(&empty.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(empty_body["snapshots"].as_array().expect("array").len(), 0);
+
+        let (store, id, base_id, head_id) = snapshot_diff_seeded_store();
+        let base = spawn_api(store, "secret-token").await;
+
+        let listed = client
+            .get(format!("{base}/v1/investigations/{id}/snapshots"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("listed");
+        assert_eq!(listed.status(), reqwest::StatusCode::OK);
+        let listed_body: serde_json::Value =
+            serde_json::from_slice(&listed.bytes().await.expect("bytes")).expect("json");
+        let snapshots = listed_body["snapshots"].as_array().expect("array");
+        assert!(snapshots.len() >= 2);
+        assert!(
+            snapshots
+                .iter()
+                .any(|item| item["id"] == base_id.to_string()
+                    && item["collector"] == "dns"
+                    && item["provenance"] == "collected"
+                    && item["content_hash"].is_string())
+        );
+        assert!(
+            snapshots
+                .iter()
+                .any(|item| item["id"] == head_id.to_string())
+        );
+
+        let filtered = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/snapshots?collector=dns"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("filtered");
+        assert_eq!(filtered.status(), reqwest::StatusCode::OK);
+        let filtered_body: serde_json::Value =
+            serde_json::from_slice(&filtered.bytes().await.expect("bytes")).expect("json");
+        let dns_only = filtered_body["snapshots"].as_array().expect("array");
+        assert!(!dns_only.is_empty());
+        assert!(dns_only.iter().all(|item| item["collector"] == "dns"));
+
+        let none = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/snapshots?collector=http&target=no-such-target"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("none");
+        assert_eq!(none.status(), reqwest::StatusCode::OK);
+        let none_body: serde_json::Value =
+            serde_json::from_slice(&none.bytes().await.expect("bytes")).expect("json");
+        assert!(none_body["snapshots"].as_array().expect("array").is_empty());
+    }
+
+    #[tokio::test]
+    async fn snapshots_diff_valid_cross_case_and_invalid_uuid() {
+        let (store, id, base_id, head_id) = snapshot_diff_seeded_store();
+        let other = store.create_investigation("Other Case", "").expect("other");
+        let other_id = other.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/snapshots/diff?from={base_id}&to={head_id}"
+            ))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let ok = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/snapshots/diff?from={base_id}&to={head_id}"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("ok");
+        assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&ok.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body["mode"], "source_run");
+        assert_eq!(body["base_source_id"], base_id.to_string());
+        assert_eq!(body["head_source_id"], head_id.to_string());
+        assert!(body["counts"]["appeared_entities"].as_u64().expect("count") >= 1);
+        assert!(
+            body["appeared_entities"]
+                .as_array()
+                .expect("array")
+                .iter()
+                .any(|item| item["normalized_value"] == "new.example.com")
+        );
+
+        let cross = client
+            .get(format!(
+                "{base}/v1/investigations/{other_id}/snapshots/diff?from={base_id}&to={head_id}"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("cross");
+        assert_eq!(cross.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let bad_uuid = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/snapshots/diff?from=not-a-uuid&to={head_id}"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad uuid");
+        assert_eq!(bad_uuid.status(), reqwest::StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
