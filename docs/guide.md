@@ -995,6 +995,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g p` | Proposals Queue |
 | `g s` | Snapshots Studio |
 | `g d` | Dossier Composer |
+| `g b` | Briefing Studio |
 | `g v` | Governance / Watchlists / Audit |
 | `?` | Toggle keyboard shortcuts reference |
 | `Esc` | Close shortcuts modal, or clear pending `g` chord |

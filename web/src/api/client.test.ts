@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiClient, fieldMap, provenanceBadge } from "./client";
+import {
+  ApiClient,
+  downloadDossierExportFile,
+  fieldMap,
+  provenanceBadge,
+  triggerBlobDownload,
+} from "./client";
+import type { DossierExportView } from "./types";
 
 describe("provenanceBadge", () => {
   it("maps provenance strings to COL/EXT/ANL/AI", () => {
@@ -1027,5 +1034,128 @@ describe("ApiClient", () => {
       "/v1/investigations/case/proposals/p1/approve",
       expect.objectContaining({ method: "POST" }),
     );
+  });
+
+  it("previews and exports intelligence dossiers", async () => {
+    const previewBody = {
+      investigation_id: "case-1",
+      case_name: "Example Corp",
+      title: "Executive Brief",
+      effective_marking: "tlp:green",
+      ceiling: "tlp:green",
+      generated_at: "2024-06-01T12:00:00Z",
+      redacted_entity_count: 1,
+      redacted_evidence_count: 0,
+      redacted_relationship_count: 0,
+      sections: ["executive_summary", "key_entities"],
+      executive_summary: {
+        total_entities: 2,
+        total_relationships: 1,
+        total_evidence: 1,
+        total_findings: 0,
+        total_hypotheses: 1,
+        top_central_entities: [],
+        custody_chain_valid: true,
+        custody_head_hash: "head",
+      },
+    };
+    const exportBody: DossierExportView = {
+      investigation_id: "case-1",
+      format: "markdown",
+      filename: "os-int-briefing-example.md",
+      content_type: "text/markdown; charset=utf-8",
+      payload_sha256: "abc123",
+      byte_length: 12,
+      payload: "# Brief\n",
+      audit_entry_id: "ae-1",
+      ceiling: "tlp:green",
+    };
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/dossier/preview")) {
+        expect(init?.method).toBe("POST");
+        expect(init?.body).toBe(
+          JSON.stringify({
+            ceiling: "tlp:green",
+            title: "Executive Brief",
+            sections: ["executive_summary", "key_entities"],
+            focus_entity_ids: ["ent-1"],
+          }),
+        );
+        return new Response(JSON.stringify(previewBody), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.includes("/dossier/export")) {
+        expect(init?.method).toBe("POST");
+        expect(init?.body).toBe(
+          JSON.stringify({
+            ceiling: "tlp:green",
+            title: "Executive Brief",
+            sections: ["executive_summary"],
+            focus_entity_ids: [],
+            format: "markdown",
+            reason: "board readout",
+          }),
+        );
+        return new Response(JSON.stringify(exportBody), {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("{}", { status: 404 });
+    });
+    const client = new ApiClient({
+      token: "secret",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const preview = await client.previewDossier("case-1", {
+      ceiling: "tlp:green",
+      title: "Executive Brief",
+      sections: ["executive_summary", "key_entities"],
+      focus_entity_ids: ["ent-1"],
+    });
+    expect(preview.title).toBe("Executive Brief");
+    expect(preview.redacted_entity_count).toBe(1);
+    const exported = await client.exportDossier("case-1", {
+      ceiling: "tlp:green",
+      title: "Executive Brief",
+      sections: ["executive_summary"],
+      focus_entity_ids: [],
+      format: "markdown",
+      reason: "board readout",
+    });
+    expect(exported.payload_sha256).toBe("abc123");
+    expect(exported.filename).toBe("os-int-briefing-example.md");
+  });
+
+  it("downloads a dossier export payload as an in-memory blob", () => {
+    const createObjectURL = vi.fn(() => "blob:dossier");
+    const revokeObjectURL = vi.fn();
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      downloadDossierExportFile({
+        investigation_id: "case-1",
+        format: "html",
+        filename: "brief.html",
+        content_type: "text/html; charset=utf-8",
+        payload_sha256: "deadbeef",
+        byte_length: 6,
+        payload: "<html>",
+        audit_entry_id: "ae-2",
+      });
+      expect(createObjectURL).toHaveBeenCalled();
+      expect(click).toHaveBeenCalled();
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:dossier");
+    } finally {
+      click.mockRestore();
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
+    expect(typeof triggerBlobDownload).toBe("function");
   });
 });

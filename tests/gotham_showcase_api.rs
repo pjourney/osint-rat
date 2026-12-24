@@ -474,6 +474,67 @@ async fn gotham_showcase_ui_api_smoke_suite() {
             .is_empty()
     );
 
+    let dossier_preview = client
+        .post(format!("{base}/v1/investigations/{case}/dossier/preview"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            serde_json::json!({
+                "ceiling": "tlp:red",
+                "title": "Gotham Showcase Brief"
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .expect("dossier preview");
+    assert_eq!(dossier_preview.status(), reqwest::StatusCode::OK);
+    let dossier_preview_body: serde_json::Value =
+        serde_json::from_slice(&dossier_preview.bytes().await.expect("bytes")).expect("json");
+    assert_eq!(dossier_preview_body["title"], "Gotham Showcase Brief");
+    assert!(dossier_preview_body["executive_summary"].is_object());
+    assert!(dossier_preview_body["key_entities"].is_array());
+    assert!(dossier_preview_body["custody_attestation"].is_object());
+
+    let dossier_export = client
+        .post(format!("{base}/v1/investigations/{case}/dossier/export"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            serde_json::json!({
+                "ceiling": "tlp:red",
+                "format": "html",
+                "title": "Gotham Showcase Brief",
+                "reason": "gotham showcase dossier smoke"
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .expect("dossier export");
+    assert_eq!(dossier_export.status(), reqwest::StatusCode::CREATED);
+    let dossier_export_body: serde_json::Value =
+        serde_json::from_slice(&dossier_export.bytes().await.expect("bytes")).expect("json");
+    assert_eq!(dossier_export_body["format"], "html");
+    assert_eq!(
+        dossier_export_body["payload_sha256"]
+            .as_str()
+            .unwrap_or_default()
+            .len(),
+        64
+    );
+    let dossier_html = dossier_export_body["payload"].as_str().unwrap_or_default();
+    assert!(dossier_html.contains("Gotham Showcase Brief"));
+    assert!(
+        !dossier_html.contains("<script")
+            && !dossier_html.contains("<link")
+            && !dossier_html.contains("src=\"http")
+            && !dossier_html.contains("href=\"http")
+            && !dossier_html.contains("url(http"),
+        "export HTML must not load external resources: {}",
+        &dossier_html[..dossier_html.len().min(400)]
+    );
+
     let spa = client.get(format!("{base}/")).send().await.expect("spa");
     assert_eq!(spa.status(), reqwest::StatusCode::OK);
     let content_type = spa
