@@ -7,7 +7,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use color_eyre::eyre::{Result, WrapErr, bail};
 use serde::Deserialize;
@@ -21,13 +21,14 @@ use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
     AchMatrix, AgentAction, CorroborationReport, InvestigationData, Marking, ObjectView, Proposal,
-    TemporalQuery, Timestamp, Workspace, ach_matrix, analyze_corroboration_as_of, diff_graph_as_of,
-    redact_investigation, snapshot_as_of,
+    SavedView, TemporalQuery, Timestamp, Workspace, ach_matrix, analyze_corroboration_as_of,
+    diff_graph_as_of, redact_investigation, snapshot_as_of,
 };
 use crate::query::{
     SearchAroundView, bridges_view, centrality_view, common_neighbors_view, communities_view,
-    components_view, list_objects, object_view_for_ref, propose_actions,
-    resolution_suggestion_views, search_around_view, search_case_view, shortest_paths_view,
+    components_view, effective_view_marking, list_objects, object_view_for_ref, propose_actions,
+    resolution_suggestion_views, run_oql_view, search_around_view, search_case_view,
+    shortest_paths_view,
 };
 use crate::storage::{SearchPage, Store};
 
@@ -185,6 +186,19 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
         .route(
             "/v1/investigations/{id}/corroboration",
             get(corroboration_handler),
+        )
+        .route("/v1/investigations/{id}/oql", post(oql_handler))
+        .route(
+            "/v1/investigations/{id}/views",
+            get(list_views_handler).post(save_view_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/views/{name}/run",
+            get(run_view_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/views/{name}",
+            delete(delete_view_handler),
         )
         .route(
             "/v1/investigations/{id}/resolutions/suggest",
@@ -856,6 +870,206 @@ async fn corroboration_handler(
         None => workspace.data,
     };
     Ok(Json(analyze_corroboration_as_of(&data, known_at)))
+}
+
+#[derive(Debug, Deserialize)]
+struct OqlBody {
+    query: String,
+    as_of: Option<String>,
+    known_at: Option<String>,
+    max_marking: Option<String>,
+}
+
+async fn oql_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<OqlBody>, JsonRejection>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    let as_of = body
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = body
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    if known_at.is_some() && as_of.is_none() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "known_at requires as_of"
+        )));
+    }
+    let ceiling = match body.max_marking.as_deref() {
+        None => None,
+        Some(raw) => Some(
+            Marking::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    let matches = run_oql_view(&workspace, &body.query, as_of, known_at, ceiling)
+        .map_err(ApiError::bad_request)?;
+    Ok(Json(serde_json::json!({ "matches": matches })))
+}
+
+#[derive(Debug, Deserialize)]
+struct SaveViewBody {
+    name: String,
+    query: String,
+    #[serde(default)]
+    description: String,
+    default_max_marking: Option<String>,
+}
+
+async fn list_views_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let views = store
+        .list_saved_views(investigation.id)
+        .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::json!({ "views": views })))
+}
+
+async fn save_view_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<SaveViewBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<SavedView>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let ceiling = match body.default_max_marking.as_deref() {
+        None => None,
+        Some(raw) => Some(
+            Marking::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    let view = store
+        .save_view(
+            investigation.id,
+            &body.name,
+            &body.description,
+            &body.query,
+            ceiling,
+        )
+        .map_err(|error| {
+            let message = error.to_string();
+            if message.contains("cannot modify") || message.contains("reader") {
+                ApiError::forbidden(error)
+            } else {
+                ApiError::bad_request(error)
+            }
+        })?;
+    Ok((StatusCode::OK, Json(view)))
+}
+
+#[derive(Debug, Deserialize)]
+struct RunViewQuery {
+    as_of: Option<String>,
+    known_at: Option<String>,
+    max_marking: Option<String>,
+}
+
+async fn run_view_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, name)): Path<(String, String)>,
+    Query(query): Query<RunViewQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let view = store
+        .get_saved_view(investigation.id, &name)
+        .map_err(ApiError::internal)?
+        .ok_or_else(|| {
+            ApiError::not_found(color_eyre::eyre::eyre!(
+                "saved view {name:?} does not exist"
+            ))
+        })?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = Workspace::new(data);
+    let as_of = query
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    if known_at.is_some() && as_of.is_none() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "known_at requires as_of"
+        )));
+    }
+    let caller = match query.max_marking.as_deref() {
+        None => None,
+        Some(raw) => Some(
+            Marking::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    let ceiling = effective_view_marking(view.default_max_marking, caller);
+    let matches = run_oql_view(&workspace, &view.query, as_of, known_at, ceiling)
+        .map_err(ApiError::bad_request)?;
+    Ok(Json(serde_json::json!({
+        "view": view,
+        "matches": matches,
+    })))
+}
+
+async fn delete_view_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, name)): Path<(String, String)>,
+) -> ApiResult<Json<SavedView>> {
+    authorize(&headers, &state.token)?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let view = store
+        .delete_saved_view(investigation.id, &name)
+        .map_err(|error| {
+            let message = error.to_string();
+            if message.contains("does not exist") {
+                ApiError::not_found(error)
+            } else if message.contains("cannot modify") || message.contains("reader") {
+                ApiError::forbidden(error)
+            } else {
+                ApiError::bad_request(error)
+            }
+        })?;
+    Ok(Json(view))
 }
 
 async fn list_entity_conflicts(
@@ -2176,5 +2390,94 @@ mod tests {
         let body: CorroborationReport =
             serde_json::from_slice(&response.bytes().await.expect("bytes")).expect("json");
         assert!(body.claims.len() >= body.corroborated as usize);
+    }
+
+    #[tokio::test]
+    async fn oql_and_views_auth_validation_and_crud() {
+        let store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let missing = Uuid::new_v4();
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let unauthorized = client
+            .post(format!("{base}/v1/investigations/{id}/oql"))
+            .header("content-type", "application/json")
+            .body(r#"{"query":"kind = domain"}"#)
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let bad = client
+            .post(format!("{base}/v1/investigations/{id}/oql"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"query":"kind = domian"}"#)
+            .send()
+            .await
+            .expect("bad");
+        assert_eq!(bad.status(), reqwest::StatusCode::BAD_REQUEST);
+        let ok = client
+            .post(format!("{base}/v1/investigations/{id}/oql"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"query":"kind = domain LIMIT 5"}"#)
+            .send()
+            .await
+            .expect("oql");
+        assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let missing_case = client
+            .post(format!("{base}/v1/investigations/{missing}/oql"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"query":"kind = domain"}"#)
+            .send()
+            .await
+            .expect("missing case");
+        assert_eq!(missing_case.status(), reqwest::StatusCode::NOT_FOUND);
+        let save = client
+            .post(format!("{base}/v1/investigations/{id}/views"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"name":"domains","query":"kind = domain","default_max_marking":"tlp:green"}"#)
+            .send()
+            .await
+            .expect("save");
+        assert_eq!(save.status(), reqwest::StatusCode::OK);
+        let list = client
+            .get(format!("{base}/v1/investigations/{id}/views"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("list");
+        assert_eq!(list.status(), reqwest::StatusCode::OK);
+        let run = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/views/domains/run?max_marking=tlp:amber"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("run");
+        assert_eq!(run.status(), reqwest::StatusCode::OK);
+        let missing_view = client
+            .get(format!("{base}/v1/investigations/{id}/views/missing/run"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing view");
+        assert_eq!(missing_view.status(), reqwest::StatusCode::NOT_FOUND);
+        let delete = client
+            .delete(format!("{base}/v1/investigations/{id}/views/domains"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("delete");
+        assert_eq!(delete.status(), reqwest::StatusCode::OK);
     }
 }

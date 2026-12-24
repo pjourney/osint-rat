@@ -22,6 +22,7 @@ use super::ids::{RefKind, ShortRef};
 use super::investigation::Investigation;
 use super::job::JobRecord;
 use super::note::Note;
+use super::oql::SavedView;
 use super::page::Page;
 use super::relationship::Relationship;
 use super::resolution::{Resolution, ResolutionRejection};
@@ -73,6 +74,9 @@ pub struct InvestigationData {
     /// Evidence links for competing hypotheses. Empty on older Format-5 archives.
     #[serde(default)]
     pub hypothesis_evidence: Vec<HypothesisEvidence>,
+    /// Named OQL saved views. Empty on older Format-5 archives; does not bump FORMAT_VERSION.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saved_views: Vec<SavedView>,
     /// Local not-same decisions. Loaded from SQLite; omitted from archives (`skip_serializing`).
     #[serde(default, skip_serializing)]
     pub resolution_rejections: Vec<ResolutionRejection>,
@@ -101,6 +105,7 @@ impl InvestigationData {
             property_assertions: Vec::new(),
             hypotheses: Vec::new(),
             hypothesis_evidence: Vec::new(),
+            saved_views: Vec::new(),
             resolution_rejections: Vec::new(),
         }
     }

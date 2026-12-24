@@ -1596,6 +1596,7 @@ mod tests {
             property_assertions: Vec::new(),
             hypotheses: Vec::new(),
             hypothesis_evidence: Vec::new(),
+            saved_views: Vec::new(),
             resolution_rejections: Vec::new(),
         }
     }

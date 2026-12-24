@@ -22,6 +22,7 @@ mod resolution;
 mod rows;
 mod scale;
 mod search;
+mod views;
 
 use std::path::{Path, PathBuf};
 

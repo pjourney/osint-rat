@@ -36,6 +36,8 @@ pub enum AuditKind {
     SourceAdmiraltyChanged,
     FindingAdmiraltyChanged,
     AssertionAdmiraltyChanged,
+    SavedViewCreated,
+    SavedViewDeleted,
 }
 
 impl AuditKind {
@@ -59,6 +61,8 @@ impl AuditKind {
             AuditKind::SourceAdmiraltyChanged => "source_admiralty_changed",
             AuditKind::FindingAdmiraltyChanged => "finding_admiralty_changed",
             AuditKind::AssertionAdmiraltyChanged => "assertion_admiralty_changed",
+            AuditKind::SavedViewCreated => "saved_view_created",
+            AuditKind::SavedViewDeleted => "saved_view_deleted",
         }
     }
 
@@ -82,6 +86,8 @@ impl AuditKind {
             "source_admiralty_changed" => Ok(AuditKind::SourceAdmiraltyChanged),
             "finding_admiralty_changed" => Ok(AuditKind::FindingAdmiraltyChanged),
             "assertion_admiralty_changed" => Ok(AuditKind::AssertionAdmiraltyChanged),
+            "saved_view_created" => Ok(AuditKind::SavedViewCreated),
+            "saved_view_deleted" => Ok(AuditKind::SavedViewDeleted),
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -106,6 +112,8 @@ impl AuditKind {
             AuditKind::SourceAdmiraltyChanged => "source admiralty",
             AuditKind::FindingAdmiraltyChanged => "finding admiralty",
             AuditKind::AssertionAdmiraltyChanged => "assertion admiralty",
+            AuditKind::SavedViewCreated => "saved view created",
+            AuditKind::SavedViewDeleted => "saved view deleted",
         }
     }
 }
