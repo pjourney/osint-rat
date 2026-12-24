@@ -150,6 +150,45 @@ function createClient(overrides: Partial<ApiClient> = {}): ApiClient {
       never_auto_link: true as const,
       never_writes_store: true as const,
     })),
+    graphCentrality: vi.fn(async () => ({
+      entities: [],
+      entity_count: 0,
+      edge_count: 0,
+      max_core: 0,
+      iterations: 0,
+      converged: true,
+    })),
+    graphCommunities: vi.fn(async () => ({
+      communities: [],
+      modularity: 0,
+      entity_count: 0,
+      edge_count: 0,
+      converged: true,
+    })),
+    graphBridges: vi.fn(async () => ({ bridges: [], articulation_points: [] })),
+    graphMotifs: vi.fn(async () => ({
+      triangles: [],
+      stars: [],
+      shared_pivots: [],
+      truncated: false,
+      max_motifs: 25,
+      min_star_degree: 3,
+      min_shared_pivots: 2,
+    })),
+    graphCycles: vi.fn(async () => ({
+      cycles: [],
+      truncated: false,
+      directed: true,
+      max_cycle_len: 5,
+      max_cycles: 25,
+    })),
+    graphPath: vi.fn(async () => ({
+      from_id: "e1",
+      to_id: "e2",
+      direction: "undirected" as const,
+      max_hops: 8,
+      paths: [],
+    })),
     createHypothesis: vi.fn(async () => {
       throw new Error("unexpected createHypothesis");
     }),
@@ -229,6 +268,54 @@ describe("IntelWorkbench", () => {
 
     await user.click(screen.getByTestId("pivot-local-e1"));
     expect(onSelectEntity).toHaveBeenCalledWith("e1");
+  });
+
+  it("hosts Graph Structural Analytics studio on Network Analytics tab", async () => {
+    const user = userEvent.setup();
+    const graphCentrality = vi.fn(async () => ({
+      entities: [
+        {
+          entity_id: "e1",
+          reference: "E-1",
+          kind: "domain",
+          value: "example.com",
+          label: "Example",
+          degree: 3,
+          pagerank: 0.5,
+          betweenness: 0.2,
+          core_number: 2,
+        },
+      ],
+      entity_count: 1,
+      edge_count: 2,
+      max_core: 2,
+      iterations: 4,
+      converged: true,
+    }));
+    const onHighlightInGraph = vi.fn();
+    render(
+      <IntelWorkbench
+        client={createClient({ graphCentrality })}
+        caseId="c1"
+        entities={entities}
+        caseMarking="tlp:amber"
+        onSelectEntity={vi.fn()}
+        onHighlightInGraph={onHighlightInGraph}
+      />,
+    );
+
+    await user.click(screen.getByTestId("intel-tab-structure"));
+    await waitFor(() => {
+      expect(screen.getByTestId("intel-structure-pane")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("graph-analytics-studio")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(graphCentrality).toHaveBeenCalledWith(
+        "c1",
+        expect.objectContaining({ maxMarking: "tlp:amber" }),
+      );
+    });
+    expect(screen.getByTestId("analytics-telemetry-nodes")).toHaveTextContent("1");
   });
 
   it("hosts Link Prediction studio on Link Discovery tab", async () => {

@@ -1138,6 +1138,7 @@ export class ApiClient {
       maxPaths?: number;
       asOf?: string;
       knownAt?: string;
+      maxMarking?: Marking;
     } = {},
   ): Promise<ShortestPathsReport> {
     const params = new URLSearchParams();
@@ -1158,6 +1159,9 @@ export class ApiClient {
     if (options.knownAt) {
       params.set("known_at", options.knownAt);
     }
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
     return this.getJson<ShortestPathsReport>(
       `/v1/investigations/${encodeURIComponent(id)}/graph/path?${params}`,
     );
@@ -1165,7 +1169,7 @@ export class ApiClient {
 
   async graphBridges(
     id: string,
-    options: { asOf?: string; knownAt?: string } = {},
+    options: { asOf?: string; knownAt?: string; maxMarking?: Marking } = {},
   ): Promise<BridgesReport> {
     const params = new URLSearchParams();
     if (options.asOf) {
@@ -1173,6 +1177,9 @@ export class ApiClient {
     }
     if (options.knownAt) {
       params.set("known_at", options.knownAt);
+    }
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
     }
     const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<BridgesReport>(
@@ -1231,7 +1238,13 @@ export class ApiClient {
 
   async graphCentrality(
     id: string,
-    options: { top?: number; directed?: boolean; asOf?: string; knownAt?: string } = {},
+    options: {
+      top?: number;
+      directed?: boolean;
+      asOf?: string;
+      knownAt?: string;
+      maxMarking?: Marking;
+    } = {},
   ): Promise<CentralityReport> {
     const params = new URLSearchParams();
     if (options.top !== undefined) {
@@ -1246,6 +1259,9 @@ export class ApiClient {
     if (options.knownAt) {
       params.set("known_at", options.knownAt);
     }
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
     const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<CentralityReport>(
       `/v1/investigations/${encodeURIComponent(id)}/graph/centrality${suffix}`,
@@ -1254,7 +1270,12 @@ export class ApiClient {
 
   async graphCommunities(
     id: string,
-    options: { minSize?: number; asOf?: string; knownAt?: string } = {},
+    options: {
+      minSize?: number;
+      asOf?: string;
+      knownAt?: string;
+      maxMarking?: Marking;
+    } = {},
   ): Promise<CommunityReport> {
     const params = new URLSearchParams();
     if (options.minSize !== undefined) {
@@ -1265,6 +1286,9 @@ export class ApiClient {
     }
     if (options.knownAt) {
       params.set("known_at", options.knownAt);
+    }
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
     }
     const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<CommunityReport>(
@@ -1280,6 +1304,7 @@ export class ApiClient {
       limit?: number;
       asOf?: string;
       knownAt?: string;
+      maxMarking?: Marking;
     } = {},
   ): Promise<MotifsReport> {
     const params = new URLSearchParams();
@@ -1298,6 +1323,9 @@ export class ApiClient {
     if (options.knownAt) {
       params.set("known_at", options.knownAt);
     }
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
     const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<MotifsReport>(
       `/v1/investigations/${encodeURIComponent(id)}/graph/motifs${suffix}`,
@@ -1312,6 +1340,7 @@ export class ApiClient {
       limit?: number;
       asOf?: string;
       knownAt?: string;
+      maxMarking?: Marking;
     } = {},
   ): Promise<CyclesReport> {
     const params = new URLSearchParams();
@@ -1329,6 +1358,9 @@ export class ApiClient {
     }
     if (options.knownAt) {
       params.set("known_at", options.knownAt);
+    }
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
     }
     const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<CyclesReport>(

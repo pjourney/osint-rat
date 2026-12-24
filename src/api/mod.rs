@@ -1142,6 +1142,7 @@ struct GraphPathQuery {
     max_paths: Option<usize>,
     as_of: Option<String>,
     known_at: Option<String>,
+    max_marking: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1150,6 +1151,7 @@ struct GraphCommonQuery {
     right: String,
     as_of: Option<String>,
     known_at: Option<String>,
+    max_marking: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1167,12 +1169,14 @@ struct GraphComponentsQuery {
     min_size: Option<usize>,
     as_of: Option<String>,
     known_at: Option<String>,
+    max_marking: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct GraphBridgesQuery {
     as_of: Option<String>,
     known_at: Option<String>,
+    max_marking: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1331,7 +1335,12 @@ async fn graph_path_handler(
     let data = store
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
-    let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
+    let workspace = workspace_as_of_redacted(
+        data,
+        query.as_of.as_deref(),
+        query.known_at.as_deref(),
+        query.max_marking.as_deref(),
+    )?;
     let report = shortest_paths_view(
         &workspace,
         &query.from,
@@ -1358,7 +1367,12 @@ async fn graph_common_handler(
     let data = store
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
-    let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
+    let workspace = workspace_as_of_redacted(
+        data,
+        query.as_of.as_deref(),
+        query.known_at.as_deref(),
+        query.max_marking.as_deref(),
+    )?;
     let report = common_neighbors_view(&workspace, &query.left, &query.right)
         .map_err(ApiError::not_found)?;
     Ok(Json(report))
@@ -1434,7 +1448,12 @@ async fn graph_components_handler(
     let data = store
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
-    let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
+    let workspace = workspace_as_of_redacted(
+        data,
+        query.as_of.as_deref(),
+        query.known_at.as_deref(),
+        query.max_marking.as_deref(),
+    )?;
     Ok(Json(components_view(&workspace, query.min_size)))
 }
 
@@ -1452,7 +1471,12 @@ async fn graph_bridges_handler(
     let data = store
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
-    let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
+    let workspace = workspace_as_of_redacted(
+        data,
+        query.as_of.as_deref(),
+        query.known_at.as_deref(),
+        query.max_marking.as_deref(),
+    )?;
     Ok(Json(bridges_view(&workspace)))
 }
 
