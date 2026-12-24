@@ -339,4 +339,29 @@ impl Store {
         transaction.commit()?;
         Ok(entry)
     }
+
+    /// Records an investigation blueprint apply. Details carry actor, reason, and counts.
+    pub fn record_blueprint_apply(
+        &mut self,
+        investigation_id: Uuid,
+        details: Fields,
+    ) -> Result<AuditEntry> {
+        self.assert_can_mutate(investigation_id)?;
+        let identity = self.identity.clone();
+        let blueprint_id = details.get("blueprint_id").unwrap_or("unknown").to_string();
+        let created = details.get("created_count").unwrap_or("0").to_string();
+        let skipped = details.get("skipped_count").unwrap_or("0").to_string();
+        let transaction = self.connection_mut().transaction()?;
+        let entry = append_audit_on(
+            &transaction,
+            investigation_id,
+            &identity,
+            AuditKind::BlueprintApply,
+            &format!("Applied blueprint {blueprint_id} (created {created}, skipped {skipped})"),
+            details,
+            Vec::new(),
+        )?;
+        transaction.commit()?;
+        Ok(entry)
+    }
 }

@@ -27,6 +27,7 @@ import {
   Radar,
   ScanSearch,
   Route,
+  LayoutTemplate,
 } from "lucide-react";
 import type { AppView } from "../api/types";
 
@@ -56,6 +57,7 @@ const ITEMS: NavItem[] = [
   { id: "lineage", label: "Lineage", icon: GitFork, ready: true },
   { id: "dossier360", label: "Dossier 360", icon: ScanSearch, ready: true },
   { id: "pathfinding", label: "Pathfinder", icon: Route, ready: true },
+  { id: "blueprints", label: "Blueprints", icon: LayoutTemplate, ready: true },
   { id: "snapshots", label: "Snapshot Δ", icon: Camera, ready: true },
   { id: "playbooks", label: "Playbooks", icon: ListTree, ready: true },
   { id: "collectors", label: "Collectors", icon: Radar, ready: true },

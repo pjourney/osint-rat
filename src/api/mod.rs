@@ -24,7 +24,8 @@ use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
     AchMatrix, AgentAction, Alert, AlertStatus, ArchiveExportPreview, ArchiveImportCommitReport,
-    ArchiveImportPreview, AuditKind, CaseStudioView, CaseTimelineAxis, CaseTimelineOptions,
+    ArchiveImportPreview, AuditKind, BlueprintApplyReport, BlueprintApplyRequest,
+    BlueprintStudioView, CaseStudioView, CaseTimelineAxis, CaseTimelineOptions,
     CoOccurrenceOptions, CollectorSnapshotFilter, CollectorStudioOptions, CollectorStudioView,
     Confidence, CorroborationReport, CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions,
     DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
@@ -56,32 +57,34 @@ use crate::model::{
     VisualQueryResultView, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity,
     WorkbenchAxis, WorkbenchLayoutsOptions, WorkbenchLayoutsView, WorkbenchRedactionSummary,
     Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
-    build_stix_import_batch, build_stix_preview, bundle_payload_text, enforce_notebook_payload_cap,
-    enforce_pathfinding_payload_cap, lock_stix_import_provenance, materialize_geo_studio_as_of,
-    parse_collector_studio_kind, parse_geo_studio_radius_km, parse_ingest_provenance,
-    parse_min_confidence, parse_provenance_csv, parse_resolution_studio_entity_kind,
-    parse_resolution_studio_min_score, parse_timeline_limit, parse_tracks_csv,
-    parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
-    parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
-    plan_stix_import, plan_structured_ingest, redact_investigation, snapshot_as_of,
-    validate_investigation_schema, validate_pathfinding_spec, validate_schema_definition,
-    validate_stix21_bundle, validate_visual_query_spec,
+    build_stix_import_batch, build_stix_preview, bundle_payload_text,
+    enforce_blueprint_payload_cap, enforce_notebook_payload_cap, enforce_pathfinding_payload_cap,
+    lock_stix_import_provenance, materialize_geo_studio_as_of, parse_collector_studio_kind,
+    parse_geo_studio_radius_km, parse_ingest_provenance, parse_min_confidence,
+    parse_provenance_csv, parse_resolution_studio_entity_kind, parse_resolution_studio_min_score,
+    parse_timeline_limit, parse_tracks_csv, parse_views_studio_kind, parse_workbench_hops,
+    parse_workbench_kinds, parse_workbench_path_pair, parse_workbench_predicates,
+    parse_workbench_provenances, plan_stix_import, plan_structured_ingest, redact_investigation,
+    snapshot_as_of, validate_blueprint_apply_request, validate_investigation_schema,
+    validate_pathfinding_spec, validate_schema_definition, validate_stix21_bundle,
+    validate_visual_query_spec,
 };
 use crate::query::{
-    GraphAsOfView, GraphTemporalDiffView, SearchAroundView, archive_export_preview_view,
-    archive_import_commit_view, archive_import_preview_view, archive_studio_error_is_bad_request,
-    batch_decide_proposals, bridges_view, build_custody_release_payload, build_dossier_export,
-    build_notebook_export, case_studio_view, case_timeline_view, centrality_view,
-    co_occurrence_view, collector_studio_view, common_neighbors_view, communities_view,
-    components_view, custody_audit_view, custody_release_preview_view,
-    custody_signature_verify_view, cycles_view, decide_proposal, delta_error_is_not_found,
-    dossier_360_error_is_not_found, dossier_360_view, dossier_preview_view, effective_view_marking,
-    ego_diff_view, entity_merge_view, entity_merge_views, evaluate_watches_view, geo_studio_view,
-    geo_view, graph_as_of_view, graph_temporal_diff_view, graph_workbench_view,
-    lineage_studio_error_is_not_found, lineage_studio_view, link_predict_error_is_not_found,
-    list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
-    notebook_preview_view, object_explorer_view_for_ref, operations_overview_view,
-    parse_entity_seed, parse_notebook_document, pathfinding_error_is_not_found, pathfinding_view,
+    GraphAsOfView, GraphTemporalDiffView, SearchAroundView, apply_investigation_blueprint,
+    archive_export_preview_view, archive_import_commit_view, archive_import_preview_view,
+    archive_studio_error_is_bad_request, batch_decide_proposals, blueprint_studio_view,
+    bridges_view, build_custody_release_payload, build_dossier_export, build_notebook_export,
+    case_studio_view, case_timeline_view, centrality_view, co_occurrence_view,
+    collector_studio_view, common_neighbors_view, communities_view, components_view,
+    custody_audit_view, custody_release_preview_view, custody_signature_verify_view, cycles_view,
+    decide_proposal, delta_error_is_not_found, dossier_360_error_is_not_found, dossier_360_view,
+    dossier_preview_view, effective_view_marking, ego_diff_view, entity_merge_view,
+    entity_merge_views, evaluate_watches_view, geo_studio_view, geo_view, graph_as_of_view,
+    graph_temporal_diff_view, graph_workbench_view, lineage_studio_error_is_not_found,
+    lineage_studio_view, link_predict_error_is_not_found, list_collector_snapshots_view,
+    list_objects, motif_error_is_not_found, motifs_view, notebook_preview_view,
+    object_explorer_view_for_ref, operations_overview_view, parse_entity_seed,
+    parse_notebook_document, pathfinding_error_is_not_found, pathfinding_view,
     pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
     portfolio_matrix_error_is_bad_request, portfolio_matrix_view, proposal_studio_view,
     propose_actions, resolution_studio_view, resolution_suggestion_views, run_oql_view,
@@ -600,6 +603,11 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/notebook/export",
             post(notebook_export_handler),
+        )
+        .route("/v1/blueprints/studio", get(blueprint_studio_handler))
+        .route(
+            "/v1/investigations/{id}/blueprints/apply",
+            post(blueprint_apply_handler),
         )
         .route("/v1/collectors/studio", get(collector_studio_handler))
         .route(
@@ -5535,6 +5543,81 @@ struct CollectorStudioQuery {
 struct ValidateManifestBody {
     format: String,
     manifest_text: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct BlueprintStudioQuery {
+    investigation_id: Option<String>,
+    max_marking: Option<String>,
+    marking_ceiling: Option<String>,
+}
+
+async fn blueprint_studio_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Query(query): Query<BlueprintStudioQuery>,
+) -> ApiResult<Json<BlueprintStudioView>> {
+    authorize(&headers, &state.token)?;
+    let ceiling_raw = query
+        .marking_ceiling
+        .as_deref()
+        .or(query.max_marking.as_deref());
+    let max_marking = parse_optional_ceiling_marking(ceiling_raw)?;
+    let investigation_id = query
+        .investigation_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let data = if let Some(id) = investigation_id {
+        let store = state.store.lock().await;
+        let investigation = store
+            .require_investigation(id)
+            .map_err(ApiError::not_found)?;
+        if let Some(ceiling) = max_marking
+            && investigation.marking.exceeds(ceiling)
+        {
+            return Err(ApiError::not_found(color_eyre::eyre::eyre!(
+                "investigation {id} does not exist"
+            )));
+        }
+        Some(
+            store
+                .load_investigation(investigation.id)
+                .map_err(ApiError::internal)?,
+        )
+    } else {
+        None
+    };
+    let view = blueprint_studio_view(data.as_ref(), max_marking).map_err(ApiError::internal)?;
+    Ok(Json(view))
+}
+
+async fn blueprint_apply_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> ApiResult<Json<BlueprintApplyReport>> {
+    authorize(&headers, &state.token)?;
+    enforce_blueprint_payload_cap(body.len())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let request: BlueprintApplyRequest = serde_json::from_slice(&body).map_err(|error| {
+        ApiError::bad_request(color_eyre::eyre::eyre!("malformed blueprint JSON: {error}"))
+    })?;
+    let options = validate_blueprint_apply_request(&request).map_err(|error| {
+        if error.is_not_found() {
+            ApiError::not_found(color_eyre::eyre::eyre!(error))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!(error))
+        }
+    })?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let report = apply_investigation_blueprint(&mut store, investigation.id, &options)
+        .map_err(ApiError::internal)?;
+    Ok(Json(report))
 }
 
 async fn collector_studio_handler(
@@ -12914,5 +12997,254 @@ mod tests {
             .await
             .expect("too big");
         assert_eq!(too_big.status(), reqwest::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn blueprint_studio_lists_catalog_and_404s_unknown_case() {
+        let store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Blueprint Case", "")
+            .expect("case");
+        let case_id = investigation.id.to_string();
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let catalog = client
+            .get(format!("{base}/v1/blueprints/studio"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("catalog");
+        assert_eq!(catalog.status(), reqwest::StatusCode::OK);
+        let catalog_body: serde_json::Value =
+            serde_json::from_slice(&catalog.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(catalog_body["passive_only"], true);
+        assert_eq!(catalog_body["no_active_collectors"], true);
+        assert_eq!(catalog_body["no_ai_writeback"], true);
+        assert_eq!(catalog_body["blueprints"].as_array().expect("bps").len(), 4);
+
+        let missing = client
+            .get(format!(
+                "{base}/v1/blueprints/studio?investigation_id=00000000-0000-0000-0000-000000000099"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing");
+        assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let inspected = client
+            .get(format!(
+                "{base}/v1/blueprints/studio?investigation_id={case_id}&marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("inspect");
+        assert_eq!(inspected.status(), reqwest::StatusCode::OK);
+        let inspected_body: serde_json::Value =
+            serde_json::from_slice(&inspected.bytes().await.expect("bytes")).expect("json");
+        let first = &inspected_body["blueprints"][0];
+        assert!(first["new_count"].as_u64().expect("new") > 0);
+        assert_eq!(first["already_present_count"], 0);
+    }
+
+    #[tokio::test]
+    async fn blueprint_apply_dry_run_commit_idempotent_and_guards() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Blueprint Apply", "")
+            .expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark");
+        let case_id = investigation.id.to_string();
+        let audit_before = store
+            .load_investigation(investigation.id)
+            .expect("load")
+            .audit
+            .len();
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let oversized = format!(
+            "{{\"blueprint_id\":\"infrastructure-attribution\",\"reason\":\"{}\"}}",
+            "x".repeat(crate::model::MAX_BLUEPRINT_APPLY_PAYLOAD_BYTES)
+        );
+        let too_big = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/blueprints/apply"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(oversized)
+            .send()
+            .await
+            .expect("too big");
+        assert_eq!(too_big.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let unknown = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/blueprints/apply"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"blueprint_id":"no-such-blueprint","dry_run":true}"#)
+            .send()
+            .await
+            .expect("unknown");
+        assert_eq!(unknown.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let bad_marking = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/blueprints/apply"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                r#"{"blueprint_id":"infrastructure-attribution","dry_run":true,"marking":"tlp:purple"}"#,
+            )
+            .send()
+            .await
+            .expect("bad marking");
+        assert_eq!(bad_marking.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let dry = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/blueprints/apply"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"blueprint_id":"infrastructure-attribution"}"#)
+            .send()
+            .await
+            .expect("dry");
+        assert_eq!(dry.status(), reqwest::StatusCode::OK);
+        let dry_body: serde_json::Value =
+            serde_json::from_slice(&dry.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(dry_body["dry_run"], true);
+        assert!(dry_body["would_create_count"].as_u64().expect("create") > 0);
+        assert_eq!(dry_body["created_count"], 0);
+
+        let watches = client
+            .get(format!("{base}/v1/investigations/{case_id}/watches"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("watches");
+        let watches_body: serde_json::Value =
+            serde_json::from_slice(&watches.bytes().await.expect("bytes")).expect("json");
+        let watch_count = watches_body["watches"]
+            .as_array()
+            .or_else(|| watches_body.as_array())
+            .map(|rows| rows.len())
+            .unwrap_or(0);
+        assert_eq!(watch_count, 0, "{watches_body}");
+
+        let audit = client
+            .get(format!("{base}/v1/investigations/{case_id}/audit"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("audit");
+        let audit_body: serde_json::Value =
+            serde_json::from_slice(&audit.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(
+            audit_body["audit"].as_array().expect("audit").len(),
+            audit_before
+        );
+
+        let views_only = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/blueprints/apply"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                r#"{"blueprint_id":"infrastructure-attribution","dry_run":false,"include_schemas":false,"include_watchlists":false,"include_views":true,"include_hypotheses":false,"marking":"tlp:green","actor":"analyst","reason":"seed views"}"#,
+            )
+            .send()
+            .await
+            .expect("views only");
+        assert_eq!(views_only.status(), reqwest::StatusCode::OK);
+        let views_body: serde_json::Value =
+            serde_json::from_slice(&views_only.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(views_body["created_count"], 3);
+        assert!(
+            views_body["created"]
+                .as_array()
+                .expect("created")
+                .iter()
+                .all(|item| item["kind"] == "saved_view")
+        );
+
+        let commit = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/blueprints/apply"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                r#"{"blueprint_id":"infrastructure-attribution","dry_run":false,"marking":"tlp:green","actor":"analyst","reason":"onboard"}"#,
+            )
+            .send()
+            .await
+            .expect("commit");
+        assert_eq!(commit.status(), reqwest::StatusCode::OK);
+        let commit_body: serde_json::Value =
+            serde_json::from_slice(&commit.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(commit_body["dry_run"], false);
+        assert!(commit_body["created_count"].as_u64().expect("created") > 0);
+        assert_eq!(commit_body["skipped_count"], 3);
+
+        let hypotheses = client
+            .get(format!("{base}/v1/investigations/{case_id}/hypotheses"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hypotheses");
+        let hypotheses_body: serde_json::Value =
+            serde_json::from_slice(&hypotheses.bytes().await.expect("bytes")).expect("json");
+        let rows = hypotheses_body["hypotheses"]
+            .as_array()
+            .or_else(|| hypotheses_body.as_array())
+            .expect("hyp rows");
+        assert!(!rows.is_empty());
+        for row in rows {
+            assert_eq!(row["provenance"], "analyst");
+        }
+
+        let again = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/blueprints/apply"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"blueprint_id":"infrastructure-attribution","dry_run":false}"#)
+            .send()
+            .await
+            .expect("again");
+        assert_eq!(again.status(), reqwest::StatusCode::OK);
+        let again_body: serde_json::Value =
+            serde_json::from_slice(&again.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(again_body["created_count"], 0);
+        assert!(again_body["skipped_count"].as_u64().expect("skipped") > 0);
+
+        let audit_after = client
+            .get(format!("{base}/v1/investigations/{case_id}/audit"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("audit after");
+        let audit_after_body: serde_json::Value =
+            serde_json::from_slice(&audit_after.bytes().await.expect("bytes")).expect("json");
+        assert!(
+            audit_after_body["audit"]
+                .as_array()
+                .expect("audit")
+                .iter()
+                .any(|entry| entry["kind"] == "blueprint_apply"),
+            "{audit_after_body}"
+        );
     }
 }

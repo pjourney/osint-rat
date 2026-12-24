@@ -65,6 +65,8 @@ pub enum AuditKind {
     ArchiveImportCommit,
     /// Investigator notebook / live citation dossier export.
     NotebookExport,
+    /// Idempotent investigation blueprint apply (schemas, watchlists, views, hypotheses).
+    BlueprintApply,
 }
 
 impl AuditKind {
@@ -111,6 +113,7 @@ impl AuditKind {
             AuditKind::StixImportCommit => "stix_import_commit",
             AuditKind::ArchiveImportCommit => "archive_import_commit",
             AuditKind::NotebookExport => "notebook_export",
+            AuditKind::BlueprintApply => "blueprint_apply",
         }
     }
 
@@ -171,6 +174,9 @@ impl AuditKind {
             "notebook_export" | "notebook" | "investigator_notebook" => {
                 Ok(AuditKind::NotebookExport)
             }
+            "blueprint_apply" | "blueprint" | "investigation_blueprint" => {
+                Ok(AuditKind::BlueprintApply)
+            }
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -218,6 +224,7 @@ impl AuditKind {
             AuditKind::StixImportCommit => "stix import commit",
             AuditKind::ArchiveImportCommit => "archive import commit",
             AuditKind::NotebookExport => "notebook export",
+            AuditKind::BlueprintApply => "blueprint apply",
         }
     }
 }

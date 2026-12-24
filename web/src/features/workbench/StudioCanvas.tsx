@@ -25,6 +25,7 @@ import { GraphWorkbench, type OverlayFlags } from "../graph";
 import { IntelWorkbench } from "../intel";
 import { Dossier360Studio } from "../dossier360";
 import { PathfindingStudio } from "../pathfinding";
+import { BlueprintsStudio } from "../blueprints";
 import { LineageStudio } from "../lineage";
 import { NotebookStudio } from "../notebook";
 import { MissionControlView, type MissionControlDeepLink } from "../operations";
@@ -133,7 +134,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
           {loadError}
         </div>
       )}
-      {!investigation && view !== "mission" && view !== "cases" && view !== "collectors" && view !== "portfolio" && (
+      {!investigation && view !== "mission" && view !== "cases" && view !== "collectors" && view !== "portfolio" && view !== "blueprints" && (
         <div
           className="flex h-full flex-col items-center justify-center gap-3 text-[12px]"
           style={{ color: "var(--text-muted)" }}
@@ -181,6 +182,18 @@ export function StudioCanvas(props: StudioCanvasProps) {
             }
             props.onChangeView("ontology");
           }}
+        />
+      )}
+      {view === "blueprints" && (
+        <BlueprintsStudio
+          client={client}
+          caseId={investigation?.id ?? null}
+          caseMarking={caseMarking}
+          onRefreshCase={props.onRefreshCase}
+          onOpenSchemas={() => props.onOpenGovernanceTab("schema")}
+          onOpenWatchlists={() => props.onOpenGovernanceTab("watchlists")}
+          onOpenViews={() => props.onChangeView("views")}
+          onOpenAch={() => props.onChangeView("ach")}
         />
       )}
       {view === "collectors" && (
