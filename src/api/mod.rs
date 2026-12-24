@@ -2023,16 +2023,22 @@ async fn list_hypotheses_handler(
     headers: HeaderMap,
     State(state): State<ApiState>,
     Path(id): Path<String>,
+    Query(query): Query<MaxMarkingQuery>,
 ) -> ApiResult<Json<serde_json::Value>> {
     authorize(&headers, &state.token)?;
+    let ceiling = parse_max_marking_query(&query)?;
     let store = state.store.lock().await;
     let investigation = store
         .require_investigation(&id)
         .map_err(ApiError::not_found)?;
-    let hypotheses = store
-        .list_hypotheses(investigation.id)
+    let data = store
+        .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
-    Ok(Json(serde_json::json!({ "hypotheses": hypotheses })))
+    let data = match ceiling {
+        Some(marking) => redact_investigation(&data, marking).0,
+        None => data,
+    };
+    Ok(Json(serde_json::json!({ "hypotheses": data.hypotheses })))
 }
 
 #[derive(Debug, Deserialize)]
@@ -2119,24 +2125,10 @@ async fn list_hypothesis_evidence_handler(
     headers: HeaderMap,
     State(state): State<ApiState>,
     Path(id): Path<String>,
+    Query(query): Query<MaxMarkingQuery>,
 ) -> ApiResult<Json<serde_json::Value>> {
     authorize(&headers, &state.token)?;
-    let store = state.store.lock().await;
-    let investigation = store
-        .require_investigation(&id)
-        .map_err(ApiError::not_found)?;
-    let evidence = store
-        .list_hypothesis_evidence(investigation.id)
-        .map_err(ApiError::internal)?;
-    Ok(Json(serde_json::json!({ "evidence": evidence })))
-}
-
-async fn hypotheses_matrix_handler(
-    headers: HeaderMap,
-    State(state): State<ApiState>,
-    Path(id): Path<String>,
-) -> ApiResult<Json<AchMatrix>> {
-    authorize(&headers, &state.token)?;
+    let ceiling = parse_max_marking_query(&query)?;
     let store = state.store.lock().await;
     let investigation = store
         .require_investigation(&id)
@@ -2144,6 +2136,34 @@ async fn hypotheses_matrix_handler(
     let data = store
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
+    let data = match ceiling {
+        Some(marking) => redact_investigation(&data, marking).0,
+        None => data,
+    };
+    Ok(Json(serde_json::json!({
+        "evidence": data.hypothesis_evidence
+    })))
+}
+
+async fn hypotheses_matrix_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<MaxMarkingQuery>,
+) -> ApiResult<Json<AchMatrix>> {
+    authorize(&headers, &state.token)?;
+    let ceiling = parse_max_marking_query(&query)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let data = match ceiling {
+        Some(marking) => redact_investigation(&data, marking).0,
+        None => data,
+    };
     Ok(Json(ach_matrix(
         &data.hypotheses,
         &data.hypothesis_evidence,
@@ -6796,6 +6816,130 @@ mod tests {
             .await
             .expect("list");
         assert_eq!(list.status(), reqwest::StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn hypotheses_reads_honor_max_marking_and_reject_invalid_ceiling() {
+        let mut store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let source_id = store
+            .load_investigation(id)
+            .expect("load")
+            .sources
+            .first()
+            .expect("source")
+            .id;
+        let clear = store
+            .add_hypothesis(
+                id,
+                "Clear theory",
+                "",
+                Marking::TlpClear,
+                Provenance::Analyst,
+            )
+            .expect("clear hypo");
+        let red = store
+            .add_hypothesis(id, "Red theory", "", Marking::TlpRed, Provenance::Analyst)
+            .expect("red hypo");
+        store
+            .link_hypothesis_evidence(
+                id,
+                crate::storage::LinkHypothesisEvidence {
+                    hypothesis_id: clear.id,
+                    evidence_kind: crate::model::EvidenceKind::Source,
+                    evidence_id: source_id,
+                    stance: crate::model::EvidenceStance::Supports,
+                    weight: crate::model::EvidenceWeight::Medium,
+                    rationale: String::new(),
+                    provenance: Provenance::Analyst,
+                },
+            )
+            .expect("link clear");
+        store
+            .link_hypothesis_evidence(
+                id,
+                crate::storage::LinkHypothesisEvidence {
+                    hypothesis_id: red.id,
+                    evidence_kind: crate::model::EvidenceKind::Source,
+                    evidence_id: source_id,
+                    stance: crate::model::EvidenceStance::Refutes,
+                    weight: crate::model::EvidenceWeight::High,
+                    rationale: String::new(),
+                    provenance: Provenance::Analyst,
+                },
+            )
+            .expect("link red");
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let bad = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/hypotheses/matrix?max_marking=tlp:purple"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad marking");
+        assert_eq!(bad.status(), reqwest::StatusCode::BAD_REQUEST);
+        let matrix = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/hypotheses/matrix?max_marking=tlp:clear"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("matrix");
+        assert_eq!(matrix.status(), reqwest::StatusCode::OK);
+        let body: AchMatrix =
+            serde_json::from_slice(&matrix.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body.hypotheses.len(), 1);
+        assert_eq!(body.hypotheses[0].hypothesis_id, clear.id);
+        assert_eq!(body.hypotheses[0].rank, 1);
+        let list = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/hypotheses?max_marking=tlp:clear"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("list");
+        assert_eq!(list.status(), reqwest::StatusCode::OK);
+        let listed: serde_json::Value =
+            serde_json::from_slice(&list.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(
+            listed["hypotheses"].as_array().expect("array").len(),
+            1,
+            "red hypothesis must be redacted under tlp:clear"
+        );
+        let evidence = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/hypotheses/evidence?max_marking=tlp:clear"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("evidence");
+        assert_eq!(evidence.status(), reqwest::StatusCode::OK);
+        let evidence_body: serde_json::Value =
+            serde_json::from_slice(&evidence.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(
+            evidence_body["evidence"].as_array().expect("array").len(),
+            1
+        );
+        let missing = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000000/hypotheses/matrix"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing");
+        assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

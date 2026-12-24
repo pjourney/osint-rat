@@ -31,7 +31,7 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "audit", label: "Open Audit & Custody Log", hint: "hash chain" },
   { id: "graph", label: "Switch to Graph Workbench", hint: "link analysis" },
   { id: "map", label: "Open Geospatial Map", hint: "offline · haversine" },
-  { id: "ach", label: "Open ACH Matrix", hint: "competing hypotheses" },
+  { id: "ach", label: "Open ACH Studio", hint: "ACH matrix & Admiralty corroboration" },
   { id: "oql", label: "Open OQL Studio", hint: "query · highlight · views" },
   { id: "intel", label: "Open Pattern-of-Life & Pivot", hint: "analytics" },
   { id: "dossier", label: "Open Intelligence Dossier Composer", hint: "brief · export" },

@@ -728,21 +728,45 @@ export class ApiClient {
     };
   }
 
-  async listHypotheses(id: string): Promise<HypothesesResponse> {
+  async listHypotheses(
+    id: string,
+    options: { maxMarking?: Marking } = {},
+  ): Promise<HypothesesResponse> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<HypothesesResponse>(
-      `/v1/investigations/${encodeURIComponent(id)}/hypotheses`,
+      `/v1/investigations/${encodeURIComponent(id)}/hypotheses${suffix}`,
     );
   }
 
-  async getAchMatrix(id: string): Promise<AchMatrix> {
+  async getAchMatrix(
+    id: string,
+    options: { maxMarking?: Marking } = {},
+  ): Promise<AchMatrix> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<AchMatrix>(
-      `/v1/investigations/${encodeURIComponent(id)}/hypotheses/matrix`,
+      `/v1/investigations/${encodeURIComponent(id)}/hypotheses/matrix${suffix}`,
     );
   }
 
-  async listHypothesisEvidence(id: string): Promise<HypothesisEvidenceResponse> {
+  async listHypothesisEvidence(
+    id: string,
+    options: { maxMarking?: Marking } = {},
+  ): Promise<HypothesisEvidenceResponse> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<HypothesisEvidenceResponse>(
-      `/v1/investigations/${encodeURIComponent(id)}/hypotheses/evidence`,
+      `/v1/investigations/${encodeURIComponent(id)}/hypotheses/evidence${suffix}`,
     );
   }
 

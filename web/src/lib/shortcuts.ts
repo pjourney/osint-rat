@@ -84,7 +84,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: "g m", description: "Geospatial Map" },
       { keys: "g l", description: "Timeline" },
       { keys: "g e", description: "Ontology / Entities" },
-      { keys: "g a", description: "ACH Matrix" },
+      { keys: "g a", description: "ACH Studio" },
       { keys: "g q", description: "OQL Studio" },
       { keys: "g i", description: "Graph Intel / Pattern-of-Life" },
       { keys: "g p", description: "Proposals Queue" },

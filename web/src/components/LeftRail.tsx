@@ -33,7 +33,7 @@ const ITEMS: NavItem[] = [
   { id: "timeline", label: "Timeline", icon: Timer, ready: true },
   { id: "graph", label: "Graph", icon: Network, ready: true },
   { id: "map", label: "Map", icon: Globe2, ready: true },
-  { id: "ach", label: "ACH", icon: Scale, ready: true },
+  { id: "ach", label: "ACH Studio", icon: Scale, ready: true },
   { id: "oql", label: "OQL Studio", icon: FileSearch, ready: true },
   { id: "intel", label: "Intel", icon: GitBranch, ready: true },
   { id: "dossier", label: "Dossier", icon: FileText, ready: true },

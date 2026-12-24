@@ -30,7 +30,7 @@ import {
   reduceChord,
   type ChordState,
 } from "./lib/shortcuts";
-import { AchMatrixView } from "./features/ach";
+import { AchCorroborationStudio } from "./features/ach";
 import {
   AuthoringModals,
   type AuthoringKind,
@@ -699,14 +699,21 @@ export default function App() {
               />
             )}
             {activeInvestigation && view === "ach" && (
-              <AchMatrixView
+              <AchCorroborationStudio
                 client={client}
                 caseId={activeInvestigation.id}
+                caseMarking={activeInvestigation.marking}
                 entities={bundle.entities}
                 sources={bundle.sources}
                 findings={bundle.findings}
                 events={bundle.events}
                 onSelectEntity={setSelectedEntityId}
+                onOpenInGraph={(entityId) => {
+                  setSelectedEntityId(entityId);
+                  setView("graph");
+                  setSearchAroundRequest({ entityId });
+                  setFitRequestToken((value) => value + 1);
+                }}
               />
             )}
             {activeInvestigation && view === "oql" && (
