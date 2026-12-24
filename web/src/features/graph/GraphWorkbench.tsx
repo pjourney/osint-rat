@@ -1,0 +1,1142 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  Focus,
+  GitBranch,
+  Maximize2,
+  Minus,
+  Plus,
+  RefreshCw,
+  Route,
+  Search,
+  Waves,
+} from "lucide-react";
+import type { ApiClient } from "../../api/client";
+import type {
+  BridgesReport,
+  CentralityReport,
+  CommunityReport,
+  CyclesReport,
+  EgoDiffReport,
+  Entity,
+  MotifsReport,
+  Relationship,
+  SearchAroundView,
+  ShortestPathsReport,
+} from "../../api/types";
+import { entityDisplay, kindOf } from "../../lib/format";
+import { ProvenanceBadge } from "../../components/ProvenanceBadge";
+import { communityColor, GRAPH_COLORS, kindColor } from "./colors";
+import { GraphCanvas, type CanvasEdge, type CanvasNode } from "./GraphCanvas";
+import type { LayoutKind, LayoutPoint } from "./layout";
+import {
+  bridgeHighlight,
+  centralityRankMap,
+  communityMembership,
+  egoDiffEdgeRole,
+  egoDiffNodeRole,
+  egoDiffSummary,
+  emptyHighlight,
+  motifHighlight,
+  pathHighlight,
+  predicateChain,
+  toggleOverlay,
+  type MotifHighlightItem,
+  type OverlayFlags,
+} from "./state";
+
+type Props = {
+  client: ApiClient;
+  caseId: string;
+  entities: Entity[];
+  relationships: Relationship[];
+  selectedEntityId: string | null;
+  onSelectEntity: (entityId: string | null) => void;
+  pathSourceId: string | null;
+  pathTargetId: string | null;
+  onPathSource: (entityId: string | null) => void;
+  onPathTarget: (entityId: string | null) => void;
+  egoDiffRequest: { entityId: string } | null;
+  onEgoDiffRequestConsumed: () => void;
+  searchAroundRequest: { entityId: string } | null;
+  onSearchAroundRequestConsumed: () => void;
+  externalOverlayToggle: keyof OverlayFlags | null;
+  onExternalOverlayToggleConsumed: () => void;
+  fitRequestToken: number;
+};
+
+type RailTab = "controls" | "centrality" | "motifs" | "ego";
+
+export function GraphWorkbench({
+  client,
+  caseId,
+  entities,
+  relationships,
+  selectedEntityId,
+  onSelectEntity,
+  pathSourceId,
+  pathTargetId,
+  onPathSource,
+  onPathTarget,
+  egoDiffRequest,
+  onEgoDiffRequestConsumed,
+  searchAroundRequest,
+  onSearchAroundRequestConsumed,
+  externalOverlayToggle,
+  onExternalOverlayToggleConsumed,
+  fitRequestToken,
+}: Props) {
+  const [layoutKind, setLayoutKind] = useState<LayoutKind>("force");
+  const [overlays, setOverlays] = useState<OverlayFlags>({
+    centrality: false,
+    communities: false,
+    bridges: false,
+    motifs: false,
+  });
+  const [railTab, setRailTab] = useState<RailTab>("controls");
+  const [anchorId, setAnchorId] = useState<string | null>(null);
+  const [hops, setHops] = useState(2);
+  const [asOf, setAsOf] = useState("");
+  const [neighborhood, setNeighborhood] = useState<SearchAroundView | null>(null);
+  const [focusMode, setFocusMode] = useState(false);
+  const [pathReport, setPathReport] = useState<ShortestPathsReport | null>(null);
+  const [pathError, setPathError] = useState<string | null>(null);
+  const [pathBusy, setPathBusy] = useState(false);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [centrality, setCentrality] = useState<CentralityReport | null>(null);
+  const [communities, setCommunities] = useState<CommunityReport | null>(null);
+  const [bridges, setBridges] = useState<BridgesReport | null>(null);
+  const [motifs, setMotifs] = useState<MotifsReport | null>(null);
+  const [cycles, setCycles] = useState<CyclesReport | null>(null);
+  const [motifBusy, setMotifBusy] = useState(false);
+  const [selectedMotif, setSelectedMotif] = useState<MotifHighlightItem | null>(null);
+  const [communityFilter, setCommunityFilter] = useState<number | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [hoverNodeId, setHoverNodeId] = useState<string | null>(null);
+  const [pinnedPositions, setPinnedPositions] = useState<Map<string, LayoutPoint>>(new Map());
+  const [fitToken, setFitToken] = useState(0);
+  const [resetToken, setResetToken] = useState(0);
+  const [zoomInToken, setZoomInToken] = useState(0);
+  const [zoomOutToken, setZoomOutToken] = useState(0);
+  const [viewport, setViewport] = useState({ zoom: 1, nodeCount: 0, edgeCount: 0 });
+  const [egoAnchorId, setEgoAnchorId] = useState<string | null>(null);
+  const [egoFrom, setEgoFrom] = useState("");
+  const [egoTo, setEgoTo] = useState("");
+  const [egoDepth, setEgoDepth] = useState(2);
+  const [egoReport, setEgoReport] = useState<EgoDiffReport | null>(null);
+  const [egoBusy, setEgoBusy] = useState(false);
+  const [egoError, setEgoError] = useState<string | null>(null);
+  const [egoActive, setEgoActive] = useState(false);
+
+  const entityById = useMemo(() => {
+    const map = new Map<string, Entity>();
+    for (const entity of entities) {
+      map.set(entity.id, entity);
+    }
+    return map;
+  }, [entities]);
+
+  const seedRef = useCallback(
+    (entityId: string | null): string | null => {
+      if (!entityId) {
+        return null;
+      }
+      const entity = entityById.get(entityId);
+      return entity ? `E-${entity.seq}` : entityId;
+    },
+    [entityById],
+  );
+
+  const communityMap = useMemo(() => communityMembership(communities), [communities]);
+  const centralityMap = useMemo(() => centralityRankMap(centrality), [centrality]);
+  const pagerankById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const [id, row] of centralityMap) {
+      map.set(id, row.pagerank);
+    }
+    return map;
+  }, [centralityMap]);
+  const maxPagerank = useMemo(() => {
+    let max = 0;
+    for (const value of pagerankById.values()) {
+      max = Math.max(max, value);
+    }
+    return max;
+  }, [pagerankById]);
+
+  const bridgeSets = useMemo(() => bridgeHighlight(bridges), [bridges]);
+
+  const canvasNodes: CanvasNode[] = useMemo(() => {
+    if (focusMode && neighborhood) {
+      const next: CanvasNode[] = [];
+      for (const node of neighborhood.nodes) {
+        const entity = entityById.get(node.id);
+        if (!entity) {
+          continue;
+        }
+        if (
+          communityFilter !== null &&
+          communityMap.get(entity.id) !== communityFilter
+        ) {
+          continue;
+        }
+        next.push({
+          entity,
+          hop: node.hop,
+          communityId: communityMap.get(entity.id) ?? null,
+        });
+      }
+      return next;
+    }
+    return entities
+      .filter((entity) => {
+        if (communityFilter === null) {
+          return true;
+        }
+        return communityMap.get(entity.id) === communityFilter;
+      })
+      .map((entity) => ({
+        entity,
+        communityId: communityMap.get(entity.id) ?? null,
+      }));
+  }, [communityFilter, communityMap, entities, entityById, focusMode, neighborhood]);
+
+  const canvasEdges: CanvasEdge[] = useMemo(() => {
+    const nodeIds = new Set(canvasNodes.map((node) => node.entity.id));
+    if (focusMode && neighborhood) {
+      const edgeIds = new Set(neighborhood.edges.map((edge) => edge.id));
+      return relationships
+        .filter((rel) => edgeIds.has(rel.id))
+        .filter((rel) => nodeIds.has(rel.from_id) && nodeIds.has(rel.to_id))
+        .map((relationship) => ({ relationship }));
+    }
+    return relationships
+      .filter((rel) => nodeIds.has(rel.from_id) && nodeIds.has(rel.to_id))
+      .map((relationship) => ({ relationship }));
+  }, [canvasNodes, focusMode, neighborhood, relationships]);
+
+  const highlight = useMemo(() => {
+    if (selectedMotif) {
+      return motifHighlight(selectedMotif);
+    }
+    if (pathReport?.paths.length) {
+      return pathHighlight(pathReport.paths, 0);
+    }
+    return emptyHighlight();
+  }, [pathReport, selectedMotif]);
+
+  const runSearchAround = useCallback(
+    async (entityId: string | null) => {
+      const seed = seedRef(entityId);
+      if (!seed || !entityId) {
+        setSearchError("Pick an anchor entity");
+        return;
+      }
+      setSearchBusy(true);
+      setSearchError(null);
+      try {
+        const view = await client.searchAround(caseId, seed, hops, {
+          asOf: asOf.trim() || undefined,
+        });
+        setNeighborhood(view);
+        setFocusMode(true);
+        setAnchorId(entityId);
+        setLayoutKind("radial");
+        setFitToken((value) => value + 1);
+      } catch (err) {
+        setSearchError(err instanceof Error ? err.message : "Search Around failed");
+      } finally {
+        setSearchBusy(false);
+      }
+    },
+    [asOf, caseId, client, hops, seedRef],
+  );
+
+  const runPath = useCallback(async () => {
+    const from = seedRef(pathSourceId);
+    const to = seedRef(pathTargetId);
+    if (!from || !to) {
+      setPathError("Set path source and target");
+      return;
+    }
+    setPathBusy(true);
+    setPathError(null);
+    setSelectedMotif(null);
+    try {
+      const report = await client.graphPath(caseId, from, to, {
+        asOf: asOf.trim() || undefined,
+      });
+      setPathReport(report);
+      if (report.paths.length === 0) {
+        setPathError("No path — entities are disconnected within max hops");
+      }
+      setFitToken((value) => value + 1);
+    } catch (err) {
+      setPathReport(null);
+      setPathError(err instanceof Error ? err.message : "Path query failed");
+    } finally {
+      setPathBusy(false);
+    }
+  }, [asOf, caseId, client, pathSourceId, pathTargetId, seedRef]);
+
+  const runEgoDiff = useCallback(
+    async (anchorOverride?: string | null) => {
+      const anchor = anchorOverride ?? egoAnchorId ?? selectedEntityId;
+      const seed = seedRef(anchor);
+      if (!seed || !egoFrom.trim() || !egoTo.trim()) {
+        setEgoError("Anchor, from, and to timestamps are required");
+        return;
+      }
+      setEgoAnchorId(anchor);
+      setEgoBusy(true);
+      setEgoError(null);
+      try {
+        const report = await client.graphEgoDiff(caseId, seed, egoFrom.trim(), egoTo.trim(), {
+          depth: egoDepth,
+        });
+        setEgoReport(report);
+        setEgoActive(true);
+        setRailTab("ego");
+        setFitToken((value) => value + 1);
+      } catch (err) {
+        setEgoReport(null);
+        setEgoError(err instanceof Error ? err.message : "Ego diff failed");
+      } finally {
+        setEgoBusy(false);
+      }
+    },
+    [caseId, client, egoAnchorId, egoDepth, egoFrom, egoTo, seedRef, selectedEntityId],
+  );
+
+  useEffect(() => {
+    if (!overlays.centrality) {
+      return;
+    }
+    let cancelled = false;
+    void client
+      .graphCentrality(caseId, { top: 50 })
+      .then((report) => {
+        if (!cancelled) {
+          setCentrality(report);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCentrality(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [caseId, client, overlays.centrality]);
+
+  useEffect(() => {
+    if (!overlays.communities) {
+      return;
+    }
+    let cancelled = false;
+    void client
+      .graphCommunities(caseId, { minSize: 1 })
+      .then((report) => {
+        if (!cancelled) {
+          setCommunities(report);
+          setLayoutKind("community");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCommunities(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [caseId, client, overlays.communities]);
+
+  useEffect(() => {
+    if (!overlays.bridges) {
+      return;
+    }
+    let cancelled = false;
+    void client
+      .graphBridges(caseId)
+      .then((report) => {
+        if (!cancelled) {
+          setBridges(report);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBridges(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [caseId, client, overlays.bridges]);
+
+  useEffect(() => {
+    if (!overlays.motifs) {
+      return;
+    }
+    let cancelled = false;
+    setMotifBusy(true);
+    void Promise.all([client.graphMotifs(caseId, { limit: 25 }), client.graphCycles(caseId, { limit: 25 })])
+      .then(([motifReport, cycleReport]) => {
+        if (!cancelled) {
+          setMotifs(motifReport);
+          setCycles(cycleReport);
+          setRailTab("motifs");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMotifs(null);
+          setCycles(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setMotifBusy(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [caseId, client, overlays.motifs]);
+
+  useEffect(() => {
+    if (!searchAroundRequest) {
+      return;
+    }
+    setAnchorId(searchAroundRequest.entityId);
+    void runSearchAround(searchAroundRequest.entityId);
+    onSearchAroundRequestConsumed();
+  }, [onSearchAroundRequestConsumed, runSearchAround, searchAroundRequest]);
+
+  useEffect(() => {
+    if (!egoDiffRequest) {
+      return;
+    }
+    setEgoAnchorId(egoDiffRequest.entityId);
+    setRailTab("ego");
+    onEgoDiffRequestConsumed();
+  }, [egoDiffRequest, onEgoDiffRequestConsumed]);
+
+  useEffect(() => {
+    if (!externalOverlayToggle) {
+      return;
+    }
+    setOverlays((flags) => toggleOverlay(flags, externalOverlayToggle));
+    if (externalOverlayToggle === "centrality") {
+      setRailTab("centrality");
+    }
+    if (externalOverlayToggle === "motifs") {
+      setRailTab("motifs");
+    }
+    onExternalOverlayToggleConsumed();
+  }, [externalOverlayToggle, onExternalOverlayToggleConsumed]);
+
+  useEffect(() => {
+    if (fitRequestToken > 0) {
+      setFitToken((value) => value + 1);
+    }
+  }, [fitRequestToken]);
+
+  const pinnedIds = useMemo(() => new Set(pinnedPositions.keys()), [pinnedPositions]);
+  const egoSummary = egoDiffSummary(egoReport);
+  const pathChain = pathReport ? predicateChain(pathReport.paths, 0) : null;
+
+  return (
+    <div className="flex h-full min-h-0" data-testid="graph-workbench">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div
+          className="flex flex-wrap items-center gap-2 border-b px-3 py-2"
+          style={{ borderColor: "var(--border)", background: "var(--bg-1)" }}
+        >
+          <ToolbarButton
+            label="Zoom in"
+            onClick={() => setFitToken((value) => value + 1)}
+            testId="graph-fit"
+          >
+            <Maximize2 size={13} />
+            Fit
+          </ToolbarButton>
+          <ToolbarButton
+            label="Reset viewport"
+            onClick={() => {
+              setResetToken((value) => value + 1);
+              setPinnedPositions(new Map());
+            }}
+            testId="graph-reset"
+          >
+            <RefreshCw size={13} />
+            Reset
+          </ToolbarButton>
+          <ToolbarButton
+            label="Zoom in"
+            onClick={() => setZoomInToken((value) => value + 1)}
+            testId="graph-zoom-in"
+          >
+            <Plus size={13} />
+          </ToolbarButton>
+          <ToolbarButton
+            label="Zoom out"
+            onClick={() => setZoomOutToken((value) => value + 1)}
+            testId="graph-zoom-out"
+          >
+            <Minus size={13} />
+          </ToolbarButton>
+
+          <div className="mx-1 h-4 w-px" style={{ background: "var(--border)" }} />
+
+          <label className="flex items-center gap-1 text-[11px]" style={{ color: "var(--text-muted)" }}>
+            Layout
+            <select
+              className="rounded-[3px] border bg-transparent px-1.5 py-1 text-[11px]"
+              style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+              value={layoutKind}
+              onChange={(event) => setLayoutKind(event.target.value as LayoutKind)}
+              data-testid="graph-layout-select"
+            >
+              <option value="force">Force</option>
+              <option value="radial">Radial / Search Around</option>
+              <option value="community">Community cluster</option>
+            </select>
+          </label>
+
+          <div className="mx-1 h-4 w-px" style={{ background: "var(--border)" }} />
+
+          {(
+            [
+              ["centrality", "Centrality"],
+              ["communities", "Communities"],
+              ["bridges", "Bridges"],
+              ["motifs", "Motifs"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className="rounded-[3px] border px-2 py-1 text-[11px]"
+              style={{
+                borderColor: overlays[key] ? "var(--accent)" : "var(--border)",
+                background: overlays[key] ? "var(--accent-soft)" : "var(--bg-2)",
+                color: overlays[key] ? "var(--text)" : "var(--text-muted)",
+              }}
+              onClick={() => setOverlays((flags) => toggleOverlay(flags, key))}
+              data-testid={`overlay-${key}`}
+            >
+              {label}
+            </button>
+          ))}
+
+          <div className="ml-auto flex items-center gap-3 mono text-[10px]" style={{ color: "var(--text-faint)" }}>
+            <span data-testid="graph-zoom-readout">{viewport.zoom.toFixed(2)}×</span>
+            <span data-testid="graph-count-readout">
+              {canvasNodes.length}n / {canvasEdges.length}e
+            </span>
+          </div>
+        </div>
+
+        {(pathError || searchError) && (
+          <div
+            className="border-b px-3 py-2 text-[12px]"
+            style={{
+              borderColor: "var(--border)",
+              color: pathReport && pathReport.paths.length === 0 ? "var(--warn)" : "var(--danger)",
+              background: "var(--bg-1)",
+            }}
+            data-testid="graph-banner"
+          >
+            {pathError || searchError}
+          </div>
+        )}
+
+        {pathReport && pathReport.paths.length > 0 && pathChain && (
+          <div
+            className="border-b px-3 py-2 text-[11px]"
+            style={{ borderColor: "var(--border)", background: "var(--bg-1)", color: "var(--text-muted)" }}
+            data-testid="path-banner"
+          >
+            <span className="mono" style={{ color: GRAPH_COLORS.path }}>
+              PATH {pathReport.paths[0]?.hops ?? 0} hops
+            </span>
+            <span className="mx-2">·</span>
+            <span className="mono">{pathChain}</span>
+          </div>
+        )}
+
+        <div className="min-h-0 flex-1">
+          <GraphCanvas
+            nodes={canvasNodes}
+            edges={canvasEdges}
+            layoutKind={layoutKind}
+            anchorId={anchorId}
+            selectedNodeId={selectedEntityId}
+            selectedEdgeId={selectedEdgeId}
+            hoverNodeId={hoverNodeId}
+            highlight={highlight}
+            showCentrality={overlays.centrality}
+            pagerankById={pagerankById}
+            maxPagerank={maxPagerank}
+            showCommunities={overlays.communities}
+            showBridges={overlays.bridges}
+            bridgeNodeIds={bridgeSets.nodeIds}
+            bridgeEdgeIds={bridgeSets.edgeIds}
+            egoDiffActive={egoActive}
+            nodeEgoRole={(id) => egoDiffNodeRole(id, egoReport)}
+            edgeEgoRole={(id) => egoDiffEdgeRole(id, egoReport)}
+            pinnedIds={pinnedIds}
+            pinnedPositions={pinnedPositions}
+            onSelectNode={onSelectEntity}
+            onSelectEdge={setSelectedEdgeId}
+            onHoverNode={setHoverNodeId}
+            onPinNode={(id, point) => {
+              setPinnedPositions((prev) => {
+                const next = new Map(prev);
+                next.set(id, point);
+                return next;
+              });
+            }}
+            onUnpinNode={(id) => {
+              setPinnedPositions((prev) => {
+                const next = new Map(prev);
+                next.delete(id);
+                return next;
+              });
+            }}
+            fitToken={fitToken}
+            resetToken={resetToken}
+            zoomInToken={zoomInToken}
+            zoomOutToken={zoomOutToken}
+            onViewportChange={setViewport}
+          />
+        </div>
+      </div>
+
+      <aside
+        className="flex h-full w-[320px] flex-col border-l"
+        style={{ borderColor: "var(--border)", background: "var(--bg-1)" }}
+        data-testid="graph-rail"
+      >
+        <div className="flex border-b text-[11px]" style={{ borderColor: "var(--border)" }}>
+          {(
+            [
+              ["controls", "Controls"],
+              ["centrality", "Rank"],
+              ["motifs", "Motifs"],
+              ["ego", "Ego Diff"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className="flex-1 px-2 py-2"
+              style={{
+                background: railTab === id ? "var(--bg-2)" : "transparent",
+                color: railTab === id ? "var(--text)" : "var(--text-muted)",
+                boxShadow: railTab === id ? "inset 0 -2px 0 var(--accent)" : "none",
+              }}
+              onClick={() => setRailTab(id)}
+              data-testid={`rail-tab-${id}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="scroll-thin flex-1 overflow-auto p-3">
+          {railTab === "controls" && (
+            <div className="space-y-4">
+              <section>
+                <RailHeading icon={<Search size={12} />} title="Search Around" />
+                <label className="mt-2 block text-[10px] uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+                  Anchor
+                </label>
+                <EntitySelect
+                  entities={entities}
+                  value={anchorId ?? selectedEntityId}
+                  onChange={(id) => {
+                    setAnchorId(id);
+                    if (id) {
+                      onSelectEntity(id);
+                    }
+                  }}
+                  testId="search-around-anchor"
+                />
+                <div className="mt-2 flex gap-2">
+                  <label className="flex-1 text-[10px]" style={{ color: "var(--text-faint)" }}>
+                    Hops
+                    <select
+                      className="mt-1 w-full rounded-[3px] border bg-transparent px-2 py-1.5 text-[11px]"
+                      style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+                      value={hops}
+                      onChange={(event) => setHops(Number(event.target.value))}
+                      data-testid="search-around-hops"
+                    >
+                      <option value={1}>1</option>
+                      <option value={2}>2</option>
+                      <option value={3}>3</option>
+                    </select>
+                  </label>
+                  <label className="flex-[2] text-[10px]" style={{ color: "var(--text-faint)" }}>
+                    as_of (ISO)
+                    <input
+                      className="mt-1 w-full rounded-[3px] border bg-transparent px-2 py-1.5 text-[11px] mono"
+                      style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+                      value={asOf}
+                      onChange={(event) => setAsOf(event.target.value)}
+                      placeholder="2024-06-01T00:00:00Z"
+                      data-testid="search-around-asof"
+                    />
+                  </label>
+                </div>
+                <div className="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    className="flex flex-1 items-center justify-center gap-1 rounded-[3px] border px-2 py-1.5 text-[11px]"
+                    style={{ borderColor: "var(--accent)", background: "var(--accent-soft)" }}
+                    disabled={searchBusy}
+                    onClick={() => void runSearchAround(anchorId ?? selectedEntityId)}
+                    data-testid="search-around-run"
+                  >
+                    <Focus size={12} />
+                    {searchBusy ? "Running…" : "Search Around"}
+                  </button>
+                  {focusMode && (
+                    <button
+                      type="button"
+                      className="rounded-[3px] border px-2 py-1.5 text-[11px]"
+                      style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}
+                      onClick={() => {
+                        setFocusMode(false);
+                        setNeighborhood(null);
+                        setLayoutKind("force");
+                      }}
+                      data-testid="search-around-clear"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </section>
+
+              <section>
+                <RailHeading icon={<Route size={12} />} title="Shortest Path" />
+                <label className="mt-2 block text-[10px] uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+                  Source
+                </label>
+                <EntitySelect
+                  entities={entities}
+                  value={pathSourceId}
+                  onChange={onPathSource}
+                  testId="path-source"
+                />
+                <label className="mt-2 block text-[10px] uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+                  Target
+                </label>
+                <EntitySelect
+                  entities={entities}
+                  value={pathTargetId}
+                  onChange={onPathTarget}
+                  testId="path-target"
+                />
+                <button
+                  type="button"
+                  className="mt-2 flex w-full items-center justify-center gap-1 rounded-[3px] border px-2 py-1.5 text-[11px]"
+                  style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+                  disabled={pathBusy}
+                  onClick={() => void runPath()}
+                  data-testid="path-run"
+                >
+                  <GitBranch size={12} />
+                  {pathBusy ? "Finding…" : "Find Path"}
+                </button>
+              </section>
+
+              {overlays.communities && communities && (
+                <section>
+                  <RailHeading icon={<Waves size={12} />} title="Community Legend" />
+                  <ul className="mt-2 space-y-1">
+                    <li>
+                      <button
+                        type="button"
+                        className="flex w-full items-center gap-2 rounded-[3px] px-1.5 py-1 text-left text-[11px]"
+                        style={{
+                          background: communityFilter === null ? "var(--accent-soft)" : "transparent",
+                        }}
+                        onClick={() => setCommunityFilter(null)}
+                      >
+                        All communities
+                      </button>
+                    </li>
+                    {communities.communities.map((community) => (
+                      <li key={community.id}>
+                        <button
+                          type="button"
+                          className="flex w-full items-center gap-2 rounded-[3px] px-1.5 py-1 text-left text-[11px]"
+                          style={{
+                            background:
+                              communityFilter === community.id ? "var(--accent-soft)" : "transparent",
+                          }}
+                          onClick={() =>
+                            setCommunityFilter((value) =>
+                              value === community.id ? null : community.id,
+                            )
+                          }
+                          data-testid={`community-filter-${community.id}`}
+                        >
+                          <span
+                            className="inline-block h-2.5 w-2.5 rounded-full"
+                            style={{ background: communityColor(community.id) }}
+                          />
+                          <span className="mono">C{community.id}</span>
+                          <span style={{ color: "var(--text-faint)" }}>
+                            {community.members.length} · Q≈{community.conductance.toFixed(2)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
+          )}
+
+          {railTab === "centrality" && (
+            <div>
+              <RailHeading icon={<Waves size={12} />} title="Centrality" />
+              {!overlays.centrality && (
+                <p className="mt-2 text-[11px]" style={{ color: "var(--text-faint)" }}>
+                  Enable the Centrality overlay to load PageRank ranks.
+                </p>
+              )}
+              {overlays.centrality && !centrality && (
+                <p className="mt-2 text-[11px]" style={{ color: "var(--text-faint)" }}>
+                  Loading…
+                </p>
+              )}
+              {centrality && (
+                <table className="mt-2 w-full text-left text-[11px]" data-testid="centrality-table">
+                  <thead>
+                    <tr style={{ color: "var(--text-faint)" }}>
+                      <th className="pb-1 font-medium">#</th>
+                      <th className="pb-1 font-medium">Entity</th>
+                      <th className="pb-1 font-medium">PR</th>
+                      <th className="pb-1 font-medium">Btw</th>
+                      <th className="pb-1 font-medium">k</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {centrality.entities.slice(0, 40).map((row, index) => (
+                      <tr
+                        key={row.entity_id}
+                        className="border-t cursor-pointer"
+                        style={{ borderColor: "var(--border)" }}
+                        onClick={() => onSelectEntity(row.entity_id)}
+                      >
+                        <td className="mono py-1 pr-1 align-top" style={{ color: "var(--text-faint)" }}>
+                          {index + 1}
+                        </td>
+                        <td className="py-1 pr-1 align-top">
+                          <div className="truncate">{row.label || row.value}</div>
+                          <div className="mono text-[10px]" style={{ color: "var(--text-faint)" }}>
+                            {row.reference}
+                          </div>
+                        </td>
+                        <td className="mono py-1 pr-1 align-top">{row.pagerank.toFixed(4)}</td>
+                        <td className="mono py-1 pr-1 align-top">{row.betweenness.toFixed(3)}</td>
+                        <td className="mono py-1 align-top">{row.core_number}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
+
+          {railTab === "motifs" && (
+            <div className="space-y-3" data-testid="motifs-rail">
+              <RailHeading icon={<GitBranch size={12} />} title="Motifs & Cycles" />
+              {motifBusy && (
+                <p className="text-[11px]" style={{ color: "var(--text-faint)" }}>
+                  Detecting…
+                </p>
+              )}
+              {!overlays.motifs && (
+                <p className="text-[11px]" style={{ color: "var(--text-faint)" }}>
+                  Enable the Motifs overlay to load triangles, stars, pivots, and cycles.
+                </p>
+              )}
+              {motifs && (
+                <>
+                  <MotifGroup title={`Triangles (${motifs.triangles.length})`}>
+                    {motifs.triangles.map((item, index) => (
+                      <button
+                        key={`t-${index}`}
+                        type="button"
+                        className="block w-full rounded-[3px] border px-2 py-1.5 text-left text-[11px]"
+                        style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+                        onClick={() => setSelectedMotif({ kind: "triangle", item })}
+                      >
+                        {item.entities.map((entity) => entity.reference || entity.label).join(" · ")}
+                      </button>
+                    ))}
+                  </MotifGroup>
+                  <MotifGroup title={`Stars (${motifs.stars.length})`}>
+                    {motifs.stars.map((item, index) => (
+                      <button
+                        key={`s-${index}`}
+                        type="button"
+                        className="block w-full rounded-[3px] border px-2 py-1.5 text-left text-[11px]"
+                        style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+                        onClick={() => setSelectedMotif({ kind: "star", item })}
+                      >
+                        Hub {item.hub.reference || item.hub.label} · deg {item.degree}
+                      </button>
+                    ))}
+                  </MotifGroup>
+                  <MotifGroup title={`Shared pivots (${motifs.shared_pivots.length})`}>
+                    {motifs.shared_pivots.map((item, index) => (
+                      <button
+                        key={`p-${index}`}
+                        type="button"
+                        className="block w-full rounded-[3px] border px-2 py-1.5 text-left text-[11px]"
+                        style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+                        onClick={() => setSelectedMotif({ kind: "shared_pivot", item })}
+                      >
+                        {item.left.reference} ↔ {item.right.reference} · {item.shared_pivot_count} pivots
+                      </button>
+                    ))}
+                  </MotifGroup>
+                </>
+              )}
+              {cycles && (
+                <MotifGroup title={`Cycles (${cycles.cycles.length})`}>
+                  {cycles.cycles.map((item, index) => (
+                    <button
+                      key={`c-${index}`}
+                      type="button"
+                      className="block w-full rounded-[3px] border px-2 py-1.5 text-left text-[11px]"
+                      style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+                      onClick={() => setSelectedMotif({ kind: "cycle", item })}
+                    >
+                      len {item.length} · {item.entities.map((entity) => entity.reference).join(" → ")}
+                    </button>
+                  ))}
+                </MotifGroup>
+              )}
+              {selectedMotif && (
+                <button
+                  type="button"
+                  className="text-[11px]"
+                  style={{ color: "var(--text-muted)" }}
+                  onClick={() => setSelectedMotif(null)}
+                >
+                  Clear motif highlight
+                </button>
+              )}
+            </div>
+          )}
+
+          {railTab === "ego" && (
+            <div className="space-y-3" data-testid="ego-diff-panel">
+              <RailHeading icon={<Waves size={12} />} title="Ego Diff" />
+              <label className="block text-[10px] uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+                Anchor
+              </label>
+              <EntitySelect
+                entities={entities}
+                value={egoAnchorId ?? selectedEntityId}
+                onChange={(id) => setEgoAnchorId(id)}
+                testId="ego-anchor"
+              />
+              <label className="block text-[10px] uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+                From
+              </label>
+              <input
+                className="w-full rounded-[3px] border bg-transparent px-2 py-1.5 text-[11px] mono"
+                style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+                value={egoFrom}
+                onChange={(event) => setEgoFrom(event.target.value)}
+                placeholder="2024-01-01T00:00:00Z"
+                data-testid="ego-from"
+              />
+              <label className="block text-[10px] uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+                To
+              </label>
+              <input
+                className="w-full rounded-[3px] border bg-transparent px-2 py-1.5 text-[11px] mono"
+                style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+                value={egoTo}
+                onChange={(event) => setEgoTo(event.target.value)}
+                placeholder="2024-12-01T00:00:00Z"
+                data-testid="ego-to"
+              />
+              <label className="block text-[10px] uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+                Depth
+              </label>
+              <select
+                className="w-full rounded-[3px] border bg-transparent px-2 py-1.5 text-[11px]"
+                style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+                value={egoDepth}
+                onChange={(event) => setEgoDepth(Number(event.target.value))}
+                data-testid="ego-depth"
+              >
+                {[1, 2, 3, 4, 5, 6].map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="flex w-full items-center justify-center gap-1 rounded-[3px] border px-2 py-1.5 text-[11px]"
+                style={{ borderColor: "var(--accent)", background: "var(--accent-soft)" }}
+                disabled={egoBusy}
+                onClick={() => void runEgoDiff()}
+                data-testid="ego-run"
+              >
+                {egoBusy ? "Diffing…" : "Run Ego Diff"}
+              </button>
+              {egoError && (
+                <p className="text-[11px]" style={{ color: "var(--danger)" }}>
+                  {egoError}
+                </p>
+              )}
+              {egoReport && (
+                <div className="rounded-[3px] border p-2 text-[11px]" style={{ borderColor: "var(--border)" }}>
+                  <div className="mono" data-testid="ego-counts">
+                    <span style={{ color: GRAPH_COLORS.added }}>+{egoSummary.added}</span>
+                    <span className="mx-2" style={{ color: GRAPH_COLORS.removed }}>
+                      −{egoSummary.removed}
+                    </span>
+                    <span style={{ color: GRAPH_COLORS.retained }}>= {egoSummary.unchanged}</span>
+                  </div>
+                  <div className="mt-2" style={{ color: "var(--text-faint)" }}>
+                    Entities +{egoReport.counts.added_entities} / −{egoReport.counts.removed_entities} / ={" "}
+                    {egoReport.counts.retained_entities}
+                  </div>
+                  <div style={{ color: "var(--text-faint)" }}>
+                    Edges +{egoReport.counts.added_relationships} / −{egoReport.counts.removed_relationships} / ={" "}
+                    {egoReport.counts.retained_relationships}
+                  </div>
+                  <button
+                    type="button"
+                    className="mt-2 text-[11px]"
+                    style={{ color: "var(--text-muted)" }}
+                    onClick={() => {
+                      setEgoActive(false);
+                      setEgoReport(null);
+                    }}
+                  >
+                    Clear overlay
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {selectedEntityId && entityById.get(selectedEntityId) && (
+          <div className="border-t p-3" style={{ borderColor: "var(--border)" }}>
+            <div className="mono text-[10px]" style={{ color: "var(--text-faint)" }}>
+              Selected
+            </div>
+            <div className="mt-1 flex items-center gap-2">
+              <span
+                className="inline-block h-2.5 w-2.5 rounded-full"
+                style={{ background: kindColor(kindOf(entityById.get(selectedEntityId)!)) }}
+              />
+              <span className="truncate text-[12px]">
+                {entityDisplay(entityById.get(selectedEntityId)!)}
+              </span>
+              <ProvenanceBadge provenance={entityById.get(selectedEntityId)!.provenance} />
+            </div>
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+function ToolbarButton({
+  children,
+  onClick,
+  label,
+  testId,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  label: string;
+  testId: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      className="inline-flex items-center gap-1 rounded-[3px] border px-2 py-1 text-[11px]"
+      style={{ borderColor: "var(--border)", background: "var(--bg-2)", color: "var(--text-muted)" }}
+      onClick={onClick}
+      data-testid={testId}
+    >
+      {children}
+    </button>
+  );
+}
+
+function RailHeading({ icon, title }: { icon: ReactNode; title: string }) {
+  return (
+    <h3
+      className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em]"
+      style={{ color: "var(--text-faint)" }}
+    >
+      {icon}
+      {title}
+    </h3>
+  );
+}
+
+function EntitySelect({
+  entities,
+  value,
+  onChange,
+  testId,
+}: {
+  entities: Entity[];
+  value: string | null;
+  onChange: (id: string | null) => void;
+  testId: string;
+}) {
+  return (
+    <select
+      className="mt-1 w-full rounded-[3px] border bg-transparent px-2 py-1.5 text-[11px]"
+      style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+      value={value ?? ""}
+      onChange={(event) => onChange(event.target.value || null)}
+      data-testid={testId}
+    >
+      <option value="">—</option>
+      {entities.map((entity) => (
+        <option key={entity.id} value={entity.id}>
+          E-{entity.seq} · {entityDisplay(entity)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function MotifGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <details open className="rounded-[3px] border" style={{ borderColor: "var(--border)" }}>
+      <summary
+        className="cursor-pointer px-2 py-1.5 text-[11px] font-medium"
+        style={{ background: "var(--bg-2)" }}
+      >
+        {title}
+      </summary>
+      <div className="space-y-1 p-2">{children}</div>
+    </details>
+  );
+}

@@ -97,4 +97,60 @@ describe("ApiClient", () => {
     expect(actual.valid).toBe(true);
     expect(actual.entry_count).toBe(2);
   });
+
+  it("calls graph path and ego-diff with query contracts", async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (String(url).includes("/graph/path")) {
+        return new Response(
+          JSON.stringify({
+            from_id: "e1",
+            to_id: "e2",
+            direction: "undirected",
+            max_hops: 8,
+            paths: [],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          seed: { entity_id: "e1", reference: "E-1", kind: "domain", value: "x", label: "x" },
+          depth: 2,
+          axis: "valid_time",
+          from: "2024-01-01T00:00:00Z",
+          to: "2024-12-01T00:00:00Z",
+          added_entities: [],
+          removed_entities: [],
+          retained_entity_count: 0,
+          added_relationships: [],
+          removed_relationships: [],
+          retained_relationship_count: 0,
+          changed_assertions: [],
+          counts: {
+            added_entities: 0,
+            removed_entities: 0,
+            retained_entities: 0,
+            added_relationships: 0,
+            removed_relationships: 0,
+            retained_relationships: 0,
+            changed_assertions: 0,
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+    const client = new ApiClient({ token: "secret", fetchImpl: fetchImpl as unknown as typeof fetch });
+    await client.graphPath("case", "E-1", "E-2", { asOf: "2024-06-01T00:00:00Z" });
+    await client.graphEgoDiff("case", "E-1", "2024-01-01T00:00:00Z", "2024-12-01T00:00:00Z", {
+      depth: 2,
+    });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining("/v1/investigations/case/graph/path?"),
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining("/v1/investigations/case/graph/ego-diff?"),
+      expect.any(Object),
+    );
+  });
 });

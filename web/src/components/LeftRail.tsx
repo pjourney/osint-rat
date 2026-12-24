@@ -20,7 +20,7 @@ type NavItem = {
 const ITEMS: NavItem[] = [
   { id: "workspace", label: "Workspace", icon: Boxes, ready: true },
   { id: "ontology", label: "Ontology", icon: Binary, ready: true },
-  { id: "graph", label: "Graph", icon: Network, ready: false },
+  { id: "graph", label: "Graph", icon: Network, ready: true },
   { id: "ach", label: "ACH", icon: Scale, ready: false },
   { id: "oql", label: "OQL", icon: FileSearch, ready: false },
   { id: "intel", label: "Intel", icon: GitBranch, ready: false },

@@ -275,3 +275,191 @@ export type AppView =
   | "intel"
   | "governance"
   | "audit";
+
+export type PathDirection = "undirected" | "directed";
+
+export type TemporalAxis = "valid_time" | "transaction_time";
+
+export interface PathStep {
+  from_id: string;
+  to_id: string;
+  relationship_id: string;
+  relationship_kind: string;
+  confidence: Confidence;
+  provenance: Provenance;
+  reversed: boolean;
+}
+
+export interface GraphPath {
+  hops: number;
+  entity_ids: string[];
+  steps: PathStep[];
+}
+
+export interface ShortestPathsReport {
+  from_id: string;
+  to_id: string;
+  direction: PathDirection;
+  max_hops: number;
+  paths: GraphPath[];
+}
+
+export interface BridgeEdge {
+  relationship_id: string;
+  from_id: string;
+  to_id: string;
+  relationship_kind: string;
+  split_sizes: [number, number];
+}
+
+export interface ArticulationPoint {
+  entity_id: string;
+  kind: string;
+  value: string;
+  degree: number;
+  components_created: number;
+}
+
+export interface BridgesReport {
+  bridges: BridgeEdge[];
+  articulation_points: ArticulationPoint[];
+}
+
+export interface EntityCentralityView {
+  entity_id: string;
+  reference: string;
+  kind: string;
+  value: string;
+  label: string;
+  degree: number;
+  pagerank: number;
+  betweenness: number;
+  core_number: number;
+}
+
+export interface CentralityReport {
+  entities: EntityCentralityView[];
+  entity_count: number;
+  edge_count: number;
+  max_core: number;
+  iterations: number;
+  converged: boolean;
+}
+
+export interface CommunityMemberView {
+  entity_id: string;
+  reference: string;
+  kind: string;
+  value: string;
+  label: string;
+}
+
+export interface CommunityView {
+  id: number;
+  members: CommunityMemberView[];
+  internal_edges: number;
+  external_edges: number;
+  conductance: number;
+}
+
+export interface CommunityReport {
+  communities: CommunityView[];
+  modularity: number;
+  entity_count: number;
+  edge_count: number;
+  converged: boolean;
+}
+
+export interface EntityRefView {
+  entity_id: string;
+  reference: string;
+  kind: string;
+  value: string;
+  label: string;
+}
+
+export interface TriangleMotifView {
+  entity_ids: [string, string, string] | string[];
+  entities: EntityRefView[];
+  relationship_ids: string[];
+  relationship_kinds: string[];
+}
+
+export interface StarMotifView {
+  hub: EntityRefView;
+  degree: number;
+  spoke_ids: string[];
+  spokes: EntityRefView[];
+  spoke_kind_counts: Record<string, number>;
+}
+
+export interface SharedPivotMotifView {
+  left: EntityRefView;
+  right: EntityRefView;
+  shared_pivot_count: number;
+  shared_pivot_ids: string[];
+  shared_pivots: EntityRefView[];
+  shared_pivot_kinds: string[];
+}
+
+export interface MotifsReport {
+  triangles: TriangleMotifView[];
+  stars: StarMotifView[];
+  shared_pivots: SharedPivotMotifView[];
+  truncated: boolean;
+  max_motifs: number;
+  min_star_degree: number;
+  min_shared_pivots: number;
+  max_marking?: Marking | null;
+}
+
+export interface CycleMatchView {
+  entity_ids: string[];
+  entities: EntityRefView[];
+  relationship_ids: string[];
+  length: number;
+  directed: boolean;
+}
+
+export interface CyclesReport {
+  cycles: CycleMatchView[];
+  truncated: boolean;
+  directed: boolean;
+  max_cycle_len: number;
+  max_cycles: number;
+  max_marking?: Marking | null;
+}
+
+export interface EgoAssertionChange {
+  entity_id: string;
+  property_key: string;
+  before_values: string[];
+  after_values: string[];
+}
+
+export interface EgoDiffCounts {
+  added_entities: number;
+  removed_entities: number;
+  retained_entities: number;
+  added_relationships: number;
+  removed_relationships: number;
+  retained_relationships: number;
+  changed_assertions: number;
+}
+
+export interface EgoDiffReport {
+  seed: EntityRefView;
+  depth: number;
+  axis: TemporalAxis;
+  from: string;
+  to: string;
+  added_entities: EntityRefView[];
+  removed_entities: EntityRefView[];
+  retained_entity_count: number;
+  added_relationships: string[];
+  removed_relationships: string[];
+  retained_relationship_count: number;
+  changed_assertions: EgoAssertionChange[];
+  counts: EgoDiffCounts;
+  max_marking?: Marking | null;
+}

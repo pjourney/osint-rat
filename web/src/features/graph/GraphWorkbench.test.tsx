@@ -1,0 +1,504 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import type { ApiClient } from "../../api/client";
+import type { Entity, Relationship } from "../../api/types";
+import { GraphWorkbench } from "./GraphWorkbench";
+
+const entities: Entity[] = [
+  {
+    id: "e1",
+    investigation_id: "c1",
+    seq: 1,
+    kind: "domain",
+    value: "example.com",
+    label: "Example",
+    notes: "",
+    provenance: "collected",
+    fields: [],
+    source_ids: [],
+    created_at: "2024-01-01T00:00:00Z",
+    updated_at: "2024-01-01T00:00:00Z",
+  },
+  {
+    id: "e2",
+    investigation_id: "c1",
+    seq: 2,
+    kind: "ip",
+    value: "192.0.2.1",
+    label: "",
+    notes: "",
+    provenance: "analyst",
+    fields: [],
+    source_ids: [],
+    created_at: "2024-01-01T00:00:00Z",
+    updated_at: "2024-01-01T00:00:00Z",
+  },
+  {
+    id: "e3",
+    investigation_id: "c1",
+    seq: 3,
+    kind: "email",
+    value: "ops@example.com",
+    label: "",
+    notes: "",
+    provenance: "external",
+    fields: [],
+    source_ids: [],
+    created_at: "2024-01-01T00:00:00Z",
+    updated_at: "2024-01-01T00:00:00Z",
+  },
+];
+
+const relationships: Relationship[] = [
+  {
+    id: "r1",
+    investigation_id: "c1",
+    seq: 1,
+    from_id: "e1",
+    to_id: "e2",
+    kind: "resolves_to",
+    provenance: "collected",
+    confidence: "high",
+    notes: "",
+    source_ids: [],
+    created_at: "2024-01-01T00:00:00Z",
+  },
+  {
+    id: "r2",
+    investigation_id: "c1",
+    seq: 2,
+    from_id: "e1",
+    to_id: "e3",
+    kind: "contact_for",
+    provenance: "analyst",
+    confidence: "medium",
+    notes: "",
+    source_ids: [],
+    created_at: "2024-01-01T00:00:00Z",
+  },
+];
+
+function createClient(overrides: Partial<ApiClient> = {}): ApiClient {
+  return {
+    searchAround: vi.fn(async () => ({
+      hops_used: 1,
+      truncated: false,
+      uncapped_node_count: 2,
+      uncapped_edge_count: 1,
+      nodes: [
+        {
+          hop: 0,
+          id: "e1",
+          reference: "E-1",
+          kind: "domain",
+          value: "example.com",
+          label: "Example",
+          provenance: "collected",
+        },
+        {
+          hop: 1,
+          id: "e2",
+          reference: "E-2",
+          kind: "ip",
+          value: "192.0.2.1",
+          label: "",
+          provenance: "analyst",
+        },
+      ],
+      edges: [
+        {
+          id: "r1",
+          kind: "resolves_to",
+          from_id: "e1",
+          to_id: "e2",
+          from_ref: "E-1",
+          to_ref: "E-2",
+          discovered_at_hop: 1,
+        },
+      ],
+    })),
+    graphPath: vi.fn(async () => ({
+      from_id: "e1",
+      to_id: "e2",
+      direction: "undirected",
+      max_hops: 8,
+      paths: [
+        {
+          hops: 1,
+          entity_ids: ["e1", "e2"],
+          steps: [
+            {
+              from_id: "e1",
+              to_id: "e2",
+              relationship_id: "r1",
+              relationship_kind: "resolves_to",
+              confidence: "high",
+              provenance: "collected",
+              reversed: false,
+            },
+          ],
+        },
+      ],
+    })),
+    graphCentrality: vi.fn(async () => ({
+      entities: [
+        {
+          entity_id: "e1",
+          reference: "E-1",
+          kind: "domain",
+          value: "example.com",
+          label: "Example",
+          degree: 2,
+          pagerank: 0.42,
+          betweenness: 0.1,
+          core_number: 2,
+        },
+      ],
+      entity_count: 3,
+      edge_count: 2,
+      max_core: 2,
+      iterations: 12,
+      converged: true,
+    })),
+    graphCommunities: vi.fn(async () => ({
+      communities: [
+        {
+          id: 0,
+          members: [
+            {
+              entity_id: "e1",
+              reference: "E-1",
+              kind: "domain",
+              value: "example.com",
+              label: "Example",
+            },
+            {
+              entity_id: "e2",
+              reference: "E-2",
+              kind: "ip",
+              value: "192.0.2.1",
+              label: "",
+            },
+          ],
+          internal_edges: 1,
+          external_edges: 1,
+          conductance: 0.3,
+        },
+      ],
+      modularity: 0.12,
+      entity_count: 3,
+      edge_count: 2,
+      converged: true,
+    })),
+    graphBridges: vi.fn(async () => ({
+      bridges: [
+        {
+          relationship_id: "r1",
+          from_id: "e1",
+          to_id: "e2",
+          relationship_kind: "resolves_to",
+          split_sizes: [1, 2],
+        },
+      ],
+      articulation_points: [
+        {
+          entity_id: "e1",
+          kind: "domain",
+          value: "example.com",
+          degree: 2,
+          components_created: 2,
+        },
+      ],
+    })),
+    graphMotifs: vi.fn(async () => ({
+      triangles: [],
+      stars: [
+        {
+          hub: {
+            entity_id: "e1",
+            reference: "E-1",
+            kind: "domain",
+            value: "example.com",
+            label: "Example",
+          },
+          degree: 2,
+          spoke_ids: ["e2", "e3"],
+          spokes: [],
+          spoke_kind_counts: { ip: 1, email: 1 },
+        },
+      ],
+      shared_pivots: [],
+      truncated: false,
+      max_motifs: 25,
+      min_star_degree: 3,
+      min_shared_pivots: 2,
+    })),
+    graphCycles: vi.fn(async () => ({
+      cycles: [],
+      truncated: false,
+      directed: true,
+      max_cycle_len: 5,
+      max_cycles: 25,
+    })),
+    graphEgoDiff: vi.fn(async () => ({
+      seed: {
+        entity_id: "e1",
+        reference: "E-1",
+        kind: "domain",
+        value: "example.com",
+        label: "Example",
+      },
+      depth: 2,
+      axis: "valid_time",
+      from: "2024-01-01T00:00:00Z",
+      to: "2024-12-01T00:00:00Z",
+      added_entities: [
+        {
+          entity_id: "e2",
+          reference: "E-2",
+          kind: "ip",
+          value: "192.0.2.1",
+          label: "",
+        },
+      ],
+      removed_entities: [],
+      retained_entity_count: 1,
+      added_relationships: ["r1"],
+      removed_relationships: [],
+      retained_relationship_count: 0,
+      changed_assertions: [],
+      counts: {
+        added_entities: 1,
+        removed_entities: 0,
+        retained_entities: 1,
+        added_relationships: 1,
+        removed_relationships: 0,
+        retained_relationships: 0,
+        changed_assertions: 0,
+      },
+    })),
+    ...overrides,
+  } as unknown as ApiClient;
+}
+
+const noop = () => undefined;
+
+describe("GraphWorkbench", () => {
+  it("renders canvas nodes and layout controls", () => {
+    render(
+      <GraphWorkbench
+        client={createClient()}
+        caseId="c1"
+        entities={entities}
+        relationships={relationships}
+        selectedEntityId={null}
+        onSelectEntity={noop}
+        pathSourceId={null}
+        pathTargetId={null}
+        onPathSource={noop}
+        onPathTarget={noop}
+        egoDiffRequest={null}
+        onEgoDiffRequestConsumed={noop}
+        searchAroundRequest={null}
+        onSearchAroundRequestConsumed={noop}
+        externalOverlayToggle={null}
+        onExternalOverlayToggleConsumed={noop}
+        fitRequestToken={0}
+      />,
+    );
+
+    expect(screen.getByTestId("graph-workbench")).toBeInTheDocument();
+    expect(screen.getByTestId("graph-canvas")).toBeInTheDocument();
+    expect(screen.getByTestId("graph-node-1")).toBeInTheDocument();
+    expect(screen.getByTestId("graph-layout-select")).toBeInTheDocument();
+    expect(screen.getByTestId("graph-count-readout").textContent).toContain("3n");
+  });
+
+  it("runs Search Around against the live API contract", async () => {
+    const user = userEvent.setup();
+    const client = createClient();
+    render(
+      <GraphWorkbench
+        client={client}
+        caseId="c1"
+        entities={entities}
+        relationships={relationships}
+        selectedEntityId="e1"
+        onSelectEntity={noop}
+        pathSourceId={null}
+        pathTargetId={null}
+        onPathSource={noop}
+        onPathTarget={noop}
+        egoDiffRequest={null}
+        onEgoDiffRequestConsumed={noop}
+        searchAroundRequest={null}
+        onSearchAroundRequestConsumed={noop}
+        externalOverlayToggle={null}
+        onExternalOverlayToggleConsumed={noop}
+        fitRequestToken={0}
+      />,
+    );
+
+    await user.selectOptions(screen.getByTestId("search-around-anchor"), "e1");
+    await user.selectOptions(screen.getByTestId("search-around-hops"), "2");
+    await user.click(screen.getByTestId("search-around-run"));
+
+    await waitFor(() => {
+      expect(client.searchAround).toHaveBeenCalledWith("c1", "E-1", 2, {
+        asOf: undefined,
+      });
+    });
+    expect(screen.getByTestId("graph-count-readout").textContent).toContain("2n");
+  });
+
+  it("finds a shortest path and shows the predicate chain", async () => {
+    const user = userEvent.setup();
+    const client = createClient();
+    const onPathSource = vi.fn();
+    const onPathTarget = vi.fn();
+    render(
+      <GraphWorkbench
+        client={client}
+        caseId="c1"
+        entities={entities}
+        relationships={relationships}
+        selectedEntityId={null}
+        onSelectEntity={noop}
+        pathSourceId="e1"
+        pathTargetId="e2"
+        onPathSource={onPathSource}
+        onPathTarget={onPathTarget}
+        egoDiffRequest={null}
+        onEgoDiffRequestConsumed={noop}
+        searchAroundRequest={null}
+        onSearchAroundRequestConsumed={noop}
+        externalOverlayToggle={null}
+        onExternalOverlayToggleConsumed={noop}
+        fitRequestToken={0}
+      />,
+    );
+
+    await user.click(screen.getByTestId("path-run"));
+    await waitFor(() => {
+      expect(client.graphPath).toHaveBeenCalledWith("c1", "E-1", "E-2", {
+        asOf: undefined,
+      });
+    });
+    expect(await screen.findByTestId("path-banner")).toHaveTextContent("resolves_to");
+  });
+
+  it("loads centrality overlay into the rank rail", async () => {
+    const user = userEvent.setup();
+    const client = createClient();
+    render(
+      <GraphWorkbench
+        client={client}
+        caseId="c1"
+        entities={entities}
+        relationships={relationships}
+        selectedEntityId={null}
+        onSelectEntity={noop}
+        pathSourceId={null}
+        pathTargetId={null}
+        onPathSource={noop}
+        onPathTarget={noop}
+        egoDiffRequest={null}
+        onEgoDiffRequestConsumed={noop}
+        searchAroundRequest={null}
+        onSearchAroundRequestConsumed={noop}
+        externalOverlayToggle={null}
+        onExternalOverlayToggleConsumed={noop}
+        fitRequestToken={0}
+      />,
+    );
+
+    await user.click(screen.getByTestId("overlay-centrality"));
+    await user.click(screen.getByTestId("rail-tab-centrality"));
+    await waitFor(() => {
+      expect(client.graphCentrality).toHaveBeenCalled();
+    });
+    const table = await screen.findByTestId("centrality-table");
+    expect(within(table).getByText("0.4200")).toBeInTheDocument();
+  });
+
+  it("runs ego-diff and shows added/removed/unchanged counts", async () => {
+    const user = userEvent.setup();
+    const client = createClient();
+    render(
+      <GraphWorkbench
+        client={client}
+        caseId="c1"
+        entities={entities}
+        relationships={relationships}
+        selectedEntityId="e1"
+        onSelectEntity={noop}
+        pathSourceId={null}
+        pathTargetId={null}
+        onPathSource={noop}
+        onPathTarget={noop}
+        egoDiffRequest={null}
+        onEgoDiffRequestConsumed={noop}
+        searchAroundRequest={null}
+        onSearchAroundRequestConsumed={noop}
+        externalOverlayToggle={null}
+        onExternalOverlayToggleConsumed={noop}
+        fitRequestToken={0}
+      />,
+    );
+
+    await user.click(screen.getByTestId("rail-tab-ego"));
+    await user.selectOptions(screen.getByTestId("ego-anchor"), "e1");
+    await user.type(screen.getByTestId("ego-from"), "2024-01-01T00:00:00Z");
+    await user.type(screen.getByTestId("ego-to"), "2024-12-01T00:00:00Z");
+    await user.click(screen.getByTestId("ego-run"));
+
+    await waitFor(() => {
+      expect(client.graphEgoDiff).toHaveBeenCalledWith(
+        "c1",
+        "E-1",
+        "2024-01-01T00:00:00Z",
+        "2024-12-01T00:00:00Z",
+        { depth: 2 },
+      );
+    });
+    expect(await screen.findByTestId("ego-counts")).toHaveTextContent("+2");
+  });
+
+  it("shows an empty-state banner when path search is disconnected", async () => {
+    const user = userEvent.setup();
+    const client = createClient({
+      graphPath: vi.fn(async () => ({
+        from_id: "e1",
+        to_id: "e3",
+        direction: "undirected" as const,
+        max_hops: 8,
+        paths: [],
+      })),
+    });
+    render(
+      <GraphWorkbench
+        client={client}
+        caseId="c1"
+        entities={entities}
+        relationships={relationships}
+        selectedEntityId={null}
+        onSelectEntity={noop}
+        pathSourceId="e1"
+        pathTargetId="e3"
+        onPathSource={noop}
+        onPathTarget={noop}
+        egoDiffRequest={null}
+        onEgoDiffRequestConsumed={noop}
+        searchAroundRequest={null}
+        onSearchAroundRequestConsumed={noop}
+        externalOverlayToggle={null}
+        onExternalOverlayToggleConsumed={noop}
+        fitRequestToken={0}
+      />,
+    );
+
+    await user.click(screen.getByTestId("path-run"));
+    expect(await screen.findByTestId("graph-banner")).toHaveTextContent("disconnected");
+  });
+});
