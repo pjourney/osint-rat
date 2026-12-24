@@ -241,13 +241,30 @@ pub struct CollectorSnapshot {
 pub struct CollectorSnapshotFilter {
     pub collector: Option<String>,
     pub target: Option<String>,
+    /// When set, [`redact_investigation`] runs before listing so above-ceiling
+    /// collector runs never appear in the ledger.
+    pub max_marking: Option<Marking>,
 }
 
 /// Lists passive collector runs (sources with a non-empty `collector`) newest-first.
 ///
 /// Pure: never probes the network. Optional `collector` is case-insensitive equality;
 /// optional `target` is a case-insensitive substring of the resolved target string.
+/// Optional `max_marking` redacts the investigation before listing.
 pub fn list_collector_snapshots(
+    data: &InvestigationData,
+    filter: &CollectorSnapshotFilter,
+) -> Vec<CollectorSnapshot> {
+    match filter.max_marking {
+        Some(ceiling) => {
+            let redacted = redact_investigation(data, ceiling).0;
+            list_collector_snapshots_unredacted(&redacted, filter)
+        }
+        None => list_collector_snapshots_unredacted(data, filter),
+    }
+}
+
+fn list_collector_snapshots_unredacted(
     data: &InvestigationData,
     filter: &CollectorSnapshotFilter,
 ) -> Vec<CollectorSnapshot> {
@@ -2243,6 +2260,7 @@ mod tests {
             &CollectorSnapshotFilter {
                 collector: Some("DNS".into()),
                 target: None,
+                max_marking: None,
             },
         );
         assert_eq!(dns_only.len(), 2);
@@ -2251,6 +2269,7 @@ mod tests {
             &CollectorSnapshotFilter {
                 collector: None,
                 target: Some("OTHER".into()),
+                max_marking: None,
             },
         );
         assert_eq!(target_only.len(), 1);
@@ -2260,9 +2279,29 @@ mod tests {
             &CollectorSnapshotFilter {
                 collector: Some("http".into()),
                 target: None,
+                max_marking: None,
             },
         );
         assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn list_collector_snapshots_redacts_above_ceiling_sources() {
+        let mut data = empty_data();
+        let clear = source(10, "dns", stamp(2024, 1, 1), Marking::TlpClear);
+        let amber = source(11, "dns", stamp(2024, 2, 1), Marking::TlpAmber);
+        data.sources = vec![clear.clone(), amber.clone()];
+        let listed = list_collector_snapshots(
+            &data,
+            &CollectorSnapshotFilter {
+                collector: None,
+                target: None,
+                max_marking: Some(Marking::TlpGreen),
+            },
+        );
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, clear.id);
+        assert!(!format!("{:?}", listed).contains(&amber.id.to_string()));
     }
 
     #[test]

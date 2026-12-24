@@ -116,6 +116,51 @@ async fn gotham_showcase_ui_api_smoke_suite() {
         );
     }
 
+    let (status, snapshots_body) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/snapshots"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let snapshot_ids: Vec<&str> = snapshots_body["snapshots"]
+        .as_array()
+        .expect("snapshots")
+        .iter()
+        .filter_map(|item| item["id"].as_str())
+        .collect();
+    assert!(
+        snapshot_ids.len() >= 2,
+        "showcase needs ≥2 collector snapshots for delta smoke"
+    );
+    let base_snap = snapshot_ids[snapshot_ids.len() - 1];
+    let head_snap = snapshot_ids[0];
+    let (status, delta) = get_json(
+        &client,
+        &base,
+        token,
+        &format!(
+            "/v1/investigations/{case}/snapshots/delta?from={base_snap}&to={head_snap}&max_marking=tlp:amber"
+        ),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{delta}");
+    assert_eq!(delta["mode"], "source_run", "{delta}");
+    assert!(delta["counts"].is_object(), "{delta}");
+    assert!(delta["appeared_entities"].is_array(), "{delta}");
+    let (status, delta_again) = get_json(
+        &client,
+        &base,
+        token,
+        &format!(
+            "/v1/investigations/{case}/snapshots/diff?base_id={base_snap}&head_id={head_snap}&max_marking=tlp:amber"
+        ),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(delta, delta_again, "snapshot delta must be deterministic");
+
     // Merge ledger is always present (may be empty); verify the studio path responds.
     let (status, merges) = get_json(
         &client,

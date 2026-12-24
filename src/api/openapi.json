@@ -514,10 +514,12 @@
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
           { "name": "collector", "in": "query", "schema": { "type": "string" }, "description": "Case-insensitive collector id filter" },
-          { "name": "target", "in": "query", "schema": { "type": "string" }, "description": "Case-insensitive substring filter on resolved target" }
+          { "name": "target", "in": "query", "schema": { "type": "string" }, "description": "Case-insensitive substring filter on resolved target" },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" }, "description": "TLP ceiling applied before listing (above-ceiling sources omitted)" }
         ],
         "responses": {
           "200": { "description": "CollectorSnapshot list (id, collector, target, collected_at, content_hash, provenance, summary, status)" },
+          "400": { "description": "Invalid max_marking" },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation" }
         }
@@ -528,13 +530,34 @@
         "summary": "Diff two passive collector snapshots by Source UUID (same investigation only)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
-          { "name": "from", "in": "query", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "Baseline snapshot (Source) UUID" },
-          { "name": "to", "in": "query", "required": true, "schema": { "type": "string", "format": "uuid" }, "description": "Compare snapshot (Source) UUID" },
+          { "name": "from", "in": "query", "schema": { "type": "string", "format": "uuid" }, "description": "Baseline snapshot (Source) UUID; alias base_id" },
+          { "name": "to", "in": "query", "schema": { "type": "string", "format": "uuid" }, "description": "Compare snapshot (Source) UUID; alias head_id" },
+          { "name": "base_id", "in": "query", "schema": { "type": "string", "format": "uuid" }, "description": "Alias for from" },
+          { "name": "head_id", "in": "query", "schema": { "type": "string", "format": "uuid" }, "description": "Alias for to" },
           { "name": "max_marking", "in": "query", "schema": { "type": "string" }, "description": "TLP ceiling applied before diffing" }
         ],
         "responses": {
           "200": { "description": "Deterministic SnapshotDelta report (source_run mode)" },
-          "400": { "description": "Invalid UUID or identical from/to" },
+          "400": { "description": "Invalid UUID, missing from/to, or identical pair" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or cross-investigation snapshot id" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/snapshots/delta": {
+      "get": {
+        "summary": "Alias of /snapshots/diff — deterministic passive collector snapshot delta",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "from", "in": "query", "schema": { "type": "string", "format": "uuid" }, "description": "Baseline snapshot UUID; alias base_id" },
+          { "name": "to", "in": "query", "schema": { "type": "string", "format": "uuid" }, "description": "Compare snapshot UUID; alias head_id" },
+          { "name": "base_id", "in": "query", "schema": { "type": "string", "format": "uuid" }, "description": "Alias for from" },
+          { "name": "head_id", "in": "query", "schema": { "type": "string", "format": "uuid" }, "description": "Alias for to" },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" }, "description": "TLP ceiling applied before diffing" }
+        ],
+        "responses": {
+          "200": { "description": "Deterministic SnapshotDelta report (source_run mode)" },
+          "400": { "description": "Invalid UUID, missing from/to, or identical pair" },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation or cross-investigation snapshot id" }
         }

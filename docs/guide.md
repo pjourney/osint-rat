@@ -296,7 +296,9 @@ Re-running passive collectors (DNS, CT, RDAP, HTTP headers, …) over time surfa
 - **Source/run** — `os-int diff CASE --base-source S-1 --head-source S-2` (UUID also accepted).
 - **Latest two runs** — `os-int diff CASE --collector dns --latest`.
 
-Output lists appeared / disappeared / changed entities, relationships, and property assertions with provenance preserved (`COL` / `EXT` / `ANL` / `AI`). Absorbed (merged-away) entities are skipped. `--max-marking` redacts **before** diffing so above-ceiling records never appear in counts or items. `--json` and `--markdown` select machine-readable forms. Do not mix `--from`/`--to` with `--base-source`/`--head-source`. The HTTP API mirrors this under `GET /v1/investigations/{id}/diff`.
+Output lists appeared / disappeared / changed entities, relationships, and property assertions with provenance preserved (`COL` / `EXT` / `ANL` / `AI`). Absorbed (merged-away) entities are skipped. `--max-marking` redacts **before** diffing so above-ceiling records never appear in counts or items. `--json` and `--markdown` select machine-readable forms. Do not mix `--from`/`--to` with `--base-source`/`--head-source`. The HTTP API mirrors this under `GET /v1/investigations/{id}/diff`, with a Snapshots ledger at `GET …/snapshots` and pair diff at `GET …/snapshots/diff` (alias `…/snapshots/delta`; `from`/`to` or `base_id`/`head_id`).
+
+**Snapshot Delta-Diffing Studio (embedded UI)** — Rail **Snapshot Δ** (`g s`) opens the Gotham Snapshot Delta-Diffing Visual Studio: executive telemetry (snapshot / collector / target counts + `+Added` / `−Removed` / `~Changed`), a filterable timeline rail with Base A / Compare B selection and one-click **Latest vs Previous**, a visual delta explorer with provenance pills plus **Inspect** / **Open in Graph** deep links, and an optional TLP ceiling. Read-only over stored passive collector runs — never probes, never executes a shell, never writebacks.
 
 ## Timeline and geospatial
 
@@ -995,7 +997,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g q` | OQL Console |
 | `g i` | Graph Intel / Pattern-of-Life |
 | `g p` | Proposals Queue |
-| `g s` | Snapshots Studio |
+| `g s` | Snapshot Delta-Diffing Studio |
 | `g d` | Dossier Composer |
 | `g b` | Briefing Studio |
 | `g v` | Governance / Watchlists / Audit |

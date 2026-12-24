@@ -901,6 +901,7 @@ describe("ApiClient", () => {
     const listed = await client.listSnapshots("case", {
       collector: "dns",
       target: "example.com",
+      maxMarking: "tlp:green",
     });
     expect(listed.snapshots).toHaveLength(1);
     expect(listed.snapshots[0]?.collector).toBe("dns");
@@ -911,7 +912,7 @@ describe("ApiClient", () => {
     });
     expect(delta.mode).toBe("source_run");
     expect(fetchImpl).toHaveBeenCalledWith(
-      "/v1/investigations/case/snapshots?collector=dns&target=example.com",
+      "/v1/investigations/case/snapshots?collector=dns&target=example.com&max_marking=tlp%3Agreen",
       expect.objectContaining({ method: "GET" }),
     );
     expect(fetchImpl).toHaveBeenCalledWith(
