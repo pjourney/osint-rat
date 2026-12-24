@@ -86,6 +86,8 @@ import type {
   Dossier360View,
   PathfindingSpec,
   PathfindingView,
+  CompareEntitiesSpec,
+  CompareEntitiesView,
   AuditStudioView,
   BlueprintApplyReport,
   BlueprintApplyRequest,
@@ -1413,6 +1415,19 @@ export class ApiClient {
   ): Promise<PathfindingView> {
     return this.sendJson<PathfindingView>(
       `/v1/investigations/${encodeURIComponent(id)}/pathfinding/analyze`,
+      "POST",
+      spec,
+      signal,
+    );
+  }
+
+  async compareEntities(
+    id: string,
+    spec: CompareEntitiesSpec,
+    signal?: AbortSignal,
+  ): Promise<CompareEntitiesView> {
+    return this.sendJson<CompareEntitiesView>(
+      `/v1/investigations/${encodeURIComponent(id)}/compare/entities`,
       "POST",
       spec,
       signal,

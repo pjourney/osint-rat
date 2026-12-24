@@ -44,6 +44,7 @@ export type EntityInspectorProps = {
   onEgoDiff?: (entityId: string) => void;
   onOpenDossier360?: (entityId: string) => void;
   onFindPaths?: (entityId: string) => void;
+  onOpenCompare?: (entityId: string) => void;
 };
 
 export function EntityInspector({
@@ -67,6 +68,7 @@ export function EntityInspector({
   onEgoDiff,
   onOpenDossier360,
   onFindPaths,
+  onOpenCompare,
 }: EntityInspectorProps) {
   const [tab, setTab] = useState<ExplorerTab>("properties");
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
@@ -264,6 +266,14 @@ export function EntityInspector({
             label="Find Paths"
             onClick={() => onFindPaths(focusedEntity.id)}
             testId="inspector-find-paths"
+          />
+        )}
+        {onOpenCompare && (
+          <ActionChip
+            icon={<Radar size={11} />}
+            label="Compare"
+            onClick={() => onOpenCompare(focusedEntity.id)}
+            testId="inspector-compare"
           />
         )}
         <ActionChip

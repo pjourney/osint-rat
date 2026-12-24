@@ -25,6 +25,7 @@ import { GraphWorkbench, type OverlayFlags } from "../graph";
 import { IntelWorkbench } from "../intel";
 import { Dossier360Studio } from "../dossier360";
 import { PathfindingStudio } from "../pathfinding";
+import { CompareStudio } from "../compare";
 import { BlueprintsStudio } from "../blueprints";
 import { AuditStudio } from "../audit";
 import { LineageStudio } from "../lineage";
@@ -107,6 +108,12 @@ export type StudioCanvasProps = {
   onEgoDiff: (entityId: string) => void;
   onFindPaths: (entityId: string) => void;
   onOpenDossier360: (entityId: string) => void;
+  onOpenCompare: (entityId: string) => void;
+  onRunPathfinderPair: (leftId: string, rightId: string) => void;
+  compareSeedIds: string[];
+  compareSeedToken: number;
+  compareEntityIds: string[];
+  onPersistCompareEntityIds: (entityIds: string[]) => void;
 };
 
 export function StudioCanvas(props: StudioCanvasProps) {
@@ -490,6 +497,28 @@ export function StudioCanvas(props: StudioCanvasProps) {
           onFindPaths={(entityId) => {
             props.onFindPaths(entityId);
           }}
+          onOpenCompare={(entityId) => {
+            props.onOpenCompare(entityId);
+          }}
+        />
+      )}
+      {investigation && view === "compare" && (
+        <CompareStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          asOf={props.asOf ?? ""}
+          knownAt={props.knownAt ?? ""}
+          entities={bundle.entities}
+          relationships={bundle.relationships}
+          selectedEntityId={selectedEntityId}
+          seedEntityIds={props.compareSeedIds}
+          seedToken={props.compareSeedToken}
+          persistedEntityIds={props.compareEntityIds}
+          onPersistEntityIds={props.onPersistCompareEntityIds}
+          onSelectEntity={props.onSelectEntity}
+          onOpenDossier360={props.onOpenDossier360}
+          onRunPathfinder={props.onRunPathfinderPair}
         />
       )}
       {investigation && view === "pathfinding" && (

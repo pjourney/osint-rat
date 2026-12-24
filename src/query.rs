@@ -18,32 +18,32 @@ use crate::model::{
     CaseStudioSafetyPosture, CaseStudioView, CaseTimelineOptions, CaseTimelineReport,
     CentralityReport, CentralitySort, ChangedProperty, CoOccurrenceOptions, CoOccurrenceReport,
     CollectorSnapshot, CollectorSnapshotFilter, CollectorStudioOptions, CollectorStudioView,
-    CommonNeighborsReport, CommunityReport, ComponentsReport, Confidence, CustodyAuditReportView,
-    CustodyReleaseFormat, CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS,
-    DEFAULT_MIN_CASES, DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, Dossier360Error,
-    Dossier360Options, Dossier360View, DossierComposeResult, DossierExportError, DossierExportView,
-    DossierFormat, DossierRequest, EgoDiffOptions, EgoDiffReport, Entity, EntityKind,
-    EntityMergeRecord, EntityMergeStatus, Fields, GraphWorkbenchQuery, GraphWorkbenchStamp,
-    GraphWorkbenchView, InvestigationData, LineageStudioError, LineageStudioOptions,
-    LineageStudioView, LinkPredictError, LinkPredictOptions, LinkPredictionReport,
-    MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence, MotifError, MotifsOptions, MotifsReport,
-    NotebookDocumentInput, NotebookPreviewView, NotebookRequest, ObjectExplorerPivotSummary,
-    ObjectExplorerView, ObjectView, OntologySchema, OperationsKpis, OperationsOverviewView,
-    OqlEvalContext, OqlMatch, PageKind, PageRankParams, PathDirection, PathfindingError,
-    PathfindingSpec, PathfindingView, PatternOfLifeOptions, PatternOfLifeReport, PivotLookupReport,
-    PivotMatrixReport, PivotOptions, PivotReport, PortfolioMatrixView, PortfolioSort,
-    PortfolioVisibleCase, PropertyConflict, Proposal, ProposalStatus, ProposalStudioOptions,
-    ProposalStudioView, Provenance, RecentAuditActivityItem, RedactionCounts, RedactionManifest,
-    RefKind, Relationship, ReleaseExportView, ReleasePreviewView, ResolutionStudioOptions,
-    ResolutionStudioView, STUDIO_ARCHIVE_FORMAT_VERSION, SavedView, SchemaConformanceReport,
-    SchemaValidationOptions, SearchAroundQuery, SearchAroundResult, SearchItemKind,
-    ShortestPathsReport, SidecarManifestValidationReport, SignatureVerifyView, SnapshotDelta,
-    SnapshotDeltaOptions, TemporalAxis, TemporalQuery, Timestamp, UnmergeResult,
-    ViewsStudioOptions, ViewsStudioPreview, ViewsStudioView, VisualQueryError,
-    VisualQueryResultView, VisualQuerySpec, WatchCondition, WatchEvaluationReport,
-    WorkbenchLayoutsOptions, WorkbenchLayoutsView, Workspace, archive_payload_sha256_hex,
-    blueprint_apply_report, build_audit_studio, build_blueprint_studio, build_case_timeline,
-    build_dossier_360, build_dossier_export_payload, build_graph_workbench,
+    CommonNeighborsReport, CommunityReport, CompareEntitiesSpec, CompareEntitiesView, CompareError,
+    ComponentsReport, Confidence, CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions,
+    CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
+    DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, Dossier360Error, Dossier360Options, Dossier360View,
+    DossierComposeResult, DossierExportError, DossierExportView, DossierFormat, DossierRequest,
+    EgoDiffOptions, EgoDiffReport, Entity, EntityKind, EntityMergeRecord, EntityMergeStatus,
+    Fields, GraphWorkbenchQuery, GraphWorkbenchStamp, GraphWorkbenchView, InvestigationData,
+    LineageStudioError, LineageStudioOptions, LineageStudioView, LinkPredictError,
+    LinkPredictOptions, LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence,
+    MotifError, MotifsOptions, MotifsReport, NotebookDocumentInput, NotebookPreviewView,
+    NotebookRequest, ObjectExplorerPivotSummary, ObjectExplorerView, ObjectView, OntologySchema,
+    OperationsKpis, OperationsOverviewView, OqlEvalContext, OqlMatch, PageKind, PageRankParams,
+    PathDirection, PathfindingError, PathfindingSpec, PathfindingView, PatternOfLifeOptions,
+    PatternOfLifeReport, PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport,
+    PortfolioMatrixView, PortfolioSort, PortfolioVisibleCase, PropertyConflict, Proposal,
+    ProposalStatus, ProposalStudioOptions, ProposalStudioView, Provenance, RecentAuditActivityItem,
+    RedactionCounts, RedactionManifest, RefKind, Relationship, ReleaseExportView,
+    ReleasePreviewView, ResolutionStudioOptions, ResolutionStudioView,
+    STUDIO_ARCHIVE_FORMAT_VERSION, SavedView, SchemaConformanceReport, SchemaValidationOptions,
+    SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
+    SidecarManifestValidationReport, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
+    TemporalAxis, TemporalQuery, Timestamp, UnmergeResult, ViewsStudioOptions, ViewsStudioPreview,
+    ViewsStudioView, VisualQueryError, VisualQueryResultView, VisualQuerySpec, WatchCondition,
+    WatchEvaluationReport, WorkbenchLayoutsOptions, WorkbenchLayoutsView, Workspace,
+    archive_payload_sha256_hex, blueprint_apply_report, build_audit_studio, build_blueprint_studio,
+    build_case_timeline, build_dossier_360, build_dossier_export_payload, build_graph_workbench,
     build_intelligence_dossier, build_lineage_studio, build_match_query,
     build_notebook_export as compose_notebook_export, build_notebook_preview,
     build_object_explorer_for_entity, build_portfolio_matrix, build_schema_conformance_report,
@@ -1843,6 +1843,22 @@ pub fn pathfinding_view(
 
 /// True when a pathfinding error should be mapped to HTTP 404.
 pub fn pathfinding_error_is_not_found(error: &PathfindingError) -> bool {
+    error.is_not_found()
+}
+
+/// Read-only entity comparison and side-by-side diff matrix. Never writes SQLite.
+///
+/// Applies optional `as_of` / `known_at` then marking-ceiling redaction before
+/// resolving compared entities or computing overlap metrics.
+pub fn compare_entities_view(
+    data: &InvestigationData,
+    spec: &CompareEntitiesSpec,
+) -> Result<CompareEntitiesView, CompareError> {
+    crate::model::compare_entities(data, spec)
+}
+
+/// True when a compare error should be mapped to HTTP 404.
+pub fn compare_error_is_not_found(error: &CompareError) -> bool {
     error.is_not_found()
 }
 

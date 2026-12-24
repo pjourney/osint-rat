@@ -951,6 +951,44 @@
         }
       }
     },
+    "/v1/investigations/{id}/compare/entities": {
+      "post": {
+        "summary": "Entity Comparison & Side-by-Side Diff Matrix Studio (read-only)",
+        "description": "Applies as_of/known_at then marking_ceiling (alias max_marking) redaction before resolving compared entities or computing overlap. Returns side-by-side profiles, pairwise Jaccard / hop / composite similarity, aligned property diffs, shared neighbors, shared evidence, direct links, and visible_entities. Payload larger than 32 KiB, fewer than 2 or more than 4 entity_ids, duplicate canonical ids, or known_at without as_of returns 400. Invalid UUID, missing, above-ceiling, temporally invisible entity_ids, unknown investigation, or investigation marking above the ceiling returns 404 without revealing hidden objects. Never includes above-ceiling neighbors, links, assertions, or evidence in overlap metrics. Never writes SQLite.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["entity_ids"],
+                "properties": {
+                  "entity_ids": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 4,
+                    "items": { "type": "string", "format": "uuid" }
+                  },
+                  "marking_ceiling": { "type": "string" },
+                  "max_marking": { "type": "string" },
+                  "as_of": { "type": "string", "format": "date-time" },
+                  "known_at": { "type": "string", "format": "date-time" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "CompareEntitiesView with profiles, pairwise matrix, property diffs, and shared bridges" },
+          "400": { "description": "Invalid count, duplicate canonical ids, timestamp, payload over 32 KiB, or known_at without as_of" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation, investigation above ceiling, or entity missing / withheld by TLP or as_of" }
+        }
+      }
+    },
     "/v1/investigations/{id}/pathfinding/analyze": {
       "post": {
         "summary": "Graph Pathfinding, K-Shortest Paths & Flow Chokepoint Studio (read-only)",

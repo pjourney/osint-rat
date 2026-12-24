@@ -27,20 +27,21 @@ use crate::model::{
     ArchiveImportPreview, AuditKind, AuditStudioOptions, AuditStudioView, BlueprintApplyReport,
     BlueprintApplyRequest, BlueprintStudioView, CaseStudioView, CaseTimelineAxis,
     CaseTimelineOptions, CoOccurrenceOptions, CollectorSnapshotFilter, CollectorStudioOptions,
-    CollectorStudioView, Confidence, CorroborationReport, CustodyAuditReportView,
-    CustodyReleaseFormat, CyclesOptions, DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT,
-    DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH, DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES,
-    DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES, DEFAULT_MIN_COMMON_NEIGHBORS,
-    DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE, DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS,
-    DEFAULT_Z_THRESHOLD, Dossier360Options, Dossier360View, DossierComposeResult,
-    DossierExportError, DossierExportView, DossierFormat, DossierRequest, DossierSection,
-    EgoDiffOptions, Entity, EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields,
-    Finding, GeoStudioView, GeoView, GraphWorkbenchQuery, GraphWorkbenchStamp, GraphWorkbenchView,
-    Hypothesis, HypothesisEvidence, HypothesisStatus, IngestCommitReport, IngestEntityRef,
-    IngestEntityStatus, IngestPreviewReport, IntelligenceDossierView, InvestigationData,
-    LineageStudioOptions, LineageStudioView, LinkPredictOptions, LinkPredictRankBy,
-    MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES, MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS,
-    MAX_NOTEBOOK_PAYLOAD_BYTES, MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES, MAX_TZ_OFFSET_MINUTES,
+    CollectorStudioView, CompareEntitiesRequest, CompareEntitiesView, Confidence,
+    CorroborationReport, CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions,
+    DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
+    DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES,
+    DEFAULT_MIN_COMMON_NEIGHBORS, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
+    DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, Dossier360Options,
+    Dossier360View, DossierComposeResult, DossierExportError, DossierExportView, DossierFormat,
+    DossierRequest, DossierSection, EgoDiffOptions, Entity, EntityKind, EvidenceKind,
+    EvidenceStance, EvidenceWeight, Fields, Finding, GeoStudioView, GeoView, GraphWorkbenchQuery,
+    GraphWorkbenchStamp, GraphWorkbenchView, Hypothesis, HypothesisEvidence, HypothesisStatus,
+    IngestCommitReport, IngestEntityRef, IngestEntityStatus, IngestPreviewReport,
+    IntelligenceDossierView, InvestigationData, LineageStudioOptions, LineageStudioView,
+    LinkPredictOptions, LinkPredictRankBy, MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES,
+    MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS, MAX_NOTEBOOK_PAYLOAD_BYTES,
+    MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES, MAX_TZ_OFFSET_MINUTES,
     MAX_VISUAL_QUERY_PAYLOAD_BYTES, MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES,
     Marking, MotifsOptions, NotebookDocumentInput, NotebookExportView, NotebookPreviewView,
     ObjectExplorerView, OntologySchema, OntologySchemaPage, OntologySchemaSaveResult,
@@ -58,16 +59,17 @@ use crate::model::{
     WorkbenchAxis, WorkbenchLayoutsOptions, WorkbenchLayoutsView, WorkbenchRedactionSummary,
     Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
     build_stix_import_batch, build_stix_preview, bundle_payload_text,
-    enforce_blueprint_payload_cap, enforce_notebook_payload_cap, enforce_pathfinding_payload_cap,
-    lock_stix_import_provenance, materialize_geo_studio_as_of, parse_audit_studio_limit,
-    parse_collector_studio_kind, parse_geo_studio_radius_km, parse_ingest_provenance,
-    parse_min_confidence, parse_provenance_csv, parse_resolution_studio_entity_kind,
-    parse_resolution_studio_min_score, parse_timeline_limit, parse_tracks_csv,
-    parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
+    enforce_blueprint_payload_cap, enforce_compare_payload_cap, enforce_notebook_payload_cap,
+    enforce_pathfinding_payload_cap, lock_stix_import_provenance, materialize_geo_studio_as_of,
+    parse_audit_studio_limit, parse_collector_studio_kind, parse_geo_studio_radius_km,
+    parse_ingest_provenance, parse_min_confidence, parse_provenance_csv,
+    parse_resolution_studio_entity_kind, parse_resolution_studio_min_score, parse_timeline_limit,
+    parse_tracks_csv, parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
     parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
     plan_stix_import, plan_structured_ingest, redact_investigation, snapshot_as_of,
-    validate_blueprint_apply_request, validate_investigation_schema, validate_pathfinding_spec,
-    validate_schema_definition, validate_stix21_bundle, validate_visual_query_spec,
+    validate_blueprint_apply_request, validate_compare_spec, validate_investigation_schema,
+    validate_pathfinding_spec, validate_schema_definition, validate_stix21_bundle,
+    validate_visual_query_spec,
 };
 use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, apply_investigation_blueprint,
@@ -76,15 +78,16 @@ use crate::query::{
     batch_decide_proposals, blueprint_studio_view, bridges_view, build_custody_release_payload,
     build_dossier_export, build_notebook_export, case_studio_view, case_timeline_view,
     centrality_view, co_occurrence_view, collector_studio_view, common_neighbors_view,
-    communities_view, components_view, custody_audit_view, custody_release_preview_view,
-    custody_signature_verify_view, cycles_view, decide_proposal, delta_error_is_not_found,
-    dossier_360_error_is_not_found, dossier_360_view, dossier_preview_view, effective_view_marking,
-    ego_diff_view, entity_merge_view, entity_merge_views, evaluate_watches_view, geo_studio_view,
-    geo_view, graph_as_of_view, graph_temporal_diff_view, graph_workbench_view,
-    lineage_studio_error_is_not_found, lineage_studio_view, link_predict_error_is_not_found,
-    list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
-    notebook_preview_view, object_explorer_view_for_ref, operations_overview_view,
-    parse_entity_seed, parse_notebook_document, pathfinding_error_is_not_found, pathfinding_view,
+    communities_view, compare_entities_view, compare_error_is_not_found, components_view,
+    custody_audit_view, custody_release_preview_view, custody_signature_verify_view, cycles_view,
+    decide_proposal, delta_error_is_not_found, dossier_360_error_is_not_found, dossier_360_view,
+    dossier_preview_view, effective_view_marking, ego_diff_view, entity_merge_view,
+    entity_merge_views, evaluate_watches_view, geo_studio_view, geo_view, graph_as_of_view,
+    graph_temporal_diff_view, graph_workbench_view, lineage_studio_error_is_not_found,
+    lineage_studio_view, link_predict_error_is_not_found, list_collector_snapshots_view,
+    list_objects, motif_error_is_not_found, motifs_view, notebook_preview_view,
+    object_explorer_view_for_ref, operations_overview_view, parse_entity_seed,
+    parse_notebook_document, pathfinding_error_is_not_found, pathfinding_view,
     pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
     portfolio_matrix_error_is_bad_request, portfolio_matrix_view, proposal_studio_view,
     propose_actions, resolution_studio_view, resolution_suggestion_views, run_oql_view,
@@ -433,6 +436,10 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/pathfinding/analyze",
             post(pathfinding_analyze_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/compare/entities",
+            post(compare_entities_handler),
         )
         .route(
             "/v1/investigations/{id}/views",
@@ -3145,6 +3152,51 @@ async fn pathfinding_analyze_handler(
     match pathfinding_view(&data, &spec) {
         Ok(view) => Ok(Json(view)),
         Err(error) if pathfinding_error_is_not_found(&error) => {
+            Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
+        }
+        Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
+}
+
+async fn compare_entities_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> ApiResult<Json<CompareEntitiesView>> {
+    authorize(&headers, &state.token)?;
+    enforce_compare_payload_cap(body.len())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let request: CompareEntitiesRequest = serde_json::from_slice(&body).map_err(|error| {
+        ApiError::bad_request(color_eyre::eyre::eyre!("malformed compare JSON: {error}"))
+    })?;
+    let as_of = request
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = request
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    let spec = validate_compare_spec(&request, as_of, known_at).map_err(|error| {
+        if error.is_not_found() {
+            ApiError::not_found(color_eyre::eyre::eyre!(error))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!(error))
+        }
+    })?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(|_| ApiError::not_found(color_eyre::eyre::eyre!("investigation not found")))?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    match compare_entities_view(&data, &spec) {
+        Ok(view) => Ok(Json(view)),
+        Err(error) if compare_error_is_not_found(&error) => {
             Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
         }
         Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
@@ -13078,6 +13130,220 @@ mod tests {
             .await
             .expect("too big");
         assert_eq!(too_big.status(), reqwest::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn compare_entities_redacts_caps_payload_and_404s_hidden_ids() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store.create_investigation("Compare", "").expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark green");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let key = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let left = batch.entity(EntityKind::Domain, "left.example", Some(key));
+        let right = batch.entity(EntityKind::Domain, "right.example", Some(key));
+        let bridge = batch.entity(EntityKind::Domain, "bridge.example", Some(key));
+        let _isolated = batch.entity(EntityKind::Domain, "isolated.example", Some(key));
+        let red = batch.entity(EntityKind::Domain, "secret-red.example", Some(key));
+        batch.annotate(&red, "marking", "tlp:red");
+        batch.relate(&left, relation::ALIAS_OF, &right, Some(key));
+        batch.relate(&left, relation::RESOLVES_TO, &bridge, Some(key));
+        batch.relate(&right, relation::RESOLVES_TO, &bridge, Some(key));
+        batch.relate(&left, relation::ALIAS_OF, &red, Some(key));
+        batch.relate(&right, relation::ALIAS_OF, &red, Some(key));
+        store.apply_batch(context, &batch).expect("apply");
+        let loaded = store.load_investigation(investigation.id).expect("load");
+        let left_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "left.example")
+            .expect("left")
+            .id;
+        let right_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "right.example")
+            .expect("right")
+            .id;
+        let isolated_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "isolated.example")
+            .expect("isolated")
+            .id;
+        let red_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "secret-red.example")
+            .expect("red")
+            .id;
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .post(format!("{base}/v1/investigations/{id}/compare/entities"))
+            .header("content-type", "application/json")
+            .body(format!("{{\"entity_ids\":[\"{left_id}\",\"{right_id}\"]}}"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let ok = client
+            .post(format!("{base}/v1/investigations/{id}/compare/entities"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"entity_ids\":[\"{left_id}\",\"{right_id}\"],\"marking_ceiling\":\"tlp:green\"}}"
+            ))
+            .send()
+            .await
+            .expect("ok");
+        assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let ok_bytes = ok.bytes().await.expect("bytes");
+        let ok_text = String::from_utf8_lossy(&ok_bytes);
+        assert!(!ok_text.contains("secret-red.example"));
+        assert!(!ok_text.contains(&red_id.to_string()));
+        let ok_body: serde_json::Value = serde_json::from_slice(&ok_bytes).expect("json");
+        assert_eq!(ok_body["passive_only"], true);
+        assert_eq!(ok_body["zero_writeback"], true);
+        assert_eq!(ok_body["tlp_enforced"], true);
+        assert_eq!(ok_body["entities"].as_array().expect("entities").len(), 2);
+        assert_eq!(ok_body["pairwise"][0]["direct_link_count"], 1);
+        assert_eq!(ok_body["pairwise"][0]["shortest_hop_distance"], 1);
+        assert_eq!(ok_body["pairwise"][0]["shared_neighbor_count"], 1);
+
+        let four = client
+            .post(format!("{base}/v1/investigations/{id}/compare/entities"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"entity_ids\":[\"{left_id}\",\"{right_id}\",\"{isolated_id}\",\"{bridge_id}\"]}}",
+                bridge_id = loaded
+                    .entities
+                    .iter()
+                    .find(|entity| entity.value == "bridge.example")
+                    .expect("bridge")
+                    .id
+            ))
+            .send()
+            .await
+            .expect("four");
+        assert_eq!(four.status(), reqwest::StatusCode::OK);
+        let four_bytes = four.bytes().await.expect("bytes");
+        let four_body: serde_json::Value = serde_json::from_slice(&four_bytes).expect("json");
+        assert_eq!(four_body["pairwise"].as_array().expect("pairs").len(), 6);
+
+        let too_few = client
+            .post(format!("{base}/v1/investigations/{id}/compare/entities"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!("{{\"entity_ids\":[\"{left_id}\"]}}"))
+            .send()
+            .await
+            .expect("too few");
+        assert_eq!(too_few.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let too_many = client
+            .post(format!("{base}/v1/investigations/{id}/compare/entities"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"entity_ids\":[\"{left_id}\",\"{right_id}\",\"{isolated_id}\",\"{bridge_id}\",\"{left_id}\"]}}",
+                bridge_id = loaded
+                    .entities
+                    .iter()
+                    .find(|entity| entity.value == "bridge.example")
+                    .expect("bridge")
+                    .id
+            ))
+            .send()
+            .await
+            .expect("too many");
+        assert_eq!(too_many.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let duplicate = client
+            .post(format!("{base}/v1/investigations/{id}/compare/entities"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!("{{\"entity_ids\":[\"{left_id}\",\"{left_id}\"]}}"))
+            .send()
+            .await
+            .expect("duplicate");
+        assert_eq!(duplicate.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let hidden = client
+            .post(format!("{base}/v1/investigations/{id}/compare/entities"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"entity_ids\":[\"{left_id}\",\"{red_id}\"],\"max_marking\":\"tlp:green\"}}"
+            ))
+            .send()
+            .await
+            .expect("hidden");
+        assert_eq!(hidden.status(), reqwest::StatusCode::NOT_FOUND);
+        let hidden_bytes = hidden.bytes().await.expect("bytes");
+        let hidden_text = String::from_utf8_lossy(&hidden_bytes);
+        assert!(!hidden_text.contains("secret-red.example"));
+
+        let invalid_uuid = client
+            .post(format!("{base}/v1/investigations/{id}/compare/entities"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"entity_ids":["not-a-uuid","also-bad"]}"#)
+            .send()
+            .await
+            .expect("invalid uuid");
+        assert_eq!(invalid_uuid.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let known_without_as_of = client
+            .post(format!("{base}/v1/investigations/{id}/compare/entities"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"entity_ids\":[\"{left_id}\",\"{right_id}\"],\"known_at\":\"2024-01-01T00:00:00Z\"}}"
+            ))
+            .send()
+            .await
+            .expect("known_at");
+        assert_eq!(
+            known_without_as_of.status(),
+            reqwest::StatusCode::BAD_REQUEST
+        );
+
+        let oversized = format!(
+            "{{\"entity_ids\":[\"{left_id}\",\"{right_id}\"],\"padding\":\"{}\"}}",
+            "x".repeat(crate::model::MAX_COMPARE_PAYLOAD_BYTES)
+        );
+        let too_big = client
+            .post(format!("{base}/v1/investigations/{id}/compare/entities"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(oversized)
+            .send()
+            .await
+            .expect("too big");
+        assert_eq!(too_big.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let missing_case = client
+            .post(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/compare/entities"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!("{{\"entity_ids\":[\"{left_id}\",\"{right_id}\"]}}"))
+            .send()
+            .await
+            .expect("missing case");
+        assert_eq!(missing_case.status(), reqwest::StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
