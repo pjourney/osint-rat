@@ -977,6 +977,7 @@ export type AppView =
   | "relationships"
   | "evidenceVault"
   | "assertionConflicts"
+  | "releaseReadiness"
   | "blueprints"
   | "auditChain";
 
@@ -4305,4 +4306,83 @@ export interface AssertionConflictResolveView {
   ai_never_relabelled_collected: boolean;
   recommended_winner_advisory_only: boolean;
   tlp_enforced: boolean;
+}
+
+export type ReleaseGateStatus = "pass" | "warn" | "block";
+
+export type ReleaseVerdict = "ready" | "ready_with_warnings" | "blocked";
+
+export interface ReleaseRedactionBucket {
+  included: number;
+  redacted: number;
+}
+
+export interface ReleaseRedactionPreview {
+  release_ceiling: Marking;
+  entities: ReleaseRedactionBucket;
+  relationships: ReleaseRedactionBucket;
+  evidence: ReleaseRedactionBucket;
+  assertions: ReleaseRedactionBucket;
+  redaction_rate_pct: number;
+}
+
+export interface ReleaseGateResult {
+  gate_id: string;
+  title: string;
+  category: string;
+  status: ReleaseGateStatus;
+  score_weight: number;
+  earned_points: number;
+  summary: string;
+  metric_label: string;
+  affected_count: number;
+  remediation_studio: string;
+  remediation_hint: string;
+  affected_ids: string[];
+  affected_labels: string[];
+}
+
+export interface ReleaseGateCounts {
+  passed: number;
+  warned: number;
+  blocked: number;
+}
+
+export interface ReleaseRemediationItem {
+  gate_id: string;
+  status: ReleaseGateStatus;
+  title: string;
+  remediation_studio: string;
+  remediation_hint: string;
+  affected_count: number;
+}
+
+export interface ReleaseReadinessView {
+  investigation_id: string;
+  marking_ceiling?: Marking | null;
+  release_ceiling: Marking;
+  as_of?: string | null;
+  known_at?: string | null;
+  strict: boolean;
+  verdict: ReleaseVerdict;
+  readiness_score: number;
+  gate_counts: ReleaseGateCounts;
+  audit_chain_head_hash: string;
+  audit_entry_count: number;
+  redaction_preview: ReleaseRedactionPreview;
+  gates: ReleaseGateResult[];
+  remediation_queue: ReleaseRemediationItem[];
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
+}
+
+export interface ReleaseReadinessQuery {
+  as_of?: string;
+  known_at?: string;
+  strict?: boolean;
+  release_ceiling?: Marking;
+  target_marking?: Marking;
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
 }

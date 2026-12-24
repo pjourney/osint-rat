@@ -69,6 +69,7 @@ pub mod query_builder;
 pub mod redaction;
 pub mod relationship;
 pub mod relationship_studio;
+pub mod release_readiness;
 pub mod resolution;
 pub mod resolution_studio;
 pub mod schema;
@@ -426,6 +427,13 @@ pub use relationship_studio::{
     RelationshipStudioSpec, RelationshipStudioSummary, RelationshipStudioView,
     build_relationship_studio, relationship_studio_json_for_leak_check,
     validate_relationship_studio_spec,
+};
+pub use release_readiness::{
+    DEFAULT_RELEASE_CEILING, MAX_RELEASE_GATE_SAMPLES, ReleaseGateCounts, ReleaseGateResult,
+    ReleaseGateStatus, ReleaseReadinessError, ReleaseReadinessRequest, ReleaseReadinessSpec,
+    ReleaseReadinessView, ReleaseRedactionBucket, ReleaseRedactionPreview, ReleaseRemediationItem,
+    ReleaseVerdict, build_release_readiness, release_readiness_json_for_leak_check,
+    validate_release_readiness_spec,
 };
 pub use resolution::{
     AbsorbedEntitySnapshot, EntityMergeRecord, EntityMergeStatus, EntityPair, EntityPairError,

@@ -99,6 +99,8 @@ import type {
   AssertionConflictResolveView,
   AssertionConflictStudioQuery,
   AssertionConflictStudioView,
+  ReleaseReadinessQuery,
+  ReleaseReadinessView,
   EvidenceVaultView,
   BulkTriageRequest,
   BulkTriageView,
@@ -1665,6 +1667,40 @@ export class ApiClient {
     const suffix = params.toString();
     return this.getJson<AssertionConflictStudioView>(
       `/v1/investigations/${encodeURIComponent(id)}/assertions/studio${suffix ? `?${suffix}` : ""}`,
+      signal,
+    );
+  }
+
+  async getReleaseReadinessStudio(
+    id: string,
+    query: ReleaseReadinessQuery = {},
+    signal?: AbortSignal,
+  ): Promise<ReleaseReadinessView> {
+    const params = new URLSearchParams();
+    if (query.as_of) {
+      params.set("as_of", query.as_of);
+    }
+    if (query.known_at) {
+      params.set("known_at", query.known_at);
+    }
+    if (query.strict !== undefined) {
+      params.set("strict", String(query.strict));
+    }
+    if (query.release_ceiling) {
+      params.set("release_ceiling", query.release_ceiling);
+    }
+    if (query.target_marking) {
+      params.set("target_marking", query.target_marking);
+    }
+    if (query.marking_ceiling) {
+      params.set("marking_ceiling", query.marking_ceiling);
+    }
+    if (query.max_marking) {
+      params.set("max_marking", query.max_marking);
+    }
+    const suffix = params.toString();
+    return this.getJson<ReleaseReadinessView>(
+      `/v1/investigations/${encodeURIComponent(id)}/readiness/studio${suffix ? `?${suffix}` : ""}`,
       signal,
     );
   }
