@@ -30,6 +30,7 @@ use super::resolution::{insert_resolution_record, list_resolution_rejections, li
 use super::rows::{id, json, ts};
 use super::schema::{get_ontology_schema, upsert_ontology_schema_record};
 use super::views::{insert_saved_view_record, list_saved_views};
+use super::watch::{insert_alert_record, insert_watch_rule_record, list_alerts, list_watch_rules};
 use crate::model::{InvestigationData, Provenance};
 
 pub(crate) fn load_investigation_on(
@@ -67,6 +68,8 @@ pub(crate) fn load_investigation_on(
         hypothesis_evidence: list_hypothesis_evidence(connection, investigation_id)?,
         saved_views: list_saved_views(connection, investigation_id)?,
         ontology_schema: get_ontology_schema(connection, investigation_id)?,
+        watch_rules: list_watch_rules(connection, investigation_id)?,
+        alerts: list_alerts(connection, investigation_id)?,
         resolution_rejections: list_resolution_rejections(connection, investigation_id)?,
     })
 }
@@ -244,6 +247,15 @@ impl Store {
                 &normalized,
                 investigation.updated_at,
             )?;
+        }
+        for rule in &data.watch_rules {
+            rule.condition.validate().map_err(|error| eyre!(error))?;
+            insert_watch_rule_record(&transaction, rule)?;
+        }
+        for alert in &data.alerts {
+            Provenance::require(alert.provenance.as_str())
+                .map_err(|error| eyre!(error.to_string()))?;
+            insert_alert_record(&transaction, alert)?;
         }
         for entry in &data.audit {
             insert_sealed_audit_record(&transaction, entry)?;

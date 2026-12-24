@@ -1146,6 +1146,8 @@ mod tests {
             hypothesis_evidence: Vec::new(),
             saved_views: Vec::new(),
             ontology_schema: None,
+            watch_rules: Vec::new(),
+            alerts: Vec::new(),
             resolution_rejections: Vec::new(),
         }
     }

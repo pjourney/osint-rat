@@ -226,7 +226,7 @@ os-int collect ip 192.0.2.15
 os-int collect email alice@example.com --collector email
 os-int ingest ./bundle.json --format stix --investigation "Example Corp"
 os-int playbook run domain-infra --investigation "Example Corp" --target example.com
-os-int watch --playbook domain-infra --investigation "Example Corp" --dry-run
+os-int watch playbook --playbook domain-infra --investigation "Example Corp" --dry-run
 os-int report "Example Corp" --format markdown -o ./example.md
 os-int export "Example Corp" -o ./export
 os-int export "Example Corp" --format stix -o ./bundle.json

@@ -299,6 +299,8 @@ fn reassign_ids(data: &mut InvestigationData) {
     let mut hypotheses = HashMap::new();
     let mut hypothesis_evidence = HashMap::new();
     let mut saved_views = HashMap::new();
+    let mut watch_rules = HashMap::new();
+    let mut alerts = HashMap::new();
     let mut threads = HashMap::new();
     for page in &mut data.pages {
         page.id = next_id(&mut pages, page.id);
@@ -372,6 +374,16 @@ fn reassign_ids(data: &mut InvestigationData) {
     for view in &mut data.saved_views {
         view.id = next_id(&mut saved_views, view.id);
         view.investigation_id = new_investigation;
+    }
+    for rule in &mut data.watch_rules {
+        rule.id = next_id(&mut watch_rules, rule.id);
+        rule.investigation_id = new_investigation;
+    }
+    for alert in &mut data.alerts {
+        alert.id = next_id(&mut alerts, alert.id);
+        alert.investigation_id = new_investigation;
+        alert.rule_id = mapped(&watch_rules, alert.rule_id);
+        remap_uuid_list(&entities, &mut alert.matched_entity_ids);
     }
     for member in &mut data.members {
         member.investigation_id = new_investigation;
@@ -861,6 +873,121 @@ mod tests {
         let without_schema: ArchiveManifest =
             serde_json::from_value(older).expect("older format-5 still imports");
         assert!(without_schema.data.ontology_schema.is_none());
+    }
+
+    #[test]
+    fn format5_archive_round_trips_watch_rules_and_alerts_without_version_bump() {
+        use crate::model::{
+            Alert, AlertStatus, Entity, EntityKind, Fields, Provenance, WatchCondition, WatchRule,
+            WatchSeverity,
+        };
+        let stamp = now();
+        let investigation_id = uuid::Uuid::from_u128(63);
+        let mut data = InvestigationData::empty(Investigation {
+            id: investigation_id,
+            name: "Watch Case".into(),
+            description: String::new(),
+            tags: Vec::new(),
+            marking: Marking::Unmarked,
+            created_at: stamp,
+            updated_at: stamp,
+        });
+        let entity = Entity {
+            id: uuid::Uuid::from_u128(64),
+            investigation_id,
+            seq: 1,
+            kind: EntityKind::Domain,
+            value: "example.com".into(),
+            label: "example.com".into(),
+            notes: String::new(),
+            provenance: Provenance::Collected,
+            fields: Fields::new(),
+            source_ids: Vec::new(),
+            created_at: stamp,
+            updated_at: stamp,
+        };
+        let rule = WatchRule::validate_new(
+            investigation_id,
+            "domains",
+            WatchSeverity::High,
+            WatchCondition::OqlMatchCount {
+                query: "kind = domain".into(),
+                min_matches: 1,
+            },
+            true,
+            None,
+        )
+        .expect("rule");
+        let alert = Alert {
+            id: uuid::Uuid::from_u128(65),
+            investigation_id,
+            rule_id: rule.id,
+            rule_name: rule.name.clone(),
+            severity: rule.severity,
+            status: AlertStatus::Open,
+            provenance: Provenance::Analytical,
+            fingerprint: "abc".into(),
+            title: "OQL matched 1 entity".into(),
+            summary: "Query returned 1 match(es).".into(),
+            matched_entity_ids: vec![entity.id],
+            created_at: stamp,
+            updated_at: stamp,
+            triaged_at: None,
+            triage_note: None,
+        };
+        data.entities.push(entity);
+        data.watch_rules.push(rule.clone());
+        data.alerts.push(alert.clone());
+        let directory = tempfile::tempdir().expect("tempdir");
+        let files_root = directory.path().join("files-root");
+        fs::create_dir_all(&files_root).expect("dirs");
+        let export_dir = directory.path().join("archive");
+        export_data(&data, &files_root, &export_dir).expect("export");
+        let manifest: ArchiveManifest = serde_json::from_str(
+            &fs::read_to_string(export_dir.join(MANIFEST_NAME)).expect("manifest"),
+        )
+        .expect("parse");
+        assert_eq!(manifest.format_version, FORMAT_VERSION);
+        assert_eq!(FORMAT_VERSION, 5);
+        assert_eq!(manifest.data.watch_rules.len(), 1);
+        assert_eq!(manifest.data.alerts.len(), 1);
+        let mut target = Store::open_in_memory().expect("target");
+        let paths = crate::paths::AppPaths::new(
+            directory.path().join("cfg"),
+            directory.path().join("data"),
+        );
+        paths.ensure_dirs().expect("dirs");
+        let imported =
+            import_investigation(&mut target, &export_dir, &paths, false).expect("import");
+        assert_eq!(imported.watch_rules.len(), 1);
+        assert_eq!(imported.watch_rules[0].name, "domains");
+        assert_eq!(imported.alerts.len(), 1);
+        assert_eq!(imported.alerts[0].provenance, Provenance::Analytical);
+        assert_eq!(imported.alerts[0].rule_id, imported.watch_rules[0].id);
+        let older = serde_json::json!({
+            "format": "os-int-investigation",
+            "format_version": 5,
+            "exported_at": stamp.to_rfc3339(),
+            "data": {
+                "investigation": imported.investigation,
+                "pages": [],
+                "sources": [],
+                "findings": [],
+                "entities": [],
+                "relationships": [],
+                "notes": [],
+                "artifacts": [],
+                "timeline": [],
+                "jobs": [],
+                "agent_runs": [],
+                "proposals": [],
+                "page_entities": []
+            }
+        });
+        let without_watches: ArchiveManifest =
+            serde_json::from_value(older).expect("older format-5 still imports");
+        assert!(without_watches.data.watch_rules.is_empty());
+        assert!(without_watches.data.alerts.is_empty());
     }
 
     #[test]
@@ -1667,6 +1794,8 @@ mod tests {
             hypothesis_evidence: Vec::new(),
             saved_views: Vec::new(),
             ontology_schema: None,
+            watch_rules: Vec::new(),
+            alerts: Vec::new(),
             resolution_rejections: Vec::new(),
         };
         let manifest = ArchiveManifest {

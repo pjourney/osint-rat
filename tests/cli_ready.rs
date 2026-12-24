@@ -546,6 +546,7 @@ fn watch_huge_interval_is_a_user_error() {
         &data,
         &[
             "watch",
+            "playbook",
             "--playbook",
             "domain-infra",
             "--investigation",
@@ -561,6 +562,114 @@ fn watch_huge_interval_is_a_user_error() {
         err.contains("too large") || err.contains("interval"),
         "{err}"
     );
+}
+
+#[test]
+fn watch_rules_evaluate_and_alerts_triage_round_trip() {
+    let (_dir, config, data) = sandbox();
+    seed_case(&config, &data);
+    let paths = AppPaths::new(config.clone(), data.clone());
+    let mut store = Store::open(&paths.database()).expect("store");
+    let investigation = store
+        .find_investigation("Case")
+        .expect("lookup")
+        .expect("case");
+    let mut batch = os_int::model::EvidenceBatch::new();
+    let source = batch.add_source(os_int::model::NewSource::collected(
+        os_int::model::SourceKind::Dns,
+        "dns",
+        "DNS",
+    ));
+    batch.entity(
+        os_int::model::EntityKind::Domain,
+        "example.com",
+        Some(source),
+    );
+    store
+        .apply_batch(
+            os_int::storage::ApplyContext {
+                investigation_id: investigation.id,
+                page_id: None,
+                job_id: None,
+            },
+            &batch,
+        )
+        .expect("apply");
+    drop(store);
+
+    let added = run(
+        &config,
+        &data,
+        &[
+            "--json",
+            "watch",
+            "add",
+            "--name",
+            "domains",
+            "--severity",
+            "medium",
+            "--oql",
+            "kind = domain",
+            "--min",
+            "1",
+            "--case",
+            "Case",
+        ],
+    );
+    assert!(added.status.success(), "{}", stderr(&added));
+    let rule: serde_json::Value = serde_json::from_str(&stdout(&added)).expect("rule json");
+    assert_eq!(rule["name"], "domains");
+
+    let listed = run(
+        &config,
+        &data,
+        &["--json", "watch", "list", "--case", "Case"],
+    );
+    assert!(listed.status.success(), "{}", stderr(&listed));
+    let rules: serde_json::Value = serde_json::from_str(&stdout(&listed)).expect("list json");
+    assert_eq!(rules.as_array().expect("rules").len(), 1);
+
+    let evaluated = run(
+        &config,
+        &data,
+        &["--json", "watch", "evaluate", "--case", "Case"],
+    );
+    assert!(evaluated.status.success(), "{}", stderr(&evaluated));
+    let report: serde_json::Value =
+        serde_json::from_str(&stdout(&evaluated)).expect("evaluate json");
+    assert_eq!(report["created_alerts"], 1);
+
+    let alerts = run(
+        &config,
+        &data,
+        &[
+            "--json", "alerts", "list", "--status", "open", "--case", "Case",
+        ],
+    );
+    assert!(alerts.status.success(), "{}", stderr(&alerts));
+    let alert_rows: serde_json::Value =
+        serde_json::from_str(&stdout(&alerts)).expect("alerts json");
+    let alert_id = alert_rows[0]["id"].as_str().expect("alert id").to_string();
+
+    let triaged = run(
+        &config,
+        &data,
+        &[
+            "alerts",
+            "triage",
+            &alert_id,
+            "--status",
+            "acknowledged",
+            "--note",
+            "looking",
+            "--case",
+            "Case",
+        ],
+    );
+    assert!(triaged.status.success(), "{}", stderr(&triaged));
+
+    let verify = run(&config, &data, &["audit", "verify", "Case"]);
+    assert!(verify.status.success(), "{}", stderr(&verify));
 }
 
 #[test]

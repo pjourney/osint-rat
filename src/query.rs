@@ -16,12 +16,12 @@ use crate::model::{
     PathDirection, PatternOfLifeOptions, PatternOfLifeReport, PivotLookupReport, PivotOptions,
     PivotReport, PropertyConflict, Proposal, RefKind, SearchAroundQuery, SearchAroundResult,
     SearchItemKind, ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalQuery,
-    Timestamp, Workspace, case_overlaps, centrality_report, co_occurrence_report, common_neighbors,
-    connected_components, cross_case_overlaps, detect_communities, detect_cycles, detect_motifs,
-    detect_property_conflicts, diff_snapshot, ego_diff, evaluate_oql,
-    find_bridges_and_articulations, parse_oql, pattern_of_life_report, pivot_lookup,
-    redact_investigation, search_around, shortest_paths, snapshot_as_of, stricter_marking,
-    suggest_resolutions,
+    Timestamp, WatchCondition, WatchEvaluationReport, Workspace, case_overlaps, centrality_report,
+    co_occurrence_report, common_neighbors, connected_components, cross_case_overlaps,
+    detect_communities, detect_cycles, detect_motifs, detect_property_conflicts, diff_snapshot,
+    ego_diff, evaluate_oql, find_bridges_and_articulations, parse_oql, pattern_of_life_report,
+    pivot_lookup, redact_investigation, search_around, shortest_paths, snapshot_as_of,
+    stricter_marking, suggest_resolutions,
 };
 use crate::storage::{SearchOptions, SearchPage, Store};
 
@@ -835,6 +835,27 @@ pub fn load_all_investigations(store: &Store) -> Result<Vec<InvestigationData>> 
         cases.push(store.load_investigation(summary.investigation.id)?);
     }
     Ok(cases)
+}
+
+/// Evaluates watch rules, loading every case when a selected rule is a cross-case pivot.
+pub fn evaluate_watches_view(
+    store: &mut Store,
+    investigation_id: Uuid,
+    rule_id: Option<Uuid>,
+    auto_resolve: bool,
+) -> Result<WatchEvaluationReport> {
+    let rules = store.list_watch_rules(investigation_id)?;
+    let needs_all_cases = rules.iter().any(|rule| {
+        rule.enabled
+            && rule_id.is_none_or(|wanted| rule.id == wanted)
+            && matches!(rule.condition, WatchCondition::CrossCasePivot { .. })
+    });
+    let all_cases = if needs_all_cases {
+        load_all_investigations(store)?
+    } else {
+        Vec::new()
+    };
+    store.evaluate_watch_rules(investigation_id, rule_id, auto_resolve, &all_cases)
 }
 
 /// Cross-case entity overlaps (`os-int pivot overlaps` / `GET /v1/pivot/overlaps`).

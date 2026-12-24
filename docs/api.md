@@ -65,6 +65,12 @@ token = ""
 | `PUT` | `/v1/investigations/{id}/schema` | Validate and persist a schema JSON body (**400** on invalid definition) |
 | `DELETE` | `/v1/investigations/{id}/schema` | Clear the schema (`{ "cleared": true\|false }`) |
 | `GET` | `/v1/investigations/{id}/schema/validate?max_marking=…&as_of=…&known_at=…` | Conformance report against the stored schema (**400** if none configured / bad query) |
+| `GET` | `/v1/investigations/{id}/watches` | List declarative passive watch rules |
+| `POST` | `/v1/investigations/{id}/watches` | Create a watch rule (`name`, `severity`, `condition`, optional `enabled` / `max_marking`). Invalid OQL/bounds/empty name → **400** |
+| `DELETE` | `/v1/investigations/{id}/watches/{rule_id}` | Delete a watch rule (**404** if missing) |
+| `POST` | `/v1/investigations/{id}/watches/evaluate` | Evaluate enabled rules (`rule_id?`, `auto_resolve?`). Deterministic fingerprint dedupe; alerts are analytical |
+| `GET` | `/v1/investigations/{id}/alerts?status=open\|acknowledged\|dismissed\|resolved` | List alerts (optional status filter) |
+| `POST` | `/v1/investigations/{id}/alerts/{alert_id}/triage` | Triage an alert (`status`, optional `note`). Bad status → **400**; unknown alert → **404** |
 | `GET` | `/v1/investigations/{id}/resolutions/suggestions` | Scored merge suggestions with `evidence` + pre-merge `conflicts` (never applied; `/resolutions/suggest` is an alias) |
 | `POST` | `/v1/investigations/{id}/actions` | Propose Actions; **202** with `status: pending` |
 | `GET` | `/v1/investigations/{id}/proposals` | List proposals |

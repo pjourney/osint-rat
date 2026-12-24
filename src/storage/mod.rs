@@ -24,6 +24,7 @@ mod scale;
 mod schema;
 mod search;
 mod views;
+mod watch;
 
 use std::path::{Path, PathBuf};
 

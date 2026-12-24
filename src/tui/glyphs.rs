@@ -129,6 +129,7 @@ impl Glyphs {
             Provenance::Collected => self.collected,
             Provenance::External => self.external,
             Provenance::Analyst => self.analyst,
+            Provenance::Analytical => self.analyst,
             Provenance::Agent => self.ai,
         }
     }
