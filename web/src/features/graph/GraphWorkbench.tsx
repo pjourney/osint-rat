@@ -23,8 +23,10 @@ import type {
   GraphAsOfView,
   GraphTemporalDiffView,
   LinkPredictionReport,
+  Marking,
   MotifsReport,
   PredictedLink,
+  ProvenanceBadgeCode,
   Relationship,
   SearchAroundView,
   ShortestPathsReport,
@@ -34,7 +36,19 @@ import { entityDisplay, kindOf } from "../../lib/format";
 import { ProvenanceBadge } from "../../components/ProvenanceBadge";
 import { communityColor, GRAPH_COLORS, kindColor } from "./colors";
 import { GraphCanvas, type CanvasEdge, type CanvasNode } from "./GraphCanvas";
-import type { LayoutKind, LayoutPoint } from "./layout";
+import { GraphExportPopover } from "./GraphExportPopover";
+import {
+  buildPresentationEdges,
+  buildPresentationNodes,
+} from "./graphExport";
+import { computeLayout, type LayoutKind, type LayoutPoint } from "./layout";
+import {
+  captureGraphLens,
+  filterEntitiesByLens,
+  formatLensCaption,
+  type GraphLensSnapshot,
+} from "./lensState";
+import { PinnedLensesPopover } from "./PinnedLensesPopover";
 import {
   bridgeHighlight,
   centralityRankMap,
@@ -58,6 +72,15 @@ import {
   type TemporalWorkbenchMode,
 } from "./temporalDiff";
 
+const LENS_PROVENANCE: ProvenanceBadgeCode[] = ["COL", "EXT", "ANL", "AI"];
+const LENS_MARKINGS: Marking[] = [
+  "tlp:clear",
+  "tlp:green",
+  "tlp:amber",
+  "tlp:amber+strict",
+  "tlp:red",
+];
+
 export type SuggestedLinkAuthorRequest = {
   fromId: string;
   toId: string;
@@ -69,6 +92,8 @@ type TimeTravelPanelMode = "as-of" | "diff";
 type Props = {
   client: ApiClient;
   caseId: string;
+  caseName?: string;
+  caseMarking?: Marking;
   entities: Entity[];
   relationships: Relationship[];
   events?: CaseEvent[];
@@ -99,6 +124,8 @@ type RailTab = "controls" | "centrality" | "motifs" | "ego" | "suggested";
 export function GraphWorkbench({
   client,
   caseId,
+  caseName = "Investigation",
+  caseMarking = "unmarked",
   entities,
   relationships,
   events = [],
@@ -133,6 +160,15 @@ export function GraphWorkbench({
   const [anchorId, setAnchorId] = useState<string | null>(null);
   const [hops, setHops] = useState(2);
   const [asOf, setAsOf] = useState("");
+  const [lensSearch, setLensSearch] = useState("");
+  const [lensKinds, setLensKinds] = useState<string[]>([]);
+  const [lensProvenances, setLensProvenances] = useState<ProvenanceBadgeCode[]>([]);
+  const [lensCeiling, setLensCeiling] = useState<Marking | null>(null);
+  const [showLegend, setShowLegend] = useState(true);
+  const [showBanner, setShowBanner] = useState(true);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [lensesOpen, setLensesOpen] = useState(false);
+  const [activeLensName, setActiveLensName] = useState<string | null>(null);
 
   useEffect(() => {
     if (!initialAsOf) {
@@ -368,10 +404,103 @@ export function GraphWorkbench({
 
   const bridgeSets = useMemo(() => bridgeHighlight(bridges), [bridges]);
 
+  const lensSnapshot = useMemo(
+    () =>
+      captureGraphLens({
+        layoutMode: layoutKind,
+        searchQuery: lensSearch,
+        kindFilters: lensKinds,
+        provenanceFilters: lensProvenances,
+        tlpCeiling: lensCeiling,
+        asOf: timeTravelEnabled && timeTravelPanel === "as-of" ? asOfStamp || asOf : asOf || null,
+        diffFrom: timeTravelEnabled && timeTravelPanel === "diff" ? diffFrom : null,
+        diffTo: timeTravelEnabled && timeTravelPanel === "diff" ? diffTo : null,
+        selectedEntityIds: selectedEntityId ? [selectedEntityId] : [],
+        focusedEntityId: focusMode ? anchorId ?? selectedEntityId : selectedEntityId,
+        showLegend,
+        showBanner,
+      }),
+    [
+      anchorId,
+      asOf,
+      asOfStamp,
+      diffFrom,
+      diffTo,
+      focusMode,
+      layoutKind,
+      lensCeiling,
+      lensKinds,
+      lensProvenances,
+      lensSearch,
+      selectedEntityId,
+      showBanner,
+      showLegend,
+      timeTravelEnabled,
+      timeTravelPanel,
+    ],
+  );
+
+  const lensFilteredIds = useMemo(() => {
+    const filtered = filterEntitiesByLens(entities, lensSnapshot, kindOf);
+    return new Set(filtered.map((entity) => entity.id));
+  }, [entities, lensSnapshot]);
+
+  const availableKinds = useMemo(() => {
+    const kinds = new Set<string>();
+    for (const entity of entities) {
+      kinds.add(kindOf(entity).toLowerCase());
+    }
+    return [...kinds].sort();
+  }, [entities]);
+
+  const applyLensSnapshot = useCallback(
+    (snapshot: GraphLensSnapshot, name: string) => {
+      if (
+        snapshot.layoutMode === "force" ||
+        snapshot.layoutMode === "radial" ||
+        snapshot.layoutMode === "community"
+      ) {
+        setLayoutKind(snapshot.layoutMode);
+      }
+      setLensSearch(snapshot.searchQuery);
+      setLensKinds(snapshot.kindFilters);
+      setLensProvenances(snapshot.provenanceFilters);
+      setLensCeiling(snapshot.tlpCeiling);
+      setShowLegend(snapshot.showLegend);
+      setShowBanner(snapshot.showBanner);
+      setActiveLensName(name);
+      if (snapshot.asOf) {
+        setTimeTravelEnabled(true);
+        setTimeTravelPanel("as-of");
+        setAsOfStamp(snapshot.asOf);
+        setAsOf(snapshot.asOf);
+      }
+      if (snapshot.diffFrom || snapshot.diffTo) {
+        setTimeTravelEnabled(true);
+        setTimeTravelPanel("diff");
+        setDiffFrom(snapshot.diffFrom ?? "");
+        setDiffTo(snapshot.diffTo ?? "");
+      }
+      const focusId = snapshot.focusedEntityId ?? snapshot.selectedEntityIds[0] ?? null;
+      if (focusId) {
+        onSelectEntity(focusId);
+        if (snapshot.focusedEntityId) {
+          setAnchorId(snapshot.focusedEntityId);
+          setFocusMode(true);
+        }
+      }
+    },
+    [onSelectEntity],
+  );
+
   const canvasNodes: CanvasNode[] = useMemo(() => {
+    const passesLens = (entityId: string): boolean => lensFilteredIds.has(entityId);
     if (timeTravelEnabled) {
       return temporalMerge.nodes
         .filter((node) => {
+          if (!passesLens(node.entity.id)) {
+            return false;
+          }
           if (communityFilter === null) {
             return true;
           }
@@ -390,6 +519,9 @@ export function GraphWorkbench({
         if (!entity) {
           continue;
         }
+        if (!passesLens(entity.id)) {
+          continue;
+        }
         if (
           communityFilter !== null &&
           communityMap.get(entity.id) !== communityFilter
@@ -406,6 +538,9 @@ export function GraphWorkbench({
     }
     return entities
       .filter((entity) => {
+        if (!passesLens(entity.id)) {
+          return false;
+        }
         if (communityFilter === null) {
           return true;
         }
@@ -421,6 +556,7 @@ export function GraphWorkbench({
     entities,
     entityById,
     focusMode,
+    lensFilteredIds,
     neighborhood,
     temporalMerge.nodes,
     timeTravelEnabled,
@@ -496,6 +632,49 @@ export function GraphWorkbench({
         };
       });
   }, [canvasNodes, overlays.suggestedLinks, predictReport, selectedSuggestedKey]);
+
+  const presentationExport = useMemo(() => {
+    const layout = computeLayout({
+      kind: layoutKind,
+      nodes: canvasNodes.map((node) => ({
+        id: node.entity.id,
+        kind: kindOf(node.entity),
+        communityId: node.communityId ?? undefined,
+      })),
+      edges: canvasEdges.map((edge) => ({
+        id: edge.relationship.id,
+        from: edge.relationship.from_id,
+        to: edge.relationship.to_id,
+      })),
+      anchorId: anchorId ?? selectedEntityId,
+      width: 960,
+      height: 640,
+      iterations: 40,
+    });
+    const positions = new Map(layout.positions);
+    for (const [id, point] of pinnedPositions) {
+      positions.set(id, point);
+    }
+    const nodes = buildPresentationNodes(
+      canvasNodes.map((node) => node.entity),
+      positions,
+      kindOf,
+      entityDisplay,
+    );
+    const visible = new Set(nodes.map((node) => node.id));
+    const edges = buildPresentationEdges(
+      canvasEdges.map((edge) => edge.relationship),
+      visible,
+    );
+    return { nodes, edges };
+  }, [
+    anchorId,
+    canvasEdges,
+    canvasNodes,
+    layoutKind,
+    pinnedPositions,
+    selectedEntityId,
+  ]);
 
   const runSearchAround = useCallback(
     async (entityId: string | null) => {
@@ -887,12 +1066,172 @@ export function GraphWorkbench({
             </button>
           ))}
 
+          <div className="mx-1 h-4 w-px" style={{ background: "var(--border)" }} />
+
+          <PinnedLensesPopover
+            client={client}
+            caseId={caseId}
+            snapshot={lensSnapshot}
+            open={lensesOpen}
+            onOpenChange={(next) => {
+              setLensesOpen(next);
+              if (next) {
+                setExportOpen(false);
+              }
+            }}
+            onApply={applyLensSnapshot}
+          />
+          <GraphExportPopover
+            caseName={caseName}
+            caseMarking={caseMarking}
+            lensCaption={formatLensCaption(lensSnapshot)}
+            nodes={presentationExport.nodes}
+            edges={presentationExport.edges}
+            open={exportOpen}
+            onOpenChange={(next) => {
+              setExportOpen(next);
+              if (next) {
+                setLensesOpen(false);
+              }
+            }}
+          />
+
           <div className="ml-auto flex items-center gap-3 mono text-[10px]" style={{ color: "var(--text-faint)" }}>
+            {activeLensName && (
+              <span data-testid="graph-active-lens" style={{ color: "var(--accent)" }}>
+                Lens: {activeLensName}
+              </span>
+            )}
             <span data-testid="graph-zoom-readout">{viewport.zoom.toFixed(2)}×</span>
             <span data-testid="graph-count-readout">
               {canvasNodes.length}n / {canvasEdges.length}e
             </span>
           </div>
+        </div>
+
+        <div
+          className="flex flex-wrap items-center gap-2 border-b px-3 py-1.5"
+          style={{ borderColor: "var(--border)", background: "var(--bg-0)" }}
+          data-testid="graph-lens-filters"
+        >
+          <input
+            value={lensSearch}
+            onChange={(event) => {
+              setLensSearch(event.target.value);
+              setActiveLensName(null);
+            }}
+            placeholder="Search labels…"
+            className="rounded-[3px] border bg-transparent px-2 py-1 text-[11px]"
+            style={{ borderColor: "var(--border)", width: 140 }}
+            data-testid="graph-lens-search"
+          />
+          <select
+            className="rounded-[3px] border bg-transparent px-1.5 py-1 text-[11px]"
+            style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+            value=""
+            onChange={(event) => {
+              const kind = event.target.value;
+              if (!kind) {
+                return;
+              }
+              setLensKinds((current) =>
+                current.includes(kind)
+                  ? current.filter((item) => item !== kind)
+                  : [...current, kind].sort(),
+              );
+              setActiveLensName(null);
+            }}
+            data-testid="graph-lens-kind-add"
+          >
+            <option value="">Kind filter…</option>
+            {availableKinds.map((kind) => (
+              <option key={kind} value={kind}>
+                {kind}
+              </option>
+            ))}
+          </select>
+          {lensKinds.map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              className="rounded-[2px] border px-1.5 py-0.5 text-[10px] mono"
+              style={{ borderColor: "var(--accent)", color: "var(--accent)" }}
+              onClick={() => {
+                setLensKinds((current) => current.filter((item) => item !== kind));
+                setActiveLensName(null);
+              }}
+              data-testid={`graph-lens-kind-${kind}`}
+            >
+              {kind} ×
+            </button>
+          ))}
+          {LENS_PROVENANCE.map((code) => {
+            const active = lensProvenances.includes(code);
+            return (
+              <button
+                key={code}
+                type="button"
+                className="rounded-[2px] border px-1.5 py-0.5 text-[10px] mono"
+                style={{
+                  borderColor: active ? "var(--accent)" : "var(--border)",
+                  color: active ? "var(--accent)" : "var(--text-muted)",
+                }}
+                onClick={() => {
+                  setLensProvenances((current) =>
+                    active
+                      ? current.filter((item) => item !== code)
+                      : [...current, code].sort() as ProvenanceBadgeCode[],
+                  );
+                  setActiveLensName(null);
+                }}
+                data-testid={`graph-lens-prov-${code}`}
+              >
+                {code}
+              </button>
+            );
+          })}
+          <select
+            className="rounded-[3px] border bg-transparent px-1.5 py-1 text-[11px]"
+            style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+            value={lensCeiling ?? ""}
+            onChange={(event) => {
+              const value = event.target.value;
+              setLensCeiling(value ? (value as Marking) : null);
+              setActiveLensName(null);
+            }}
+            data-testid="graph-lens-ceiling"
+          >
+            <option value="">TLP ceiling…</option>
+            {LENS_MARKINGS.map((marking) => (
+              <option key={marking} value={marking}>
+                {marking}
+              </option>
+            ))}
+          </select>
+          <label className="flex items-center gap-1 text-[10px]" style={{ color: "var(--text-muted)" }}>
+            <input
+              type="checkbox"
+              checked={showBanner}
+              onChange={() => {
+                setShowBanner((value) => !value);
+                setActiveLensName(null);
+              }}
+              data-testid="graph-lens-banner"
+            />
+            Banner
+          </label>
+          <label className="flex items-center gap-1 text-[10px]" style={{ color: "var(--text-muted)" }}>
+            <input
+              type="checkbox"
+              checked={showLegend}
+              onChange={() => {
+                setShowLegend((value) => !value);
+                setActiveLensName(null);
+              }}
+              data-testid="graph-lens-legend"
+            />
+            Legend
+          </label>
         </div>
 
         {timeTravelEnabled && (

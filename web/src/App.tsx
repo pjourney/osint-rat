@@ -620,6 +620,8 @@ export default function App() {
               <GraphWorkbench
                 client={client}
                 caseId={activeInvestigation.id}
+                caseName={activeInvestigation.name}
+                caseMarking={activeInvestigation.marking}
                 entities={bundle.entities}
                 relationships={bundle.relationships}
                 events={bundle.events}
@@ -672,6 +674,8 @@ export default function App() {
               <TriadWorkspace
                 client={client}
                 caseId={activeInvestigation.id}
+                caseName={activeInvestigation.name}
+                caseMarking={activeInvestigation.marking}
                 entities={bundle.entities}
                 relationships={bundle.relationships}
                 events={bundle.events}
