@@ -306,6 +306,7 @@ pub fn build_dossier_360(
             "entity does not exist in this investigation",
         ));
     };
+    let focus_id = entity.id;
     let sources_by_id: HashMap<Uuid, &Source> = visible
         .sources
         .iter()
@@ -317,10 +318,10 @@ pub fn build_dossier_360(
         .map(|item| (item.id, item))
         .collect();
     let identity = build_identity(&visible, entity, &sources_by_id);
-    let properties = build_property_groups(&visible, entity.id, &sources_by_id);
+    let properties = build_property_groups(&visible, focus_id, &sources_by_id);
     let relationships = build_relationship_groups(
         &visible,
-        entity.id,
+        focus_id,
         &entities_by_id,
         &sources_by_id,
         original_marking,
@@ -334,9 +335,9 @@ pub fn build_dossier_360(
     );
     let cross_case = build_cross_case(entity, other_cases, data.investigation.id, options);
     let hypotheses = build_hypotheses(&visible, entity, original_marking);
-    let alerts = build_alerts(&visible, entity.id);
-    let merge_hits = build_merges(&visible, entity.id, merges);
-    let citation = build_citation(entity.id, &evidence);
+    let alerts = build_alerts(&visible, focus_id);
+    let merge_hits = build_merges(&visible, focus_id, merges);
+    let citation = build_citation(focus_id, &evidence);
     let visible_entities = visible_entity_summaries(&visible, original_marking);
     let case_name = if case_exceeds_ceiling {
         REDACTED_CASE_NAME.to_string()
@@ -425,9 +426,11 @@ fn retain_records_known_at(data: &mut InvestigationData, ceiling: Timestamp) {
 }
 
 fn visible_canonical_entity(data: &InvestigationData, entity_id: Uuid) -> Option<&Entity> {
+    data.entities.iter().find(|entity| entity.id == entity_id)?;
+    let canonical_id = data.canonical_id(entity_id);
     data.entities
         .iter()
-        .find(|entity| entity.id == entity_id && !data.is_absorbed(entity.id))
+        .find(|entity| entity.id == canonical_id && !data.is_absorbed(entity.id))
 }
 
 fn build_identity(
@@ -1212,7 +1215,8 @@ mod tests {
     use crate::model::{
         AdmiraltyRating, AlertStatus, Confidence, EntityKind, EntityMergeStatus, EvidenceStance,
         EvidenceWeight, Fields, HypothesisStatus, Investigation, OBJECT_MARKING_FIELD,
-        PropertyAssertion, RepointedMergeState, SourceKind, WatchSeverity,
+        PropertyAssertion, RepointedMergeState, Resolution, ResolutionStatus, SourceKind,
+        WatchSeverity,
     };
     use chrono::{TimeZone, Utc};
 
@@ -1684,5 +1688,39 @@ mod tests {
         assert!(redacted.merges.is_empty());
         let json = dossier_360_json_for_leak_check(&redacted);
         assert!(!json.contains("secret-red.example"));
+    }
+
+    #[test]
+    fn absorbed_entity_resolves_to_visible_canonical_dossier() {
+        let mut data = seeded_case();
+        let canonical_id = Uuid::from_u128(101);
+        let absorbed_id = Uuid::from_u128(102);
+        data.resolutions.push(Resolution {
+            id: Uuid::from_u128(800),
+            investigation_id: data.investigation.id,
+            seq: 1,
+            canonical_id,
+            constituent_ids: vec![canonical_id, absorbed_id],
+            status: ResolutionStatus::Active,
+            reason: "same host".into(),
+            created_by: "analyst".into(),
+            created_at: stamp(2),
+            unresolved_by: None,
+            unresolved_at: None,
+            property_writes: Vec::new(),
+            source_writes: Vec::new(),
+        });
+        let view =
+            build_dossier_360(&data, &[], &[], &options_for(absorbed_id)).expect("canonical");
+        assert_eq!(view.identity.id, canonical_id);
+        assert_eq!(view.citation.token, format!("[[entity:{canonical_id}]]"));
+        assert!(
+            view.visible_entities
+                .iter()
+                .all(|entity| entity.id != absorbed_id)
+        );
+        let missing = build_dossier_360(&data, &[], &[], &options_for(Uuid::from_u128(999)))
+            .expect_err("missing");
+        assert!(missing.is_not_found());
     }
 }

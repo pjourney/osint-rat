@@ -3,6 +3,7 @@ import type { Dossier360View } from "../../api/types";
 import {
   createInitialDossier360State,
   dossier360ExportFilename,
+  dossierSelectorOptions,
   filterEvidenceItems,
   filterRelationshipGroups,
   formatDossier360Markdown,
@@ -158,5 +159,38 @@ describe("dossier360State", () => {
     expect(formatDossier360Markdown(view)).toContain("[[entity:ent-1]]");
     expect(dossier360ExportFilename("case/1", "ent:1", "json")).toBe("dossier-360-case_1-ent_1.json");
     expect(createInitialDossier360State("ent-1").tab).toBe("properties");
+  });
+
+  it("prefers visible canonical selector rows and includes kind in the label", () => {
+    const options = dossierSelectorOptions(
+      [
+        {
+          id: "ent-absorbed",
+          investigation_id: "case-1",
+          seq: 2,
+          kind: "hostname",
+          value: "clear.example",
+          label: "",
+          notes: "",
+          provenance: "collected",
+          fields: [],
+          source_ids: [],
+          created_at: "2024-01-01T00:00:00Z",
+          updated_at: "2024-01-01T00:00:00Z",
+        },
+      ],
+      [
+        {
+          id: "ent-1",
+          kind: "domain",
+          label: "clear.example",
+          value: "clear.example",
+          marking: "tlp:clear",
+          provenance: "collected",
+          provenance_badge: "COL",
+        },
+      ],
+    );
+    expect(options).toEqual([{ id: "ent-1", label: "clear.example · domain" }]);
   });
 });

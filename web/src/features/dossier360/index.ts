@@ -8,4 +8,5 @@ export {
   formatDossier360Markdown,
   reliabilityWarning,
   resolveDossierEntityId,
+  dossierSelectorOptions,
 } from "./dossier360State";

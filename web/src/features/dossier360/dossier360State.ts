@@ -1,11 +1,14 @@
 /** Pure helpers for Entity Dossier 360 Studio. No network or storage. */
 
 import { triggerBlobDownload } from "../../api/client";
+import { entityKindLabel } from "../../api/client";
 import type {
   Dossier360EvidenceItem,
+  Dossier360Neighbor,
   Dossier360PropertyGroup,
   Dossier360RelationshipGroup,
   Dossier360View,
+  Entity,
 } from "../../api/types";
 
 export type Dossier360StudioTab =
@@ -64,6 +67,32 @@ export function resolveDossierEntityId(
     return selectedEntityId;
   }
   return visibleIds[0] ?? selectedEntityId ?? uiEntityId;
+}
+
+export type Dossier360SelectorOption = {
+  id: string;
+  label: string;
+};
+
+export function dossierSelectorLabel(label: string, value: string, kind: string): string {
+  const name = label.trim() || value.trim() || "unnamed";
+  return `${name} · ${kind}`;
+}
+
+export function dossierSelectorOptions(
+  entities: readonly Entity[],
+  visibleEntities: readonly Dossier360Neighbor[] | null,
+): Dossier360SelectorOption[] {
+  if (visibleEntities && visibleEntities.length > 0) {
+    return visibleEntities.map((entity) => ({
+      id: entity.id,
+      label: dossierSelectorLabel(entity.label, entity.value, entity.kind),
+    }));
+  }
+  return entities.map((entity) => ({
+    id: entity.id,
+    label: dossierSelectorLabel(entity.label, entity.value, entityKindLabel(entity.kind)),
+  }));
 }
 
 export function reliabilityWarning(posture: string): string | null {

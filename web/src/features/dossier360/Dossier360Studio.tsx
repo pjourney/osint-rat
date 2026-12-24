@@ -14,6 +14,7 @@ import {
   formatDossier360Json,
   formatDossier360Markdown,
   patchDossier360State,
+  dossierSelectorOptions,
   reliabilityWarning,
   resolveDossierEntityId,
   uniqueCollectors,
@@ -76,8 +77,12 @@ export function Dossier360Studio({
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const visibleIds = useMemo(() => entities.map((entity) => entity.id), [entities]);
-  const focusId = resolveDossierEntityId(selectedEntityId, ui.selectedEntityId, visibleIds);
+  const selectorOptions = useMemo(
+    () => dossierSelectorOptions(entities, studio?.visible_entities ?? null),
+    [entities, studio],
+  );
+  const requestIds = useMemo(() => entities.map((entity) => entity.id), [entities]);
+  const focusId = resolveDossierEntityId(selectedEntityId, ui.selectedEntityId, requestIds);
 
   const patch = useCallback((partial: Partial<Dossier360UiState>) => {
     setUi((current) => patchDossier360State(current, partial));
@@ -103,13 +108,26 @@ export function Dossier360Studio({
         knownAt: knownAt.trim() || undefined,
       });
       setStudio(next);
+      const requestedStillVisible = next.visible_entities.some((entity) => entity.id === focusId);
+      if (
+        next.identity.id !== focusId &&
+        next.visible_entities.length > 0 &&
+        !requestedStillVisible
+      ) {
+        patch({ selectedEntityId: next.identity.id });
+        onSelectEntity(next.identity.id);
+      }
     } catch (err) {
       setStudio(null);
       setError(err instanceof Error ? err.message : "failed to load dossier 360");
     } finally {
       setBusy(false);
     }
-  }, [asOf, caseId, caseMarking, client, focusId, knownAt]);
+  }, [asOf, caseId, caseMarking, client, focusId, knownAt, onSelectEntity, patch]);
+
+  useEffect(() => {
+    setCopied(false);
+  }, [focusId]);
 
   useEffect(() => {
     void reload();
@@ -158,9 +176,9 @@ export function Dossier360Studio({
           }}
           data-testid="dossier360-entity-selector"
         >
-          {entities.map((entity) => (
-            <option key={entity.id} value={entity.id}>
-              {entity.label || entity.value}
+          {selectorOptions.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
             </option>
           ))}
         </select>
