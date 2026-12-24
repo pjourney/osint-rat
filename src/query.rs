@@ -68,6 +68,10 @@ pub use crate::model::{
     MAX_BULK_TRIAGE_PAYLOAD_BYTES, mark_bulk_triage_applied, plan_bulk_triage,
     validate_bulk_triage_request,
 };
+pub use crate::model::{
+    RelationshipStudioError, RelationshipStudioSpec, RelationshipStudioView,
+    build_relationship_studio, validate_relationship_studio_spec,
+};
 use crate::model::{enforce_archive_payload_cap, provenance_breakdown};
 use crate::storage::{
     DEFAULT_GLOBAL_SEARCH_LIMIT, MAX_GLOBAL_SEARCH_LIMIT, NewFinding, NewPage, PLAYBOOK_AGENT_NAME,
@@ -1884,6 +1888,23 @@ pub fn health_studio_view(
 
 /// True when a health-studio error should be mapped to HTTP 404.
 pub fn health_studio_error_is_not_found(error: &HealthStudioError) -> bool {
+    error.is_not_found()
+}
+
+/// Read-only relationship and link intelligence matrix. Never writes SQLite.
+///
+/// Applies marking-ceiling redaction before bi-temporal filtering so hidden
+/// edges or endpoint labels cannot leak into counts, heatmaps, or search.
+pub fn relationship_studio_view(
+    data: &InvestigationData,
+    spec: &RelationshipStudioSpec,
+    reference_time: crate::model::Timestamp,
+) -> Result<RelationshipStudioView, RelationshipStudioError> {
+    crate::model::build_relationship_studio(data, spec, reference_time)
+}
+
+/// True when a relationship-studio error should be mapped to HTTP 404.
+pub fn relationship_studio_error_is_not_found(error: &RelationshipStudioError) -> bool {
     error.is_not_found()
 }
 
