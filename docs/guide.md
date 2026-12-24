@@ -513,6 +513,8 @@ Built-in collectors stay **passive-only**. Tools marked `active` are refused. Ne
 
 Declarative rules evaluate local case data only. Evaluation never runs collectors, never shells out, never auto-merges entities, and never silently changes collected facts. Fired alerts are `Provenance::Analytical` (`ANL`) with deterministic fingerprints so a second `evaluate` does not spam duplicates.
 
+In the embedded UI, **Governance → Watchlists & Alerts** is the Passive Watchlist & Alert Triage Studio (`web/src/features/watches/`): KPI strip, priority triage queue, rule builder with enable/disable, and one-click evaluate. Mission Control case cards with triggered watches deep-link straight into that tab.
+
 ```bash
 os-int watch add --name "domains" --severity medium --oql 'kind = domain' --min 1 --case "Example Corp"
 os-int watch add --name "bridges" --severity high --bridges --min 1 --case "Example Corp"

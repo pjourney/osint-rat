@@ -379,7 +379,20 @@ function CaseCard({
           <Badge label={`${summary.open_conflict_count} conflicts`} tone="danger" />
         )}
         {summary.triggered_watch_count > 0 && (
-          <Badge label={`${summary.triggered_watch_count} watches`} tone="warn" />
+          <button
+            type="button"
+            className="rounded-[2px] border px-1.5 py-0.5 text-[9px] uppercase tracking-wider"
+            style={{ color: "var(--warn)", borderColor: "var(--warn)" }}
+            onClick={() =>
+              onOpenCase(summary.investigation_id, {
+                kind: "governance",
+                tab: "watchlists",
+              })
+            }
+            data-testid={`mission-open-watches-${summary.investigation_id}`}
+          >
+            {summary.triggered_watch_count} watches
+          </button>
         )}
         {summary.schema_violation_count > 0 && (
           <Badge label={`${summary.schema_violation_count} schema`} tone="danger" />
@@ -408,6 +421,16 @@ function CaseCard({
             onOpenCase(summary.investigation_id, { kind: "view", view: "governance" })
           }
           testId={`mission-open-governance-${summary.investigation_id}`}
+        />
+        <DeepLink
+          label="Watches"
+          onClick={() =>
+            onOpenCase(summary.investigation_id, {
+              kind: "governance",
+              tab: "watchlists",
+            })
+          }
+          testId={`mission-open-watchlists-${summary.investigation_id}`}
         />
         <DeepLink
           label="Ingest"

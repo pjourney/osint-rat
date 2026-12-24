@@ -94,10 +94,11 @@ token = ""
 | `GET` | `/v1/investigations/{id}/schema/conformance?max_marking=…&as_of=…&known_at=…` | Schema Studio report (`total_checked`, `compliant_count`, `violation_count`, `conformance_pct`, `by_kind`, enriched `violations`). Empty 100% report when no schema is configured |
 | `GET` | `/v1/investigations/{id}/watches` | List declarative passive watch rules |
 | `POST` | `/v1/investigations/{id}/watches` | Create a watch rule (`name`, `severity`, `condition`, optional `enabled` / `max_marking`). Invalid OQL/bounds/empty name → **400** |
+| `PATCH` | `/v1/investigations/{id}/watches/{rule_id}` | Update/toggle a watch rule (`name?`, `severity?`, `condition?`, `enabled?`, `max_marking?`). At least one field required; empty/`null`/`none`/`clear` marking clears the ceiling. Audits `watch_rule_updated`. Empty body → **400**; missing → **404** |
 | `DELETE` | `/v1/investigations/{id}/watches/{rule_id}` | Delete a watch rule (**404** if missing) |
-| `POST` | `/v1/investigations/{id}/watches/evaluate` | Evaluate enabled rules (`rule_id?`, `auto_resolve?`). Deterministic fingerprint dedupe; alerts are analytical |
+| `POST` | `/v1/investigations/{id}/watches/evaluate` | Evaluate enabled rules against stored ontology only (`rule_id?`, `auto_resolve?`). Never collectors/probes/shell. Deterministic fingerprint dedupe; alerts are analytical |
 | `GET` | `/v1/investigations/{id}/alerts?status=open\|acknowledged\|dismissed\|resolved` | List alerts (optional status filter) |
-| `POST` | `/v1/investigations/{id}/alerts/{alert_id}/triage` | Triage an alert (`status`, optional `note`). Bad status → **400**; unknown alert → **404** |
+| `POST` | `/v1/investigations/{id}/alerts/{alert_id}/triage` | Triage an alert (`status` = acknowledged\|dismissed\|resolved, optional `note`/rationale). Audits `alert_triaged`. Bad status → **400**; unknown alert → **404** |
 | `GET` | `/v1/investigations/{id}/resolutions/suggestions` | Scored merge suggestions with `evidence` + pre-merge `conflicts` (never applied; `/resolutions/suggest` is an alias) |
 | `POST` | `/v1/investigations/{id}/resolutions/merge` | **Human-confirmed** merge (`entity_ids`, `canonical_id`, optional `reason`). Audited; never auto-invoked. Also writes V17 `entity_merges` ledger rows. Bad set / unknown entity → **400**/**404**; reader → **403** |
 | `GET` | `/v1/investigations/{id}/resolutions/merges` | Immutable merge ledger (newest first; enriched with `status`, survivor chip, `actor` / `created_at`). Alias of `GET …/merges` |

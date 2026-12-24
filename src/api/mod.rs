@@ -353,7 +353,7 @@ pub fn router_with_ui(
         )
         .route(
             "/v1/investigations/{id}/watches/{rule_id}",
-            delete(delete_watch_handler),
+            patch(update_watch_handler).delete(delete_watch_handler),
         )
         .route("/v1/investigations/{id}/alerts", get(list_alerts_handler))
         .route(
@@ -2654,6 +2654,16 @@ fn default_watch_enabled() -> bool {
 }
 
 #[derive(Debug, Deserialize)]
+struct UpdateWatchBody {
+    name: Option<String>,
+    severity: Option<String>,
+    condition: Option<WatchCondition>,
+    enabled: Option<bool>,
+    /// When present: empty / `null` / `none` / `clear` clears the ceiling; otherwise sets it.
+    max_marking: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct EvaluateWatchesBody {
     rule_id: Option<Uuid>,
     #[serde(default)]
@@ -2722,6 +2732,64 @@ async fn add_watch_handler(
         )
         .map_err(map_watch_store_error)?;
     Ok((StatusCode::OK, Json(rule)))
+}
+
+async fn update_watch_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, rule_id)): Path<(String, String)>,
+    body: Result<Json<UpdateWatchBody>, JsonRejection>,
+) -> ApiResult<Json<WatchRule>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let rule_id = parse_uuid_path(&rule_id, "rule id")?;
+    let severity = match body.severity.as_deref() {
+        None => None,
+        Some(raw) => Some(
+            WatchSeverity::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    if let Some(condition) = &body.condition {
+        condition
+            .validate()
+            .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    }
+    let max_marking = match body.max_marking.as_deref() {
+        None => None,
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty()
+                || trimmed.eq_ignore_ascii_case("null")
+                || trimmed.eq_ignore_ascii_case("none")
+                || trimmed.eq_ignore_ascii_case("clear")
+            {
+                Some(None)
+            } else {
+                Some(Some(Marking::parse(trimmed).map_err(|error| {
+                    ApiError::bad_request(color_eyre::eyre::eyre!(error))
+                })?))
+            }
+        }
+    };
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let rule = store
+        .update_watch_rule(
+            investigation.id,
+            rule_id,
+            crate::storage::WatchRuleUpdate {
+                name: body.name,
+                severity,
+                condition: body.condition,
+                enabled: body.enabled,
+                max_marking,
+            },
+        )
+        .map_err(map_watch_store_error)?;
+    Ok(Json(rule))
 }
 
 async fn delete_watch_handler(
@@ -7195,6 +7263,36 @@ mod tests {
         let listed_body: serde_json::Value =
             serde_json::from_slice(&listed.bytes().await.expect("bytes")).expect("json");
         assert_eq!(listed_body["watches"].as_array().expect("watches").len(), 1);
+        let toggled = client
+            .patch(format!("{base}/v1/investigations/{id}/watches/{rule_id}"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"enabled":false}"#)
+            .send()
+            .await
+            .expect("toggle");
+        assert_eq!(toggled.status(), reqwest::StatusCode::OK);
+        let toggled_body: serde_json::Value =
+            serde_json::from_slice(&toggled.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(toggled_body["enabled"], false);
+        let retoggled = client
+            .patch(format!("{base}/v1/investigations/{id}/watches/{rule_id}"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"enabled":true}"#)
+            .send()
+            .await
+            .expect("retoggle");
+        assert_eq!(retoggled.status(), reqwest::StatusCode::OK);
+        let empty_patch = client
+            .patch(format!("{base}/v1/investigations/{id}/watches/{rule_id}"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body("{}")
+            .send()
+            .await
+            .expect("empty patch");
+        assert_eq!(empty_patch.status(), reqwest::StatusCode::BAD_REQUEST);
         let evaluated = client
             .post(format!("{base}/v1/investigations/{id}/watches/evaluate"))
             .header("Authorization", "Bearer secret-token")
@@ -7207,6 +7305,19 @@ mod tests {
         let evaluated_body: serde_json::Value =
             serde_json::from_slice(&evaluated.bytes().await.expect("bytes")).expect("json");
         assert_eq!(evaluated_body["created_alerts"], 1);
+        let reevaluated = client
+            .post(format!("{base}/v1/investigations/{id}/watches/evaluate"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body("{}")
+            .send()
+            .await
+            .expect("reevaluate");
+        assert_eq!(reevaluated.status(), reqwest::StatusCode::OK);
+        let reevaluated_body: serde_json::Value =
+            serde_json::from_slice(&reevaluated.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(reevaluated_body["created_alerts"], 0);
+        assert_eq!(reevaluated_body["deduped_alerts"], 1);
         let alerts = client
             .get(format!("{base}/v1/investigations/{id}/alerts?status=open"))
             .header("Authorization", "Bearer secret-token")
@@ -7231,6 +7342,40 @@ mod tests {
             .await
             .expect("triage");
         assert_eq!(triaged.status(), reqwest::StatusCode::OK);
+        let triaged_body: serde_json::Value =
+            serde_json::from_slice(&triaged.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(triaged_body["status"], "acknowledged");
+        assert_eq!(triaged_body["triage_note"], "looking");
+        let resolved = client
+            .post(format!(
+                "{base}/v1/investigations/{id}/alerts/{alert_id}/triage"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"status":"resolved","note":"closed"}"#)
+            .send()
+            .await
+            .expect("resolve");
+        assert_eq!(resolved.status(), reqwest::StatusCode::OK);
+        let audit = client
+            .get(format!("{base}/v1/investigations/{id}/audit"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("audit");
+        assert_eq!(audit.status(), reqwest::StatusCode::OK);
+        let audit_body: serde_json::Value =
+            serde_json::from_slice(&audit.bytes().await.expect("bytes")).expect("json");
+        let kinds: Vec<&str> = audit_body["audit"]
+            .as_array()
+            .expect("audit")
+            .iter()
+            .filter_map(|entry| entry["kind"].as_str())
+            .collect();
+        assert!(kinds.contains(&"watch_rule_created"));
+        assert!(kinds.contains(&"watch_rule_updated"));
+        assert!(kinds.contains(&"alert_triggered"));
+        assert!(kinds.contains(&"alert_triaged"));
         let missing_rule_resp = client
             .delete(format!(
                 "{base}/v1/investigations/{id}/watches/{missing_rule}"

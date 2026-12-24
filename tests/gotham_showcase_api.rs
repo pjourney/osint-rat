@@ -549,3 +549,167 @@ async fn gotham_showcase_ui_api_smoke_suite() {
     let html = spa.text().await.expect("html");
     assert!(!html.trim().is_empty());
 }
+
+#[tokio::test]
+async fn gotham_showcase_watch_alert_triage_lifecycle() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let token = "gotham-watch-token";
+    let (store, case_id) = import_showcase_store(directory.path());
+    let router = router_with_ui(
+        store,
+        token,
+        "127.0.0.1".into(),
+        Some(case_id.clone()),
+        true,
+    );
+    let base = spawn_router(router).await;
+    let client = reqwest::Client::new();
+    let case = case_id.as_str();
+
+    let created = client
+        .post(format!("{base}/v1/investigations/{case}/watches"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            r#"{"name":"showcase-domains","severity":"high","condition":{"type":"oql_match_count","query":"kind = domain","min_matches":1},"enabled":true}"#,
+        )
+        .send()
+        .await
+        .expect("create watch");
+    assert_eq!(created.status(), reqwest::StatusCode::OK);
+    let created_body: serde_json::Value =
+        serde_json::from_slice(&created.bytes().await.expect("bytes")).expect("json");
+    let rule_id = created_body["id"].as_str().expect("rule id").to_string();
+
+    let toggled = client
+        .patch(format!("{base}/v1/investigations/{case}/watches/{rule_id}"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(r#"{"enabled":false}"#)
+        .send()
+        .await
+        .expect("disable");
+    assert_eq!(toggled.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&toggled.bytes().await.expect("bytes"))
+            .expect("json")["enabled"],
+        false
+    );
+    let enabled = client
+        .patch(format!("{base}/v1/investigations/{case}/watches/{rule_id}"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(r#"{"enabled":true}"#)
+        .send()
+        .await
+        .expect("enable");
+    assert_eq!(enabled.status(), reqwest::StatusCode::OK);
+
+    let evaluated = client
+        .post(format!("{base}/v1/investigations/{case}/watches/evaluate"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body("{}")
+        .send()
+        .await
+        .expect("evaluate");
+    assert_eq!(evaluated.status(), reqwest::StatusCode::OK);
+    let evaluated_body: serde_json::Value =
+        serde_json::from_slice(&evaluated.bytes().await.expect("bytes")).expect("json");
+    assert!(
+        evaluated_body["created_alerts"].as_u64().unwrap_or(0) >= 1,
+        "{evaluated_body}"
+    );
+    let reevaluated = client
+        .post(format!("{base}/v1/investigations/{case}/watches/evaluate"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body("{}")
+        .send()
+        .await
+        .expect("reevaluate");
+    assert_eq!(reevaluated.status(), reqwest::StatusCode::OK);
+    let reevaluated_body: serde_json::Value =
+        serde_json::from_slice(&reevaluated.bytes().await.expect("bytes")).expect("json");
+    assert_eq!(reevaluated_body["created_alerts"], 0);
+    assert!(
+        reevaluated_body["deduped_alerts"].as_u64().unwrap_or(0) >= 1,
+        "{reevaluated_body}"
+    );
+
+    let alerts = client
+        .get(format!(
+            "{base}/v1/investigations/{case}/alerts?status=open"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .send()
+        .await
+        .expect("alerts");
+    assert_eq!(alerts.status(), reqwest::StatusCode::OK);
+    let alerts_body: serde_json::Value =
+        serde_json::from_slice(&alerts.bytes().await.expect("bytes")).expect("json");
+    let alert_id = alerts_body["alerts"]
+        .as_array()
+        .expect("alerts")
+        .iter()
+        .find(|alert| alert["rule_id"].as_str() == Some(rule_id.as_str()))
+        .and_then(|alert| alert["id"].as_str())
+        .expect("showcase-domains alert")
+        .to_string();
+
+    let triaged = client
+        .post(format!(
+            "{base}/v1/investigations/{case}/alerts/{alert_id}/triage"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(r#"{"status":"acknowledged","note":"gotham triage"}"#)
+        .send()
+        .await
+        .expect("triage");
+    assert_eq!(triaged.status(), reqwest::StatusCode::OK);
+    let triaged_body: serde_json::Value =
+        serde_json::from_slice(&triaged.bytes().await.expect("bytes")).expect("json");
+    assert_eq!(triaged_body["status"], "acknowledged");
+    assert_eq!(triaged_body["triage_note"], "gotham triage");
+
+    let resolved = client
+        .post(format!(
+            "{base}/v1/investigations/{case}/alerts/{alert_id}/triage"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(r#"{"status":"resolved","note":"closed after review"}"#)
+        .send()
+        .await
+        .expect("resolve");
+    assert_eq!(resolved.status(), reqwest::StatusCode::OK);
+
+    let audit = client
+        .get(format!("{base}/v1/investigations/{case}/audit"))
+        .header("Authorization", format!("Bearer {token}"))
+        .send()
+        .await
+        .expect("audit");
+    assert_eq!(audit.status(), reqwest::StatusCode::OK);
+    let audit_body: serde_json::Value =
+        serde_json::from_slice(&audit.bytes().await.expect("bytes")).expect("json");
+    let kinds: Vec<&str> = audit_body["audit"]
+        .as_array()
+        .expect("audit")
+        .iter()
+        .filter_map(|entry| entry["kind"].as_str())
+        .collect();
+    assert!(kinds.contains(&"watch_rule_created"));
+    assert!(kinds.contains(&"watch_rule_updated"));
+    assert!(kinds.contains(&"alert_triggered"));
+    assert!(kinds.contains(&"alert_triaged"));
+
+    let deleted = client
+        .delete(format!("{base}/v1/investigations/{case}/watches/{rule_id}"))
+        .header("Authorization", format!("Bearer {token}"))
+        .send()
+        .await
+        .expect("delete");
+    assert_eq!(deleted.status(), reqwest::StatusCode::OK);
+}

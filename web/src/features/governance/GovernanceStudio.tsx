@@ -5,9 +5,9 @@ import { CustodyReleasePanel } from "../custody";
 import { IngestStudioPanel } from "../ingest/IngestStudioPanel";
 import { MergeLedgerPanel } from "../merges";
 import { SchemaStudioPanel } from "../schema/SchemaStudioPanel";
+import { WatchTriagePanel } from "../watches";
 import { ReleaseTab } from "./ReleaseTab";
 import { ResolutionTab } from "./ResolutionTab";
-import { WatchlistsTab } from "./WatchlistsTab";
 
 type Props = {
   client: ApiClient;
@@ -90,7 +90,7 @@ export function GovernanceStudio({
         </div>
       </header>
       {tab === "watchlists" && (
-        <WatchlistsTab
+        <WatchTriagePanel
           client={client}
           caseId={caseId}
           caseMarking={caseMarking}

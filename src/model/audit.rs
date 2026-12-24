@@ -42,6 +42,7 @@ pub enum AuditKind {
     OntologySchemaCleared,
     ReleaseSigned,
     WatchRuleCreated,
+    WatchRuleUpdated,
     WatchRuleDeleted,
     AlertTriggered,
     AlertTriaged,
@@ -86,6 +87,7 @@ impl AuditKind {
             AuditKind::OntologySchemaCleared => "ontology_schema_cleared",
             AuditKind::ReleaseSigned => "release_signed",
             AuditKind::WatchRuleCreated => "watch_rule_created",
+            AuditKind::WatchRuleUpdated => "watch_rule_updated",
             AuditKind::WatchRuleDeleted => "watch_rule_deleted",
             AuditKind::AlertTriggered => "alert_triggered",
             AuditKind::AlertTriaged => "alert_triaged",
@@ -129,6 +131,9 @@ impl AuditKind {
             "release_signed" | "release" => Ok(AuditKind::ReleaseSigned),
             "watch_rule_created" | "watch_created" | "watch_rule_create" => {
                 Ok(AuditKind::WatchRuleCreated)
+            }
+            "watch_rule_updated" | "watch_updated" | "watch_rule_update" => {
+                Ok(AuditKind::WatchRuleUpdated)
             }
             "watch_rule_deleted" | "watch_deleted" | "watch_rule_delete" => {
                 Ok(AuditKind::WatchRuleDeleted)
@@ -177,6 +182,7 @@ impl AuditKind {
             AuditKind::OntologySchemaCleared => "ontology schema cleared",
             AuditKind::ReleaseSigned => "release signed",
             AuditKind::WatchRuleCreated => "watch rule created",
+            AuditKind::WatchRuleUpdated => "watch rule updated",
             AuditKind::WatchRuleDeleted => "watch rule deleted",
             AuditKind::AlertTriggered => "alert triggered",
             AuditKind::AlertTriaged => "alert triaged",
@@ -409,6 +415,7 @@ mod tests {
             AuditKind::Export,
             AuditKind::MarkingChanged,
             AuditKind::WatchRuleCreated,
+            AuditKind::WatchRuleUpdated,
             AuditKind::WatchRuleDeleted,
             AuditKind::AlertTriggered,
             AuditKind::AlertTriaged,

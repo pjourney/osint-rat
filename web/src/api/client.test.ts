@@ -679,8 +679,13 @@ describe("ApiClient", () => {
     });
     const client = new ApiClient({ token: "secret", fetchImpl: fetchImpl as unknown as typeof fetch });
     await client.listWatches("case");
+    await client.updateWatch("case", "rule-1", { enabled: false });
     await client.evaluateWatches("case", { auto_resolve: true });
     await client.listAlerts("case", { status: "open" });
+    await client.triageAlert("case", "alert-1", {
+      status: "acknowledged",
+      note: "looking",
+    });
     await client.listResolutionSuggestions("case");
     await client.mergeResolution("case", {
       entity_ids: ["e1", "e2"],
@@ -712,6 +717,13 @@ describe("ApiClient", () => {
       expect.objectContaining({ method: "GET" }),
     );
     expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/watches/rule-1",
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ enabled: false }),
+      }),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
       "/v1/investigations/case/watches/evaluate",
       expect.objectContaining({
         method: "POST",
@@ -721,6 +733,13 @@ describe("ApiClient", () => {
     expect(fetchImpl).toHaveBeenCalledWith(
       "/v1/investigations/case/alerts?status=open",
       expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/alerts/alert-1/triage",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ status: "acknowledged", note: "looking" }),
+      }),
     );
     expect(fetchImpl).toHaveBeenCalledWith(
       "/v1/investigations/case/resolutions/merge",
