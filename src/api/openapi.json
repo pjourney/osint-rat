@@ -534,6 +534,24 @@
         }
       }
     },
+    "/v1/investigations/{id}/geo/studio": {
+      "get": {
+        "summary": "Geo Map Studio (points, clusters, arcs, infrastructure rollups)",
+        "description": "Read-only. Applies optional as_of then max_marking redaction, then builds mapped points, haversine co-location clusters, relationship arcs, country/ASN/CIDR rollups, and a GeoJSON FeatureCollection. Default radius_km=50; finite values outside [1, 2000] return 400. Existing /geo stays backward-compatible. No schema bump.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" }, "description": "TLP ceiling applied before assembly" },
+          { "name": "as_of", "in": "query", "schema": { "type": "string" }, "description": "Bi-temporal RFC3339 snapshot timestamp" },
+          { "name": "radius_km", "in": "query", "schema": { "type": "number" }, "description": "Co-location radius in kilometres (default 50, range 1..=2000)" }
+        ],
+        "responses": {
+          "200": { "description": "Deterministic GeoStudioView" },
+          "400": { "description": "Invalid radius_km, max_marking, or as_of" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
     "/v1/investigations/{id}/snapshots": {
       "get": {
         "summary": "List passive collector run snapshots for a case",

@@ -96,6 +96,7 @@ import type {
   Confidence,
   Provenance,
   GeoView,
+  GeoStudioView,
   DossierRequest,
   DossierExportRequest,
   IntelligenceDossierView,
@@ -436,6 +437,26 @@ export class ApiClient {
 
   async getGeo(id: string): Promise<GeoView> {
     return this.getJson<GeoView>(`/v1/investigations/${encodeURIComponent(id)}/geo`);
+  }
+
+  async getGeoStudio(
+    id: string,
+    options: { maxMarking?: Marking; asOf?: string; radiusKm?: number } = {},
+  ): Promise<GeoStudioView> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.radiusKm !== undefined) {
+      params.set("radius_km", String(options.radiusKm));
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<GeoStudioView>(
+      `/v1/investigations/${encodeURIComponent(id)}/geo/studio${suffix}`,
+    );
   }
 
   async listAudit(id: string): Promise<AuditListResponse> {

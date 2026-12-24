@@ -636,6 +636,7 @@ pub struct GeoJsonGeometry {
 #[serde(untagged)]
 pub enum GeoJsonCoordinates {
     Point([f64; 2]),
+    LineString(Vec<[f64; 2]>),
     Polygon(Vec<Vec<[f64; 2]>>),
 }
 

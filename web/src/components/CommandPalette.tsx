@@ -30,7 +30,7 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "timeline", label: "Open Chronological Timeline", hint: "events · findings" },
   { id: "audit", label: "Open Audit & Custody Log", hint: "hash chain" },
   { id: "graph", label: "Switch to Graph Workbench", hint: "link analysis" },
-  { id: "map", label: "Open Geospatial Map", hint: "offline · haversine" },
+  { id: "map", label: "Open Geo Map Studio", hint: "offline · clusters · infrastructure" },
   { id: "ach", label: "Open ACH Studio", hint: "ACH matrix & Admiralty corroboration" },
   { id: "oql", label: "Open OQL Studio", hint: "query · highlight · views" },
   { id: "intel", label: "Open Pattern-of-Life & Pivot", hint: "analytics" },

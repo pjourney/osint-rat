@@ -1943,6 +1943,13 @@ pub fn geo_view(data: &InvestigationData) -> crate::model::GeoView {
     crate::model::build_geo_view(data)
 }
 
+/// Geospatial & Infrastructure Map Studio (`GET …/geo/studio`). Pure; no SQLite.
+///
+/// Callers must apply `as_of` and marking-ceiling redaction before invoking.
+pub fn geo_studio_view(data: &InvestigationData, radius_km: f64) -> crate::model::GeoStudioView {
+    crate::model::build_geo_studio(data, radius_km)
+}
+
 /// Runs schema conformance and returns the Schema Studio report shape.
 ///
 /// When `schema` is `None`, returns an empty 100% report (no custom schema configured).

@@ -27,6 +27,7 @@ pub mod event;
 pub mod finding;
 pub mod fts;
 pub mod geo;
+pub mod geo_studio;
 pub mod graph;
 pub mod graph_intel;
 pub mod hypothesis;
@@ -139,6 +140,12 @@ pub use geo::{
     geojson_collection, haversine_km, nearby_entities, normalize_country, parse_ip,
     parse_lat_lon_pair, parse_latitude, parse_latitude_json, parse_longitude, parse_longitude_json,
     point_from_fields,
+};
+pub use geo_studio::{
+    DEFAULT_GEO_STUDIO_RADIUS_KM, GeoStudioArc, GeoStudioCluster, GeoStudioError, GeoStudioPoint,
+    GeoStudioRollup, GeoStudioView, MAX_GEO_STUDIO_RADIUS_KM, MIN_GEO_STUDIO_RADIUS_KM,
+    build_geo_studio, materialize_geo_studio_as_of, parse_geo_studio_radius_km,
+    validate_geo_studio_radius_km,
 };
 pub use graph::{
     DEFAULT_EDGE_CAP, DEFAULT_GRAPH_HOPS, DEFAULT_NODE_CAP, DEFAULT_SEARCH_HOPS, FacetAxis,

@@ -1,4 +1,4 @@
-export { GeoMapView } from "./GeoMapView";
+export { GeoMapStudio } from "./GeoMapStudio";
 export {
   createDefaultGeoFilters,
   filterGeoArcs,

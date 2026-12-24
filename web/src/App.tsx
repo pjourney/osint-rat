@@ -41,7 +41,7 @@ import { PlaybookStudio } from "./features/playbooks";
 import { DossierComposer } from "./features/dossier";
 import { BriefingStudioView } from "./features/briefing";
 import { GovernanceStudio } from "./features/governance";
-import { GeoMapView } from "./features/geo";
+import { GeoMapStudio } from "./features/geo";
 import { GraphWorkbench } from "./features/graph";
 import type { OverlayFlags } from "./features/graph";
 import { IntelWorkbench } from "./features/intel";
@@ -680,9 +680,10 @@ export default function App() {
               />
             )}
             {activeInvestigation && view === "map" && (
-              <GeoMapView
+              <GeoMapStudio
                 client={client}
                 caseId={activeInvestigation.id}
+                caseMarking={activeInvestigation.marking}
                 onOpenInspector={(entityId) => {
                   setSelectedEntityId(entityId);
                 }}

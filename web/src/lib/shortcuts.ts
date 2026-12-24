@@ -83,7 +83,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: "g c", description: "Mission Control (Operations Portfolio)" },
       { keys: "g t", description: "Triad (Graph · Map · Timeline)" },
       { keys: "g g", description: "Graph Workbench" },
-      { keys: "g m", description: "Geospatial Map" },
+      { keys: "g m", description: "Geo Map Studio" },
       { keys: "g l", description: "Timeline" },
       { keys: "g e", description: "Ontology / Entities" },
       { keys: "g a", description: "ACH Studio" },
