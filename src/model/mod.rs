@@ -56,6 +56,7 @@ pub mod playbook;
 pub mod playbook_studio;
 pub mod portfolio;
 pub mod proposal_studio;
+pub mod query_builder;
 pub mod redaction;
 pub mod relationship;
 pub mod resolution;
@@ -308,6 +309,12 @@ pub use proposal_studio::{
     ProposalStudioCard, ProposalStudioKind, ProposalStudioKpis, ProposalStudioOptions,
     ProposalStudioStatusFilter, ProposalStudioView, build_proposal_studio, parse_min_confidence,
     validate_batch_decide,
+};
+pub use query_builder::{
+    DEFAULT_VISUAL_QUERY_LIMIT, FacetBucket, MAX_TOP_PREDICATES, MAX_VISUAL_QUERY_LIMIT,
+    MAX_VISUAL_QUERY_PAYLOAD_BYTES, MIN_VISUAL_QUERY_LIMIT, VisualQueryError, VisualQueryFacets,
+    VisualQueryRequest, VisualQueryResultView, VisualQueryRow, VisualQuerySpec, VisualQueryTarget,
+    compile_visual_query_oql, escape_oql_string, run_visual_query, validate_visual_query_spec,
 };
 pub use redaction::{
     RedactionCounts, RedactionManifest, effective_marking, marking_from_fields,

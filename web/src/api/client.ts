@@ -84,6 +84,8 @@ import type {
   ViewsStudioPreview,
   ViewsStudioView,
   LineageStudioView,
+  VisualQueryResultView,
+  VisualQuerySpec,
   WorkbenchLayoutsView,
   SchemaValidationReport,
   GlobalSearchPage,
@@ -1205,6 +1207,19 @@ export class ApiClient {
     const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<CorroborationReport>(
       `/v1/investigations/${encodeURIComponent(id)}/corroboration${suffix}`,
+    );
+  }
+
+  async runVisualQuery(
+    id: string,
+    spec: VisualQuerySpec,
+    signal?: AbortSignal,
+  ): Promise<VisualQueryResultView> {
+    return this.sendJson<VisualQueryResultView>(
+      `/v1/investigations/${encodeURIComponent(id)}/query-builder/run`,
+      "POST",
+      spec,
+      signal,
     );
   }
 

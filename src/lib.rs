@@ -61,6 +61,7 @@ pub mod ingest;
 pub mod jobs;
 pub mod logging;
 pub mod model;
+pub mod oql;
 pub mod paths;
 pub mod playbook;
 pub mod query;

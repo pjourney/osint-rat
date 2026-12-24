@@ -39,29 +39,30 @@ use crate::model::{
     LineageStudioOptions, LineageStudioView, LinkPredictOptions, LinkPredictRankBy,
     MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES, MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS,
     MAX_NOTEBOOK_PAYLOAD_BYTES, MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES, MAX_TZ_OFFSET_MINUTES,
-    MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions,
-    NotebookDocumentInput, NotebookExportView, NotebookPreviewView, ObjectExplorerView,
-    OntologySchema, OntologySchemaPage, OntologySchemaSaveResult, PatternOfLifeOptions,
-    PlaybookCatalog, PlaybookCollectionHistory, PlaybookPlanOptions, PlaybookPlanReport,
-    PlaybookRunReport, Proposal, ProposalStatus, ProposalStudioKind, ProposalStudioOptions,
-    ProposalStudioStatusFilter, Provenance, Relationship, ReleaseExportView, ReleasePreviewView,
-    ResolutionRejection, ResolutionStudioOptions, ResolutionStudioView, SavedView,
-    SchemaConformanceReport, SchemaValidationOptions, SidecarManifestValidationReport,
+    MAX_VISUAL_QUERY_PAYLOAD_BYTES, MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES,
+    Marking, MotifsOptions, NotebookDocumentInput, NotebookExportView, NotebookPreviewView,
+    ObjectExplorerView, OntologySchema, OntologySchemaPage, OntologySchemaSaveResult,
+    PatternOfLifeOptions, PlaybookCatalog, PlaybookCollectionHistory, PlaybookPlanOptions,
+    PlaybookPlanReport, PlaybookRunReport, Proposal, ProposalStatus, ProposalStudioKind,
+    ProposalStudioOptions, ProposalStudioStatusFilter, Provenance, Relationship, ReleaseExportView,
+    ReleasePreviewView, ResolutionRejection, ResolutionStudioOptions, ResolutionStudioView,
+    SavedView, SchemaConformanceReport, SchemaValidationOptions, SidecarManifestValidationReport,
     SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, StixImportCommitReport,
     StixImportPreviewReport, StixPreviewOptions, StixPreviewReport, StructuredIngestFormat,
     StructuredIngestOptions, TemporalAxis, TemporalQuery, TimelineOrder, Timestamp,
-    ViewsStudioOptions, ViewsStudioPreview, ViewsStudioView, WatchCondition, WatchEvaluationReport,
-    WatchRule, WatchSeverity, WorkbenchAxis, WorkbenchLayoutsOptions, WorkbenchLayoutsView,
-    WorkbenchRedactionSummary, Workspace, ach_matrix, analyze_corroboration_as_of,
-    build_ingest_batch, build_stix_import_batch, build_stix_preview, bundle_payload_text,
-    enforce_notebook_payload_cap, lock_stix_import_provenance, materialize_geo_studio_as_of,
-    parse_collector_studio_kind, parse_geo_studio_radius_km, parse_ingest_provenance,
-    parse_min_confidence, parse_provenance_csv, parse_resolution_studio_entity_kind,
-    parse_resolution_studio_min_score, parse_timeline_limit, parse_tracks_csv,
-    parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
-    parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
-    plan_stix_import, plan_structured_ingest, redact_investigation, snapshot_as_of,
-    validate_investigation_schema, validate_schema_definition, validate_stix21_bundle,
+    ViewsStudioOptions, ViewsStudioPreview, ViewsStudioView, VisualQueryRequest,
+    VisualQueryResultView, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity,
+    WorkbenchAxis, WorkbenchLayoutsOptions, WorkbenchLayoutsView, WorkbenchRedactionSummary,
+    Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
+    build_stix_import_batch, build_stix_preview, bundle_payload_text, enforce_notebook_payload_cap,
+    lock_stix_import_provenance, materialize_geo_studio_as_of, parse_collector_studio_kind,
+    parse_geo_studio_radius_km, parse_ingest_provenance, parse_min_confidence,
+    parse_provenance_csv, parse_resolution_studio_entity_kind, parse_resolution_studio_min_score,
+    parse_timeline_limit, parse_tracks_csv, parse_views_studio_kind, parse_workbench_hops,
+    parse_workbench_kinds, parse_workbench_path_pair, parse_workbench_predicates,
+    parse_workbench_provenances, plan_stix_import, plan_structured_ingest, redact_investigation,
+    snapshot_as_of, validate_investigation_schema, validate_schema_definition,
+    validate_stix21_bundle, validate_visual_query_spec,
 };
 use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, archive_export_preview_view,
@@ -80,10 +81,10 @@ use crate::query::{
     parse_notebook_document, pattern_of_life_view, pivot_lookup_view, pivot_matrix_view,
     pivot_overlaps_view, portfolio_matrix_error_is_bad_request, portfolio_matrix_view,
     proposal_studio_view, propose_actions, resolution_studio_view, resolution_suggestion_views,
-    run_oql_view, schema_conformance_view, search_all_cases_view, search_around_view,
-    search_case_view, shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
-    validate_sidecar_manifest_view, views_studio_error_is_not_found, views_studio_preview,
-    views_studio_view, workbench_layouts_view,
+    run_oql_view, run_visual_query_view, schema_conformance_view, search_all_cases_view,
+    search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
+    unmerge_entities_result, validate_sidecar_manifest_view, views_studio_error_is_not_found,
+    views_studio_preview, views_studio_view, workbench_layouts_view,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -410,6 +411,10 @@ pub fn router_with_ui_and_config(
             get(lineage_studio_handler),
         )
         .route("/v1/investigations/{id}/oql", post(oql_handler))
+        .route(
+            "/v1/investigations/{id}/query-builder/run",
+            post(query_builder_run_handler),
+        )
         .route(
             "/v1/investigations/{id}/views",
             get(list_views_handler).post(save_view_handler),
@@ -2954,6 +2959,48 @@ async fn oql_handler(
     let matches = run_oql_view(&workspace, &body.query, as_of, known_at, ceiling)
         .map_err(ApiError::bad_request)?;
     Ok(Json(serde_json::json!({ "matches": matches })))
+}
+
+async fn query_builder_run_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> ApiResult<Json<VisualQueryResultView>> {
+    authorize(&headers, &state.token)?;
+    if body.len() > MAX_VISUAL_QUERY_PAYLOAD_BYTES {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "query-builder payload is {} bytes; maximum is {MAX_VISUAL_QUERY_PAYLOAD_BYTES} bytes",
+            body.len()
+        )));
+    }
+    let request: VisualQueryRequest = serde_json::from_slice(&body).map_err(|error| {
+        ApiError::bad_request(color_eyre::eyre::eyre!(
+            "malformed query-builder JSON: {error}"
+        ))
+    })?;
+    let as_of = request
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = request
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    let spec = validate_visual_query_spec(&request, as_of, known_at)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let view = run_visual_query_view(&data, &spec)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    Ok(Json(view))
 }
 
 #[derive(Debug, Deserialize)]
@@ -12312,6 +12359,132 @@ mod tests {
                 "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/lineage/studio"
             ))
             .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing");
+        assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn query_builder_run_redacts_parses_oql_and_caps_payload() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Query Builder", "")
+            .expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpAmber)
+            .expect("mark amber");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let key = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let clear = batch.entity(EntityKind::Domain, "clear.example", Some(key));
+        let red = batch.entity(EntityKind::Domain, "secret.example", Some(key));
+        batch.annotate(&clear, "marking", "tlp:clear");
+        batch.annotate(&red, "marking", "tlp:red");
+        store.apply_batch(context, &batch).expect("apply");
+
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .post(format!("{base}/v1/investigations/{id}/query-builder/run"))
+            .header("content-type", "application/json")
+            .body(r#"{"target":"entities"}"#)
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let ok = client
+            .post(format!("{base}/v1/investigations/{id}/query-builder/run"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"target":"entities","kinds":["domain"],"value_contains":"ex\"ample"}"#)
+            .send()
+            .await
+            .expect("run");
+        assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let ok_body: serde_json::Value =
+            serde_json::from_slice(&ok.bytes().await.expect("bytes")).expect("json");
+        let compiled = ok_body["compiled_oql"].as_str().expect("compiled");
+        crate::oql::parse(compiled).expect("compiled oql parses");
+        assert!(compiled.contains("\\\""));
+
+        let redacted = client
+            .post(format!("{base}/v1/investigations/{id}/query-builder/run"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"target":"entities","max_marking":"tlp:green"}"#)
+            .send()
+            .await
+            .expect("redacted");
+        assert_eq!(redacted.status(), reqwest::StatusCode::OK);
+        let redacted_bytes = redacted.bytes().await.expect("bytes");
+        let redacted_text = String::from_utf8_lossy(&redacted_bytes);
+        assert!(!redacted_text.contains("secret.example"));
+        let redacted_body: serde_json::Value =
+            serde_json::from_slice(&redacted_bytes).expect("json");
+        assert_eq!(redacted_body["case_name"], "[redacted]");
+        let kind_sum: u64 = redacted_body["facets"]["by_kind"]
+            .as_array()
+            .expect("by_kind")
+            .iter()
+            .map(|bucket| bucket["count"].as_u64().unwrap_or(0))
+            .sum();
+        assert_eq!(
+            kind_sum,
+            redacted_body["matched_count"].as_u64().expect("matched")
+        );
+
+        let bad_target = client
+            .post(format!("{base}/v1/investigations/{id}/query-builder/run"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"target":"widgets"}"#)
+            .send()
+            .await
+            .expect("bad target");
+        assert_eq!(bad_target.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let known_without_as_of = client
+            .post(format!("{base}/v1/investigations/{id}/query-builder/run"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{"known_at":"2024-01-01T00:00:00Z"}"#)
+            .send()
+            .await
+            .expect("known_at");
+        assert_eq!(
+            known_without_as_of.status(),
+            reqwest::StatusCode::BAD_REQUEST
+        );
+
+        let oversized = format!(
+            "{{\"value_contains\":\"{}\"}}",
+            "x".repeat(crate::model::MAX_VISUAL_QUERY_PAYLOAD_BYTES)
+        );
+        let too_big = client
+            .post(format!("{base}/v1/investigations/{id}/query-builder/run"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(oversized)
+            .send()
+            .await
+            .expect("too big");
+        assert_eq!(too_big.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let missing = client
+            .post(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/query-builder/run"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(r#"{}"#)
             .send()
             .await
             .expect("missing");
