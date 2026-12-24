@@ -90,7 +90,9 @@ token = ""
 | `GET` | `/v1/investigations/{id}/alerts?status=open\|acknowledged\|dismissed\|resolved` | List alerts (optional status filter) |
 | `POST` | `/v1/investigations/{id}/alerts/{alert_id}/triage` | Triage an alert (`status`, optional `note`). Bad status → **400**; unknown alert → **404** |
 | `GET` | `/v1/investigations/{id}/resolutions/suggestions` | Scored merge suggestions with `evidence` + pre-merge `conflicts` (never applied; `/resolutions/suggest` is an alias) |
-| `POST` | `/v1/investigations/{id}/resolutions/merge` | **Human-confirmed** merge (`entity_ids`, `canonical_id`, optional `reason`). Audited; never auto-invoked. Bad set / unknown entity → **400**/**404**; reader → **403** |
+| `POST` | `/v1/investigations/{id}/resolutions/merge` | **Human-confirmed** merge (`entity_ids`, `canonical_id`, optional `reason`). Audited; never auto-invoked. Also writes V17 `entity_merges` ledger rows. Bad set / unknown entity → **400**/**404**; reader → **403** |
+| `GET` | `/v1/investigations/{id}/resolutions/merges` | Immutable merge ledger (newest first). Each row is Active until `unmerged_at` is set |
+| `POST` | `/v1/investigations/{id}/resolutions/unmerge` | Safe unmerge (`merge_id`, optional `reason`). Restores assertions/writes; appends `entity_unmerged` audit. Already-unmerged / LIFO → **409**; bad UUID → **400** |
 | `POST` | `/v1/investigations/{id}/resolutions/reject` | Persist not-same (`entity_a`, `entity_b`, optional `reason`) so the pair never resurfaces. Idempotent either order |
 | `POST` | `/v1/investigations/{id}/actions` | Propose Actions; **202** with `status: pending` |
 | `GET` | `/v1/investigations/{id}/proposals` | List proposals |
@@ -148,6 +150,8 @@ os-int resolve suggest CASE --json
 os-int resolve propose CASE E-1 E-4 --reason "same host"
 os-int resolve merge CASE E-1 E-4 --dry-run   # preview conflicts; no write
 os-int resolve merge CASE E-1 E-4             # analyst action (also POST /resolutions/merge)
+os-int resolve merges CASE                   # merge ledger (also GET /resolutions/merges)
+os-int resolve unmerge CASE <merge-uuid>     # safe unmerge (also POST /resolutions/unmerge)
 os-int resolve reject CASE E-1 E-4 --reason "not the same host"
 os-int export CASE --format stix -o bundle.json
 os-int export CASE --format graphml --max-marking tlp-green -o case.graphml

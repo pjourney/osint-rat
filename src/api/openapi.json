@@ -939,7 +939,7 @@
     "/v1/investigations/{id}/resolutions/merge": {
       "post": {
         "summary": "Human-confirmed entity merge (never auto-applied)",
-        "description": "Calls Store::resolve_entities with full audit logging. Requires at least two distinct entity ids and a canonical survivor from that set.",
+        "description": "Calls Store::resolve_entities with full audit logging. Requires at least two distinct entity ids and a canonical survivor from that set. Also inserts immutable entity_merges ledger rows (V17).",
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
         "requestBody": {
           "required": true,
@@ -963,6 +963,48 @@
           "401": { "description": "Unauthorized" },
           "403": { "description": "Reader cannot mutate" },
           "404": { "description": "Unknown investigation or entity" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/resolutions/merges": {
+      "get": {
+        "summary": "List immutable merge ledger rows (newest first)",
+        "description": "Returns entity_merges records for the investigation with Active/Unmerged status derived from unmerged_at.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "{ merges: EntityMergeRecord[] }" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/resolutions/unmerge": {
+      "post": {
+        "summary": "Safe transactional unmerge of one ledger row",
+        "description": "Calls Store::unmerge_entity_merge. Restores reparented assertions and attributed writes; never deletes the ledger row. Appends AuditKind::EntityUnmerged. LIFO: refuses when kept was absorbed by a later active merge.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["merge_id"],
+                "properties": {
+                  "merge_id": { "type": "string", "format": "uuid" },
+                  "reason": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "{ merge, restored_entity }" },
+          "400": { "description": "Invalid merge_id UUID" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
+          "404": { "description": "Unknown investigation or merge" },
+          "409": { "description": "Already unmerged or LIFO/downstream absorb guard" }
         }
       }
     },

@@ -317,6 +317,35 @@ pub(crate) fn reparent_assertions(
     Ok(())
 }
 
+/// Lists assertion ids currently owned by `entity_id` (including superseded history).
+pub(crate) fn list_assertion_ids_for_entity(
+    connection: &Connection,
+    entity_id: Uuid,
+) -> rusqlite::Result<Vec<Uuid>> {
+    let mut statement = connection.prepare(
+        "SELECT id FROM property_assertions WHERE entity_id = ?1 ORDER BY asserted_at ASC, id ASC",
+    )?;
+    let rows = statement.query_map(params![id(&entity_id)], |row| row.uuid(0))?;
+    rows.collect()
+}
+
+/// Restores assertions onto `original_entity_id` when they still exist (skip deleted rows).
+pub(crate) fn restore_assertions_to_entity(
+    connection: &Connection,
+    original_entity_id: Uuid,
+    assertion_ids: &[Uuid],
+) -> rusqlite::Result<usize> {
+    let mut restored = 0usize;
+    for assertion_id in assertion_ids {
+        let updated = connection.execute(
+            "UPDATE property_assertions SET entity_id = ?2 WHERE id = ?1",
+            params![id(assertion_id), id(&original_entity_id)],
+        )?;
+        restored += updated;
+    }
+    Ok(restored)
+}
+
 /// Builds active assertions from an entity's projected fields (format-4 import / synthesis).
 pub(crate) fn synthesize_assertions_from_entity(
     entity: &crate::model::Entity,

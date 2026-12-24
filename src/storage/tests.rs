@@ -2838,3 +2838,231 @@ fn deleting_one_investigation_leaves_other_audit_chain_valid() {
     assert!(report.valid, "{report:?}");
     assert!(report.entry_count >= 2);
 }
+
+#[test]
+fn merge_unmerge_round_trip_restores_assertions_provenance_and_audit_chain() {
+    let (mut store, investigation) = store_with_investigation();
+    let kept = store
+        .add_entity(
+            investigation.id,
+            EntityKind::Domain,
+            "example.com",
+            Provenance::Collected,
+            None,
+        )
+        .expect("kept");
+    let absorbed = store
+        .add_entity(
+            investigation.id,
+            EntityKind::Hostname,
+            "www.example.com",
+            Provenance::External,
+            None,
+        )
+        .expect("absorbed");
+    store
+        .assert_property(
+            investigation.id,
+            crate::model::NewPropertyAssertion::new(
+                kept,
+                "registrar",
+                "Example Registrar",
+                Provenance::Collected,
+            ),
+        )
+        .expect("kept assert");
+    store
+        .assert_property(
+            investigation.id,
+            crate::model::NewPropertyAssertion::new(
+                absorbed,
+                "owner",
+                "Bob",
+                Provenance::Analytical,
+            ),
+        )
+        .expect("absorbed assert");
+    store
+        .resolve_entities(
+            investigation.id,
+            &[kept, absorbed],
+            kept,
+            "same site",
+            "tester",
+        )
+        .expect("merge");
+    let merges = store.list_entity_merges(investigation.id).expect("merges");
+    assert_eq!(merges.len(), 1);
+    assert!(merges[0].is_active());
+    assert_eq!(merges[0].kept_entity_id, kept);
+    assert_eq!(merges[0].absorbed_entity_id, absorbed);
+    assert_eq!(
+        merges[0].absorbed_entity.provenance,
+        Provenance::External,
+        "EXT provenance must never be coerced"
+    );
+    assert!(
+        store
+            .list_property_assertions(absorbed, false)
+            .expect("absorbed assertions")
+            .is_empty()
+    );
+    let merge_id = merges[0].id;
+    let result = store
+        .unmerge_entity_merge(investigation.id, merge_id, "tester", Some("mistake"))
+        .expect("unmerge");
+    assert!(!result.merge.is_active());
+    assert_eq!(result.restored_entity.id, absorbed);
+    assert_eq!(result.restored_entity.provenance, Provenance::External);
+    let restored_assertions = store
+        .list_property_assertions(absorbed, false)
+        .expect("restored assertions");
+    assert_eq!(restored_assertions.len(), 1);
+    assert_eq!(restored_assertions[0].value, "Bob");
+    assert_eq!(restored_assertions[0].provenance, Provenance::Analytical);
+    let data = store.load_investigation(investigation.id).expect("load");
+    assert!(!data.is_absorbed(absorbed));
+    let report = store.verify_audit(investigation.id).expect("verify");
+    assert!(report.valid, "{report:?}");
+    assert!(
+        data.audit
+            .iter()
+            .any(|entry| entry.kind == AuditKind::EntityUnmerged)
+    );
+    let search = store
+        .search_case(
+            investigation.id,
+            "www.example.com",
+            crate::storage::SearchOptions::default(),
+        )
+        .expect("fts");
+    assert!(
+        search.hits.iter().any(|hit| hit.item_id == absorbed),
+        "absorbed entity must remain FTS5 searchable after unmerge: {search:?}"
+    );
+    assert_eq!(store.integrity_check().expect("integrity"), "ok");
+    assert!(store.foreign_key_violations().expect("fk").is_empty());
+}
+
+#[test]
+fn double_unmerge_rejected_and_cross_investigation_isolated() {
+    let (mut store, case_a) = store_with_investigation();
+    let case_b = store
+        .create_investigation("Other Case", "")
+        .expect("case b");
+    let kept = store
+        .add_entity(
+            case_a.id,
+            EntityKind::Person,
+            "alice",
+            Provenance::Analyst,
+            None,
+        )
+        .expect("kept");
+    let absorbed = store
+        .add_entity(
+            case_a.id,
+            EntityKind::Username,
+            "alice_ops",
+            Provenance::External,
+            None,
+        )
+        .expect("absorbed");
+    store
+        .resolve_entities(case_a.id, &[kept, absorbed], kept, "same person", "tester")
+        .expect("merge");
+    let merge_id = store.list_entity_merges(case_a.id).expect("merges")[0].id;
+    store
+        .unmerge_entity_merge(case_a.id, merge_id, "tester", None)
+        .expect("first unmerge");
+    let err = store
+        .unmerge_entity_merge(case_a.id, merge_id, "tester", None)
+        .expect_err("double unmerge");
+    assert!(format!("{err:#}").contains("already unmerged"), "{err:#}");
+    let cross = store
+        .unmerge_entity_merge(case_b.id, merge_id, "tester", None)
+        .expect_err("cross investigation");
+    assert!(
+        format!("{cross:#}").contains("different investigation"),
+        "{cross:#}"
+    );
+}
+
+#[test]
+fn lifo_chained_merge_guard_enforces_unmerge_order() {
+    let (mut store, investigation) = store_with_investigation();
+    let entity_a = store
+        .add_entity(
+            investigation.id,
+            EntityKind::Domain,
+            "a.example.com",
+            Provenance::Collected,
+            None,
+        )
+        .expect("a");
+    let entity_b = store
+        .add_entity(
+            investigation.id,
+            EntityKind::Hostname,
+            "b.example.com",
+            Provenance::External,
+            None,
+        )
+        .expect("b");
+    let entity_c = store
+        .add_entity(
+            investigation.id,
+            EntityKind::Hostname,
+            "c.example.com",
+            Provenance::Analyst,
+            None,
+        )
+        .expect("c");
+    store
+        .resolve_entities(
+            investigation.id,
+            &[entity_a, entity_b],
+            entity_b,
+            "A into B",
+            "tester",
+        )
+        .expect("merge A←B");
+    store
+        .resolve_entities(
+            investigation.id,
+            &[entity_b, entity_c],
+            entity_c,
+            "B into C",
+            "tester",
+        )
+        .expect("merge B←C");
+    let merges = store.list_entity_merges(investigation.id).expect("merges");
+    assert_eq!(merges.len(), 2);
+    let merge_a_into_b = merges
+        .iter()
+        .find(|merge| merge.absorbed_entity_id == entity_a)
+        .expect("A←B");
+    let merge_b_into_c = merges
+        .iter()
+        .find(|merge| merge.absorbed_entity_id == entity_b)
+        .expect("B←C");
+    let err = store
+        .unmerge_entity_merge(investigation.id, merge_a_into_b.id, "tester", None)
+        .expect_err("must refuse until downstream unmerged");
+    let message = format!("{err:#}");
+    assert!(
+        message.contains("subsequently absorbed")
+            && message.contains(&merge_b_into_c.id.to_string()),
+        "{message}"
+    );
+    store
+        .unmerge_entity_merge(investigation.id, merge_b_into_c.id, "tester", None)
+        .expect("unmerge B←C first");
+    store
+        .unmerge_entity_merge(investigation.id, merge_a_into_b.id, "tester", None)
+        .expect("then unmerge A←B");
+    let data = store.load_investigation(investigation.id).expect("load");
+    assert!(!data.is_absorbed(entity_a));
+    assert!(!data.is_absorbed(entity_b));
+    assert!(store.verify_audit(investigation.id).expect("verify").valid);
+}

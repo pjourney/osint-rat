@@ -764,7 +764,7 @@ os-int [OPTIONS] [COMMAND]
 | `view save\|list\|run\|delete` | Persist and run named OQL views (stricter marking ceiling wins on run) |
 | `schema show\|set\|clear\|validate` | Per-case ontology schema (object/link types) and conformance validation (`--strict-exit`, `--max-marking`, `--as-of`) |
 | `search <name> <query> [--kind entity\|source\|finding\|note\|event] [--limit N] [--cursor …]` | Case-wide FTS5 search (JSON with `--json`) |
-| `resolve suggest\|propose\|merge\|unresolve\|reject` | Suggestions include structured evidence; `propose` is pending; `merge [--dry-run]` / `reject` are analyst actions |
+| `resolve suggest\|propose\|merge\|merges\|unmerge\|unresolve\|reject` | Suggestions include structured evidence; `propose` is pending; `merge [--dry-run]` / `reject` are analyst actions; `merges` lists the immutable ledger; `unmerge` safely reverses one ledger row |
 | `serve [--bind 127.0.0.1:8743]` | Localhost ontology HTTP API + embedded UI at `/` |
 | `ui [--bind 127.0.0.1:8787] [--case NAME] [--no-open]` | Launch embedded web UI (loopback) |
 | `bench [--sizes 1000,10000,100000]` | Load/query timings for synthetic graphs |

@@ -176,9 +176,11 @@ pub use redaction::{
 };
 pub use relationship::{Relationship, kinds as relation, normalize_relationship_kind};
 pub use resolution::{
-    EntityPair, EntityPairError, LABEL_WRITE_KEY, MatchEvidence, NOTES_WRITE_KEY, PropertyWrite,
-    Resolution, ResolutionRejection, ResolutionStatus, ResolutionSuggestion, SuggestionRule,
-    new_resolution, plan_property_writes, plan_source_writes, suggest_resolutions,
+    AbsorbedEntitySnapshot, EntityMergeRecord, EntityMergeStatus, EntityPair, EntityPairError,
+    LABEL_WRITE_KEY, MatchEvidence, NOTES_WRITE_KEY, PropertyWrite, RepointedMergeState,
+    RepointedRelationship, Resolution, ResolutionRejection, ResolutionStatus, ResolutionSuggestion,
+    SuggestionRule, UnmergeResult, new_resolution, plan_property_writes, plan_source_writes,
+    suggest_resolutions,
 };
 pub use schema::{
     LinkTypeSchema, ObjectTypeSchema, OntologySchema, PropertySchema, PropertyValueType,

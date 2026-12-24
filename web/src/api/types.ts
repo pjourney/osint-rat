@@ -918,6 +918,66 @@ export interface MergeResolutionResponse {
   conflicts: PropertyConflict[];
 }
 
+export type EntityMergeStatus = "active" | "unmerged";
+
+export interface RepointedRelationship {
+  relationship_id: string;
+  original_from_id: string;
+  original_to_id: string;
+  kind: string;
+  new_from_id: string;
+  new_to_id: string;
+}
+
+export interface RepointedMergeState {
+  resolution_id: string;
+  property_writes: PropertyWrite[];
+  source_writes: string[];
+  reparented_assertions: string[];
+  aliases_added: string[];
+  repointed_relationships: RepointedRelationship[];
+}
+
+export interface AbsorbedEntitySnapshot {
+  id: string;
+  investigation_id: string;
+  seq: number;
+  kind: string | { other: string };
+  canonical_value: string;
+  label: string;
+  notes: string;
+  provenance: Provenance;
+  fields: Array<[string, string]> | Record<string, string>;
+  source_ids: string[];
+  marking: Marking;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EntityMergeRecord {
+  id: string;
+  investigation_id: string;
+  kept_entity_id: string;
+  absorbed_entity_id: string;
+  absorbed_entity: AbsorbedEntitySnapshot;
+  repointed_state: RepointedMergeState;
+  reason: string;
+  merged_by: string;
+  merged_at: string;
+  unmerged_at?: string | null;
+  unmerged_by?: string | null;
+  unmerge_reason?: string | null;
+}
+
+export function deriveEntityMergeStatus(record: EntityMergeRecord): EntityMergeStatus {
+  return record.unmerged_at == null ? "active" : "unmerged";
+}
+
+export interface UnmergeResult {
+  merge: EntityMergeRecord;
+  restored_entity: AbsorbedEntitySnapshot;
+}
+
 export type SchemaMode = "advisory" | "strict_links";
 
 export type PropertyValueType =
