@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ApiClient } from "../../api/client";
 import type { GovernanceTab, Marking } from "../../api/types";
+import { CustodyReleasePanel } from "../custody";
 import { IngestStudioPanel } from "../ingest/IngestStudioPanel";
 import { MergeLedgerPanel } from "../merges";
 import { SchemaStudioPanel } from "../schema/SchemaStudioPanel";
@@ -25,6 +26,7 @@ const TABS: Array<{ id: GovernanceTab; label: string }> = [
   { id: "schema", label: "Schema Studio" },
   { id: "ingest", label: "Ingest Studio" },
   { id: "release", label: "Release Studio" },
+  { id: "custody", label: "Custody & Release" },
 ];
 
 export function GovernanceStudio({
@@ -64,7 +66,7 @@ export function GovernanceStudio({
             Governance Studio
           </h2>
           <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-muted)" }}>
-            Watches, resolution review, reversible merge ledger, schema editor &amp; conformance, structured ingest, and marking-ceiling release.
+            Watches, resolution review, reversible merge ledger, schema editor &amp; conformance, structured ingest, marking-ceiling release, and cryptographic custody studio.
           </p>
         </div>
         <div className="flex gap-1" data-testid="governance-tabs">
@@ -130,6 +132,13 @@ export function GovernanceStudio({
           client={client}
           caseId={caseId}
           caseName={caseName}
+          caseMarking={caseMarking}
+        />
+      )}
+      {tab === "custody" && (
+        <CustodyReleasePanel
+          client={client}
+          caseId={caseId}
           caseMarking={caseMarking}
         />
       )}

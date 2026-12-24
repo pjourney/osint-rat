@@ -439,17 +439,13 @@ pub fn sign_target(
     Ok(attestation)
 }
 
-/// Verifies an attestation against a target path using a trusted public key.
+/// Verifies attestation schema, key binding, manifest digest, and Ed25519 signature.
 ///
-/// Offline: no database access. Does not trust `attestation.public_key_hex` unless it matches
-/// the trusted key supplied by the caller. When `attestation_path` sits inside a directory
-/// target, that file is ignored by strict extra-file checks.
-pub fn verify_target(
-    target: &Path,
+/// Pure crypto check — does **not** walk a file tree. Use [`verify_target`] when the
+/// signed files must also match on disk. Never accepts or inspects private key material.
+pub fn verify_attestation_crypto(
     attestation: &ReleaseAttestation,
     trusted: &PublicKeyFile,
-    options: VerifyOptions,
-    attestation_path: Option<&Path>,
 ) -> VerificationReport {
     let mut issues = Vec::new();
     if attestation.schema_version != SCHEMA_VERSION {
@@ -532,6 +528,48 @@ pub fn verify_target(
             issues.push(VerificationIssue::SignatureInvalid);
         }
     }
+    VerificationReport {
+        valid: issues.is_empty(),
+        key_fingerprint: if trusted.key_fingerprint.is_empty() {
+            expected_fp
+        } else {
+            trusted.key_fingerprint.clone()
+        },
+        signer_label: attestation.signer_label.clone(),
+        files_verified: 0,
+        issues,
+    }
+}
+
+/// Verifies an Ed25519 signature over `DOMAIN_PREFIX || payload` (release domain separation).
+///
+/// Stateless. Never accepts private key material.
+pub fn verify_signed_payload(
+    payload: &[u8],
+    signature_hex: &str,
+    public_key_hex: &str,
+) -> Result<(), CustodyError> {
+    let signature = decode_signature_hex(signature_hex)?;
+    let verifying_key = verifying_key_from_hex(public_key_hex)?;
+    verifying_key
+        .verify(&domain_separated_message(payload), &signature)
+        .map_err(|_| CustodyError::Crypto("ed25519 signature verification failed".into()))
+}
+
+/// Verifies an attestation against a target path using a trusted public key.
+///
+/// Offline: no database access. Does not trust `attestation.public_key_hex` unless it matches
+/// the trusted key supplied by the caller. When `attestation_path` sits inside a directory
+/// target, that file is ignored by strict extra-file checks.
+pub fn verify_target(
+    target: &Path,
+    attestation: &ReleaseAttestation,
+    trusted: &PublicKeyFile,
+    options: VerifyOptions,
+    attestation_path: Option<&Path>,
+) -> VerificationReport {
+    let crypto = verify_attestation_crypto(attestation, trusted);
+    let mut issues = crypto.issues;
     let mut files_verified = 0usize;
     let mut listed = std::collections::BTreeSet::new();
     for entry in &attestation.files {
@@ -607,8 +645,8 @@ pub fn verify_target(
     }
     VerificationReport {
         valid: issues.is_empty(),
-        key_fingerprint: attestation.key_fingerprint.clone(),
-        signer_label: attestation.signer_label.clone(),
+        key_fingerprint: crypto.key_fingerprint,
+        signer_label: crypto.signer_label,
         files_verified,
         issues,
     }

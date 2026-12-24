@@ -40,6 +40,18 @@ function createClient(): ApiClient {
     })),
     exportInvestigation: vi.fn(),
     downloadReport: vi.fn(),
+    getCustodyAudit: vi.fn(async () => ({
+      investigation_id: "c1",
+      valid: true,
+      entry_count: 0,
+      genesis_hash: "GENESIS",
+      head_hash: "h",
+      entries: [],
+      truncated: false,
+    })),
+    previewCustodyRelease: vi.fn(),
+    exportCustodyRelease: vi.fn(),
+    verifyCustodySignature: vi.fn(),
   } as unknown as ApiClient;
 }
 
@@ -72,6 +84,11 @@ describe("GovernanceStudio", () => {
 
     await user.click(screen.getByTestId("governance-tab-release"));
     await waitFor(() => expect(screen.getByTestId("release-tab")).toBeInTheDocument());
+
+    await user.click(screen.getByTestId("governance-tab-custody"));
+    await waitFor(() =>
+      expect(screen.getByTestId("custody-release-panel")).toBeInTheDocument(),
+    );
 
     expect(screen.queryByTestId("placeholder-view")).not.toBeInTheDocument();
   });

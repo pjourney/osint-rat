@@ -11,6 +11,9 @@ import type {
   CommunityReport,
   CoOccurrenceReport,
   CorroborationReport,
+  CustodyAuditReportView,
+  CustodyReleaseRequest,
+  CustodyVerifyRequest,
   CyclesReport,
   EgoDiffReport,
   EntitiesResponse,
@@ -53,6 +56,8 @@ import type {
   Proposal,
   RelationshipsResponse,
   Relationship,
+  ReleaseExportView,
+  ReleasePreviewView,
   ResolutionRejection,
   ResolutionSuggestionView,
   RunViewResponse,
@@ -64,6 +69,7 @@ import type {
   SearchAroundView,
   SearchPage,
   ShortestPathsReport,
+  SignatureVerifyView,
   SnapshotDelta,
   SnapshotsResponse,
   SourcesResponse,
@@ -283,6 +289,52 @@ export class ApiClient {
     return this.getJson<AuditVerifyReport>(
       `/v1/investigations/${encodeURIComponent(id)}/audit/verify`,
     );
+  }
+
+  async getCustodyAudit(
+    id: string,
+    options: { limit?: number } = {},
+  ): Promise<CustodyAuditReportView> {
+    const params = new URLSearchParams();
+    if (options.limit !== undefined) {
+      params.set("limit", String(options.limit));
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<CustodyAuditReportView>(
+      `/v1/investigations/${encodeURIComponent(id)}/custody/audit${suffix}`,
+    );
+  }
+
+  async previewCustodyRelease(
+    id: string,
+    input: Pick<CustodyReleaseRequest, "ceiling" | "format">,
+  ): Promise<ReleasePreviewView> {
+    return this.sendJson<ReleasePreviewView>(
+      `/v1/investigations/${encodeURIComponent(id)}/custody/release/preview`,
+      "POST",
+      { ceiling: input.ceiling, format: input.format },
+    );
+  }
+
+  async exportCustodyRelease(
+    id: string,
+    input: CustodyReleaseRequest,
+  ): Promise<ReleaseExportView> {
+    return this.sendJson<ReleaseExportView>(
+      `/v1/investigations/${encodeURIComponent(id)}/custody/release/export`,
+      "POST",
+      {
+        ceiling: input.ceiling,
+        format: input.format,
+        reason: input.reason,
+      },
+    );
+  }
+
+  async verifyCustodySignature(
+    input: CustodyVerifyRequest,
+  ): Promise<SignatureVerifyView> {
+    return this.sendJson<SignatureVerifyView>("/v1/custody/verify", "POST", input);
   }
 
   async previewIngest(
