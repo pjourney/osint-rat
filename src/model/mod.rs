@@ -37,6 +37,7 @@ pub mod geo_studio;
 pub mod graph;
 pub mod graph_intel;
 pub mod graph_workbench;
+pub mod health_diagnostics;
 pub mod hypothesis;
 pub mod identity;
 pub mod ids;
@@ -234,6 +235,14 @@ pub use graph_workbench::{
     MIN_WORKBENCH_HOPS, WorkbenchAxis, WorkbenchCommunity, WorkbenchRedactionSummary,
     WorkbenchShortestPath, build_graph_workbench, parse_workbench_hops, parse_workbench_kinds,
     parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
+};
+pub use health_diagnostics::{
+    DEFAULT_HEALTH_STALE_DAYS, HEALTH_AI_CRITICAL_DEGREE, HEALTH_HUB_DEGREE, HealthCategory,
+    HealthCounts, HealthDimensionScore, HealthDimensionStatus, HealthFinding,
+    HealthRecommendedStudio, HealthScorecard, HealthSeverity, HealthStudioError,
+    HealthStudioRequest, HealthStudioSpec, HealthSubjectKind, MAX_HEALTH_STALE_DAYS,
+    MIN_HEALTH_STALE_DAYS, OntologyHealthView, build_health_studio,
+    health_studio_json_for_leak_check, validate_health_studio_spec,
 };
 pub use hypothesis::{
     AchEvidenceCell, AchEvidenceRow, AchHypothesisRow, AchMatrix, EvidenceKind, EvidenceKindError,

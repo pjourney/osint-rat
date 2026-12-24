@@ -972,6 +972,7 @@ export type AppView =
   | "pathfinding"
   | "compare"
   | "temporalReplay"
+  | "health"
   | "blueprints"
   | "auditChain";
 
@@ -3836,4 +3837,101 @@ export interface TemporalReplayView {
   passive_only: boolean;
   zero_writeback: boolean;
   tlp_enforced: boolean;
+}
+
+export type HealthCategory =
+  | "provenance"
+  | "corroboration"
+  | "conflicts"
+  | "topology"
+  | "freshness"
+  | "hypotheses"
+  | "nato_grading";
+
+export type HealthSeverity = "critical" | "high" | "medium" | "low";
+
+export type HealthSubjectKind =
+  | "entity"
+  | "relationship"
+  | "evidence"
+  | "hypothesis"
+  | "investigation";
+
+export type HealthRecommendedStudio =
+  | "dossier360"
+  | "lineage"
+  | "resolution"
+  | "ach"
+  | "evidence"
+  | "graph";
+
+export type HealthDimensionStatus = "pass" | "warn" | "fail";
+
+export interface HealthFinding {
+  id: string;
+  category: HealthCategory;
+  severity: HealthSeverity;
+  title: string;
+  summary: string;
+  subject_kind: HealthSubjectKind;
+  subject_id: string;
+  subject_label: string;
+  provenance: string;
+  provenance_badge: string;
+  remediation_hint: string;
+  recommended_studio: HealthRecommendedStudio;
+}
+
+export interface HealthDimensionScore {
+  category: HealthCategory;
+  score: number;
+  status: HealthDimensionStatus;
+  finding_count: number;
+  weight: number;
+}
+
+export interface HealthCounts {
+  total_findings: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  visible_entities: number;
+  visible_relationships: number;
+  visible_evidence: number;
+  visible_hypotheses: number;
+  corroborated_entity_ratio: number;
+  nato_graded_evidence_ratio: number;
+  ai_only_entity_ratio: number;
+}
+
+export interface HealthScorecard {
+  overall_score: number;
+  grade: string;
+  counts: HealthCounts;
+  findings: HealthFinding[];
+}
+
+export interface OntologyHealthView {
+  investigation_id: string;
+  marking_ceiling?: Marking | null;
+  as_of?: string | null;
+  known_at?: string | null;
+  stale_days: number;
+  reference_time: string;
+  scorecard: HealthScorecard;
+  dimensions: HealthDimensionScore[];
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
+}
+
+export interface HealthStudioQuery {
+  as_of?: string;
+  known_at?: string;
+  stale_days?: number;
+  severity?: string;
+  category?: string;
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
 }

@@ -90,6 +90,8 @@ import type {
   CompareEntitiesView,
   TemporalReplayQuery,
   TemporalReplayView,
+  HealthStudioQuery,
+  OntologyHealthView,
   AuditStudioView,
   BlueprintApplyReport,
   BlueprintApplyRequest,
@@ -1472,6 +1474,40 @@ export class ApiClient {
     const suffix = params.toString();
     return this.getJson<TemporalReplayView>(
       `/v1/investigations/${encodeURIComponent(id)}/temporal/replay${suffix ? `?${suffix}` : ""}`,
+      signal,
+    );
+  }
+
+  async getHealthStudio(
+    id: string,
+    query: HealthStudioQuery = {},
+    signal?: AbortSignal,
+  ): Promise<OntologyHealthView> {
+    const params = new URLSearchParams();
+    if (query.as_of) {
+      params.set("as_of", query.as_of);
+    }
+    if (query.known_at) {
+      params.set("known_at", query.known_at);
+    }
+    if (query.stale_days !== undefined) {
+      params.set("stale_days", String(query.stale_days));
+    }
+    if (query.severity) {
+      params.set("severity", query.severity);
+    }
+    if (query.category) {
+      params.set("category", query.category);
+    }
+    if (query.marking_ceiling) {
+      params.set("marking_ceiling", query.marking_ceiling);
+    }
+    if (query.max_marking) {
+      params.set("max_marking", query.max_marking);
+    }
+    const suffix = params.toString();
+    return this.getJson<OntologyHealthView>(
+      `/v1/investigations/${encodeURIComponent(id)}/health/studio${suffix ? `?${suffix}` : ""}`,
       signal,
     );
   }
