@@ -264,6 +264,11 @@ pub enum Command {
         #[command(subcommand)]
         command: AuditCommand,
     },
+    /// Ed25519 release signing and offline chain-of-custody verification.
+    Release {
+        #[command(subcommand)]
+        command: ReleaseCommand,
+    },
     /// Competing hypotheses and the ACH evidence matrix.
     Hypothesis {
         #[command(subcommand)]
@@ -740,6 +745,56 @@ pub enum AuditCommand {
     Verify {
         /// Investigation name, UUID, or unique UUID prefix.
         investigation: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ReleaseCommand {
+    /// Generate an Ed25519 signing keypair (private key `0600` + companion `.pub`).
+    Keygen {
+        /// Path for the private key JSON file.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Operator label stored with the key (defaults to `operator`).
+        #[arg(long, default_value = "operator")]
+        label: String,
+        /// Overwrite an existing key file.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Sign a file or directory release artifact set.
+    Sign {
+        /// File or directory to attest (archive export, STIX, GraphML/CSV, HTML dossier, …).
+        target: PathBuf,
+        /// Private key JSON from `os-int release keygen`.
+        #[arg(long)]
+        key: PathBuf,
+        /// Attestation output path. Defaults to `<dir>/release-attestation.json` or `<file>.attestation.json`.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Investigation to anchor (`investigation_id` + `audit_chain_tip` + audit row).
+        #[arg(long = "case")]
+        case: Option<String>,
+        /// Optional TLP ceiling recorded on the attestation (`tlp:green`, …).
+        #[arg(long)]
+        max_marking: Option<String>,
+        /// Signer label override (defaults to the key label).
+        #[arg(long)]
+        label: Option<String>,
+    },
+    /// Verify a release attestation offline (no database / `--data-dir` required).
+    Verify {
+        /// File or directory that was signed.
+        target: PathBuf,
+        /// Path to `release-attestation.json` (or custom attestation).
+        #[arg(long)]
+        attestation: PathBuf,
+        /// Trusted public key `.pub` file, or a 64-hex Ed25519 verifying key.
+        #[arg(long = "public-key")]
+        public_key: String,
+        /// Allow unexpected extra files when verifying a directory (default: refuse).
+        #[arg(long)]
+        allow_extra_files: bool,
     },
 }
 
@@ -1253,6 +1308,7 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
                 audit_verify_command(&cli, investigation.as_deref())
             }
         },
+        Some(Command::Release { ref command }) => release_command(&cli, command),
         Some(Command::Hypothesis { ref command }) => hypothesis_command(&cli, command),
         Some(Command::Source { ref command }) => source_command(&cli, command),
         Some(Command::Finding { ref command }) => finding_command(&cli, command),
@@ -2850,6 +2906,204 @@ fn audit_verify_command(cli: &Cli, query: Option<&str>) -> Result<()> {
     }
     if reports.iter().any(|(_, _, report)| !report.valid) {
         return Err(user_err("audit chain verification failed"));
+    }
+    Ok(())
+}
+
+fn release_command(cli: &Cli, command: &ReleaseCommand) -> Result<()> {
+    match command {
+        ReleaseCommand::Keygen {
+            output,
+            label,
+            force,
+        } => release_keygen_command(cli, output, label, *force),
+        ReleaseCommand::Sign {
+            target,
+            key,
+            output,
+            case,
+            max_marking,
+            label,
+        } => release_sign_command(
+            cli,
+            target,
+            key,
+            output.as_deref(),
+            case.as_deref(),
+            max_marking.as_deref(),
+            label.as_deref(),
+        ),
+        ReleaseCommand::Verify {
+            target,
+            attestation,
+            public_key,
+            allow_extra_files,
+        } => release_verify_command(cli, target, attestation, public_key, *allow_extra_files),
+    }
+}
+
+fn release_keygen_command(
+    cli: &Cli,
+    output: &std::path::Path,
+    label: &str,
+    force: bool,
+) -> Result<()> {
+    let (public_path, public) =
+        crate::model::generate_keypair(output, label, force).map_err(user_err)?;
+    if cli.json {
+        return print_json(&serde_json::json!({
+            "public_key_path": public_path.display().to_string(),
+            "private_key_path": output.display().to_string(),
+            "label": public.label,
+            "public_key_hex": public.public_key_hex,
+            "key_fingerprint": public.key_fingerprint,
+            "algorithm": public.algorithm,
+        }));
+    }
+    println!("public key   {}", public_path.display());
+    println!("fingerprint  {}", public.key_fingerprint);
+    println!("label        {}", public.label);
+    Ok(())
+}
+
+fn release_sign_command(
+    cli: &Cli,
+    target: &std::path::Path,
+    key_path: &std::path::Path,
+    output: Option<&std::path::Path>,
+    case: Option<&str>,
+    max_marking: Option<&str>,
+    label: Option<&str>,
+) -> Result<()> {
+    let private = crate::model::load_private_key(key_path).map_err(user_err)?;
+    let attestation_path = output
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| crate::model::default_attestation_path(target));
+    let marking = parse_max_marking(max_marking)?;
+    let mut options = crate::model::SignOptions {
+        signer_label: label.unwrap_or("").to_string(),
+        investigation_id: None,
+        max_marking: marking,
+        audit_chain_tip: None,
+        signed_at: None,
+    };
+    let mut runtime = if case.is_some() {
+        Some(Runtime::load(cli)?)
+    } else {
+        None
+    };
+    if let Some(case_query) = case {
+        let runtime = runtime.as_mut().expect("runtime");
+        let investigation = runtime.store.require_investigation(case_query)?;
+        let (head, _count) = runtime.store.audit_chain_meta(investigation.id)?;
+        options.investigation_id = Some(investigation.id);
+        options.audit_chain_tip = if head.is_empty() { None } else { Some(head) };
+    }
+    let attestation = crate::model::sign_target(target, &private, options, &attestation_path)
+        .map_err(user_err)?;
+    if let (Some(runtime), Some(_)) = (runtime.as_mut(), case) {
+        let investigation_id = attestation
+            .investigation_id
+            .ok_or_else(|| user_err("signed attestation missing investigation_id"))?;
+        let mut details = crate::model::Fields::new();
+        details.push("manifest_sha256", attestation.manifest_sha256.clone());
+        details.push("key_fingerprint", attestation.key_fingerprint.clone());
+        details.push("signer_label", attestation.signer_label.clone());
+        details.push("file_count", attestation.files.len().to_string());
+        details.push("attestation_path", attestation_path.display().to_string());
+        if let Some(marking) = attestation.max_marking {
+            details.push("max_marking", marking.as_str());
+        }
+        runtime
+            .store
+            .record_release_signed(investigation_id, details)?;
+    }
+    if cli.json {
+        return print_json(&serde_json::json!({
+            "attestation_path": attestation_path.display().to_string(),
+            "manifest_sha256": attestation.manifest_sha256,
+            "key_fingerprint": attestation.key_fingerprint,
+            "signer_label": attestation.signer_label,
+            "file_count": attestation.files.len(),
+            "investigation_id": attestation.investigation_id,
+            "audit_chain_tip": attestation.audit_chain_tip,
+            "max_marking": attestation.max_marking.map(|marking| marking.as_str()),
+        }));
+    }
+    println!("attestation  {}", attestation_path.display());
+    println!("manifest     {}", attestation.manifest_sha256);
+    println!("fingerprint  {}", attestation.key_fingerprint);
+    println!("files        {}", attestation.files.len());
+    Ok(())
+}
+
+fn release_verify_command(
+    cli: &Cli,
+    target: &std::path::Path,
+    attestation_path: &std::path::Path,
+    public_key: &str,
+    allow_extra_files: bool,
+) -> Result<()> {
+    let attestation = crate::model::load_attestation(attestation_path).map_err(user_err)?;
+    let trusted = crate::model::load_trusted_public_key(public_key).map_err(user_err)?;
+    let report = crate::model::verify_target(
+        target,
+        &attestation,
+        &trusted,
+        crate::model::VerifyOptions {
+            strict_files: !allow_extra_files,
+        },
+        Some(attestation_path),
+    );
+    if cli.json {
+        print_json(&report)?;
+        if !report.valid {
+            return Err(user_err("release attestation verification failed"));
+        }
+        return Ok(());
+    }
+    println!(
+        "{}  fingerprint={}  signer={}  files={}",
+        if report.valid { "valid" } else { "INVALID" },
+        report.key_fingerprint,
+        report.signer_label,
+        report.files_verified
+    );
+    for issue in &report.issues {
+        match issue {
+            crate::model::VerificationIssue::HashMismatch {
+                relative_path,
+                expected,
+                actual,
+            } => eprintln!("hash_mismatch  {relative_path}  expected={expected}  actual={actual}"),
+            crate::model::VerificationIssue::MissingFile { relative_path } => {
+                eprintln!("missing_file  {relative_path}")
+            }
+            crate::model::VerificationIssue::UnexpectedFile { relative_path } => {
+                eprintln!("unexpected_file  {relative_path}")
+            }
+            crate::model::VerificationIssue::SignatureInvalid => {
+                eprintln!("signature_invalid")
+            }
+            crate::model::VerificationIssue::ManifestDigestMismatch { expected, actual } => {
+                eprintln!("manifest_digest_mismatch  expected={expected}  actual={actual}")
+            }
+            crate::model::VerificationIssue::PublicKeyMismatch {
+                expected_fingerprint,
+                actual_fingerprint,
+            } => eprintln!(
+                "public_key_mismatch  trusted={expected_fingerprint}  attestation={actual_fingerprint}"
+            ),
+            crate::model::VerificationIssue::UnsafePath { relative_path } => {
+                eprintln!("unsafe_path  {relative_path}")
+            }
+            crate::model::VerificationIssue::InvalidAttestation { detail } => {
+                eprintln!("invalid_attestation  {detail}")
+            }
+        }
+    }
+    if !report.valid {
+        return Err(user_err("release attestation verification failed"));
     }
     Ok(())
 }

@@ -61,6 +61,10 @@ Collected material is sanitized before it is drawn in the terminal, and wrapped 
 
 Built-in collectors do not need API keys. Optional URLScan / OTX wrappers read `api_key_env` (preferred) or `api_key`; prefer the environment variable. Avoid putting tokens in `config.toml` argument lists. Values that match common secret patterns are redacted in job displays and logs. Redaction is best-effort, and a token in an argument is still passed to the program you configured.
 
+## Release attestation trust model
+
+`os-int release` produces Ed25519 attestations (`ed25519-sha256`) over a deterministic SHA-256 file manifest. Verification is offline and does **not** trust the `public_key_hex` embedded in the attestation unless it matches the `--public-key` the verifier supplies. Private key material must never appear in stdout, stderr, audit details, or error messages; `release keygen` writes the secret key file (Unix mode `0600`) and a companion `.pub` that contains only public fields. Manifest relative paths reject traversal (`..`, absolute paths, NUL). Directory verification skips symlinks and the attestation file itself; unexpected extra files fail unless `--allow-extra-files` is set. Optional `--case` anchoring records `investigation_id`, the audit-chain tip at signing time, and an append-only `release_signed` audit row — it does not replace offline signature verification.
+
 ## See also
 
 - [User guide — using it responsibly](docs/guide.md#using-it-responsibly)

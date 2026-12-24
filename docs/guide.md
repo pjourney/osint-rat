@@ -328,6 +328,20 @@ os-int audit verify "Example Corp"
 os-int audit verify
 ```
 
+### Release signing (chain of custody)
+
+Exported deliverables (Format 5 archives, STIX bundles, GraphML/CSV, HTML dossiers, or any file/directory set) can carry an Ed25519 attestation for offline chain-of-custody checks. Signing is optional and does not change archive Format 5 or the SQLite schema.
+
+```bash
+os-int release keygen --output ./keys/analyst.key --label analyst
+os-int release sign ./example-corp-green --key ./keys/analyst.key --case "Example Corp" --max-marking tlp:green
+os-int release verify ./example-corp-green \
+  --attestation ./example-corp-green/release-attestation.json \
+  --public-key ./keys/analyst.key.pub
+```
+
+`release verify` is offline: it needs no `--data-dir`. Trust comes from the `--public-key` you supply (a `.pub` file or 64-hex verifying key), not from the self-reported key inside the attestation. With `--case`, signing embeds the case id and current audit-chain tip and appends `release_signed` to the hash-chained audit log (`os-int doctor` still reports the chain OK). Private key bytes are never printed; on Unix the private key file mode is `0600`.
+
 Competing hypotheses use Analysis of Competing Hypotheses (ACH). Add theories, link evidence with a stance (`supports` / `refutes` / `neutral`), then rank by fewest weighted inconsistencies:
 
 ```bash
@@ -721,6 +735,9 @@ os-int [OPTIONS] [COMMAND]
 | `team list\|add\|set-role\|remove` | Case members (`owner` / `analyst` / `reader`; `list` supports `--json`) |
 | `audit list <name> [--kind …]` | Print the append-only audit log |
 | `audit verify [<name>]` | Verify the SHA-256 audit hash chain (one case, or every case) |
+| `release keygen --output <path> [--label …] [--force]` | Generate an Ed25519 signing keypair (private `0600` + `.pub`) |
+| `release sign <path> --key <private> [--case …] [--max-marking …] [--output …]` | Sign a file or directory release; optional case audit anchoring |
+| `release verify <path> --attestation <file> --public-key <pub\|hex> [--allow-extra-files]` | Offline custody verification (exit `1` when invalid) |
 | `doctor` | Check the database (including audit hash chains), config, network, logs, and common programs (`--json` supported) |
 | `config` | Print the resolved config, data, database, and log paths |
 | `theme preview [name\|--all]` | Print cockpit role swatches, a sample strip, and colour-blind ΔE without opening the TUI |
