@@ -179,8 +179,10 @@ pub use pattern_of_life::{
     pattern_of_life_report, shannon_entropy_bits,
 };
 pub use pivot::{
-    DEFAULT_MIN_CASES, PivotCluster, PivotKey, PivotLookupReport, PivotOccurrence, PivotOptions,
-    PivotReport, case_overlaps, cross_case_overlaps, pivot_lookup,
+    DEFAULT_MIN_CASES, MATRIX_SAMPLE_KEYS, PivotCluster, PivotKey, PivotLookupReport,
+    PivotMatrixBridge, PivotMatrixCase, PivotMatrixOccurrence, PivotMatrixPair, PivotMatrixReport,
+    PivotOccurrence, PivotOptions, PivotReport, case_overlaps, cross_case_matrix,
+    cross_case_overlaps, pivot_lookup,
 };
 pub use playbook::{
     Automation, MAX_COLLECT_STEPS, MAX_CONCURRENT_PLAYBOOK_JOBS, MAX_PLAYBOOK_BYTES,

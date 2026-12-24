@@ -139,6 +139,12 @@ describe("ApiClient", () => {
           headers: { "content-type": "application/json" },
         });
       }
+      if (url.includes("/pivot/matrix")) {
+        return new Response(JSON.stringify({ cases: [], pairs: [], bridges: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
       return new Response(JSON.stringify({}), {
         status: 200,
         headers: { "content-type": "application/json" },
@@ -149,6 +155,7 @@ describe("ApiClient", () => {
     await client.evaluateOql("case", { query: "kind = domain" });
     await client.patternOfLife("case", { entityId: "e1" });
     await client.pivotOverlaps({ caseId: "case", maxMarking: "tlp:green" });
+    await client.pivotMatrix({ ceiling: "tlp:green", kind: "domain", minCases: 3 });
     expect(fetchImpl).toHaveBeenCalledWith(
       "/v1/investigations/case/hypotheses/matrix",
       expect.objectContaining({ method: "GET" }),
@@ -166,6 +173,14 @@ describe("ApiClient", () => {
     );
     expect(fetchImpl).toHaveBeenCalledWith(
       expect.stringContaining("/v1/pivot/overlaps?"),
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining("/v1/pivot/matrix?"),
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining("ceiling=tlp%3Agreen"),
       expect.any(Object),
     );
   });

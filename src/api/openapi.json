@@ -90,6 +90,23 @@
         }
       }
     },
+    "/v1/pivot/matrix": {
+      "get": {
+        "summary": "Cross-case entity overlap & bridge matrix",
+        "description": "Deterministic case-pair overlap cells and bridge entities under optional TLP ceiling. Investigations whose marking exceeds `ceiling` are omitted entirely (zero leakage of existence/name/counts); individual entities above the ceiling are redacted before overlaps are computed. No SQLite schema or archive format bump.",
+        "parameters": [
+          { "name": "ceiling", "in": "query", "required": false, "schema": { "type": "string" }, "description": "TLP ceiling (`clear`, `green`, `amber`, `amber+strict`, `red`, or `tlp:…` spellings). Alias: `max_marking`." },
+          { "name": "max_marking", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Alias for `ceiling`" },
+          { "name": "min_cases", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 2, "default": 2 }, "description": "Minimum distinct visible cases for a bridge entity" },
+          { "name": "kind", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Optional entity kind filter (domain, ip, person, organization, …)" }
+        ],
+        "responses": {
+          "200": { "description": "PivotMatrixReport: sorted `cases`, upper-triangular `pairs` (shared_count > 0), and `bridges` (case_count desc)" },
+          "400": { "description": "Invalid kind, min_cases (< 2), or ceiling" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
     "/v1/search": {
       "get": {
         "summary": "Workspace-wide FTS5 search with TLP marking isolation",

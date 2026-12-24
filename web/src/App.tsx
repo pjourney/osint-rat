@@ -685,6 +685,11 @@ export default function App() {
                 entities={bundle.entities}
                 caseMarking={activeInvestigation.marking}
                 onSelectEntity={setSelectedEntityId}
+                onJumpToEntity={({ investigationId, entityId }) => {
+                  setActiveCaseId(investigationId);
+                  setSelectedEntityId(entityId);
+                  setView("ontology");
+                }}
               />
             )}
             {activeInvestigation && view === "dossier" && (

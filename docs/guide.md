@@ -307,7 +307,7 @@ Time and place are first-class. The time lens overlays **collection log rows** (
 
 Co-occurrence (`os-int cooccur`) prints pairs that share an Event, a cited source, or a time window (default 24 hours).
 
-Cross-case pivot (`os-int pivot`) finds the same canonical entity value across investigations. `pivot lookup` lists every visible occurrence of a value; `pivot overlaps` lists keys shared by at least `--min-cases` cases (default 2). Absorbed (merged-away) entities are skipped. With `--max-marking`, every case is redacted at that TLP ceiling before keys are extracted, and cases whose own marking exceeds the ceiling are omitted entirely — above-ceiling entities never increment `case_count` or appear in overlaps.
+Cross-case pivot (`os-int pivot`) finds the same canonical entity value across investigations. `pivot lookup` lists every visible occurrence of a value; `pivot overlaps` lists keys shared by at least `--min-cases` cases (default 2). Absorbed (merged-away) entities are skipped. With `--max-marking`, every case is redacted at that TLP ceiling before keys are extracted, and cases whose own marking exceeds the ceiling are omitted entirely — above-ceiling entities never increment `case_count` or appear in overlaps. The embedded UI **Bridge Matrix** tab (`GET /v1/pivot/matrix?ceiling=…&kind=…&min_cases=…`) adds a deterministic case-pair overlap heatmap plus bridge-entity occurrences (short refs, markings, provenance) under the same TLP isolation rules — no schema or archive bump.
 
 ```bash
 os-int geojson "Example Corp" -o ./example.geojson
@@ -315,6 +315,8 @@ os-int export "Example Corp" --format geojson -o ./example.geojson
 os-int cooccur "Example Corp" --window 24
 os-int pivot lookup EXAMPLE.COM. --kind domain --json
 os-int pivot overlaps --min-cases 2 --max-marking tlp:green --json
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "http://127.0.0.1:8787/v1/pivot/matrix?ceiling=tlp:green&min_cases=2"
 ```
 
 GeoJSON is a FeatureCollection of Points and envelope Polygons plus properties (`kind`, `value`, `country`, `prefix`, `geo_source`, `canonical_id`). It is not the investigation archive.

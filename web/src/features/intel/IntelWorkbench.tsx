@@ -9,6 +9,10 @@ import type {
 } from "../../api/types";
 import { MarkingPill } from "../../components/MarkingPill";
 import { formatTimestamp } from "../../lib/format";
+import {
+  BridgeMatrixPanel,
+  type BridgeJumpTarget,
+} from "../pivot/BridgeMatrixPanel";
 import { ActivityHeatmap } from "./Heatmap";
 
 type Props = {
@@ -17,9 +21,10 @@ type Props = {
   entities: Entity[];
   caseMarking?: Marking;
   onSelectEntity: (entityId: string) => void;
+  onJumpToEntity?: (target: BridgeJumpTarget) => void;
 };
 
-type IntelTab = "pattern" | "cooccur" | "pivot";
+type IntelTab = "pattern" | "cooccur" | "pivot" | "matrix";
 
 const MARKING_OPTIONS: Marking[] = [
   "tlp:clear",
@@ -35,6 +40,7 @@ export function IntelWorkbench({
   entities,
   caseMarking = "tlp:clear",
   onSelectEntity,
+  onJumpToEntity,
 }: Props) {
   const [tab, setTab] = useState<IntelTab>("pattern");
   const [entityFilter, setEntityFilter] = useState("");
@@ -46,6 +52,19 @@ export function IntelWorkbench({
   const [hover, setHover] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const handleJump = useCallback(
+    (target: BridgeJumpTarget) => {
+      if (onJumpToEntity) {
+        onJumpToEntity(target);
+        return;
+      }
+      if (target.investigationId === caseId) {
+        onSelectEntity(target.entityId);
+      }
+    },
+    [caseId, onJumpToEntity, onSelectEntity],
+  );
 
   const entityById = useMemo(() => {
     const map = new Map<string, Entity>();
@@ -118,7 +137,7 @@ export function IntelWorkbench({
       void loadPattern();
     } else if (tab === "cooccur") {
       void loadCooccur();
-    } else {
+    } else if (tab === "pivot") {
       void loadPivot();
     }
   }, [loadCooccur, loadPattern, loadPivot, tab]);
@@ -144,6 +163,7 @@ export function IntelWorkbench({
               ["pattern", "Pattern-of-Life"],
               ["cooccur", "Co-Occurrence"],
               ["pivot", "Cross-Case Pivot"],
+              ["matrix", "Bridge Matrix"],
             ] as Array<[IntelTab, string]>
           ).map(([id, label]) => (
             <button
@@ -454,6 +474,14 @@ export function IntelWorkbench({
               ))}
             </div>
           </section>
+        )}
+
+        {tab === "matrix" && (
+          <BridgeMatrixPanel
+            client={client}
+            initialCeiling={caseMarking === "unmarked" ? "all" : caseMarking}
+            onJumpToEntity={handleJump}
+          />
         )}
       </div>
     </div>

@@ -478,6 +478,46 @@ export interface PivotLookupReport {
   occurrences: PivotOccurrence[];
 }
 
+export interface PivotMatrixCase {
+  id: string;
+  name: string;
+  marking: Marking;
+  entity_count: number;
+  bridge_count: number;
+}
+
+export interface PivotMatrixPair {
+  case_a_id: string;
+  case_b_id: string;
+  shared_count: number;
+  sample_keys: string[];
+}
+
+export interface PivotMatrixOccurrence {
+  investigation_id: string;
+  investigation_name: string;
+  investigation_marking: Marking;
+  entity_id: string;
+  short_ref: string;
+  entity_marking: Marking;
+  provenance: Provenance;
+}
+
+export interface PivotMatrixBridge {
+  kind: string;
+  canonical_key: string;
+  display_label: string;
+  case_count: number;
+  highest_marking: Marking;
+  occurrences: PivotMatrixOccurrence[];
+}
+
+export interface PivotMatrixReport {
+  cases: PivotMatrixCase[];
+  pairs: PivotMatrixPair[];
+  bridges: PivotMatrixBridge[];
+}
+
 export type CorroborationStatus =
   | "corroborated"
   | "single_origin_echo"
