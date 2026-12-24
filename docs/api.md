@@ -36,7 +36,7 @@ token = ""
 | `GET` | `/v1/pivot/lookup?value=…&kind=…&max_marking=…` | Cross-case entity lookup (normalized value; optional kind + marking ceiling). Empty value / bad kind / bad marking → **400** |
 | `GET` | `/v1/pivot/overlaps?case_id=…&kind=…&min_cases=…&limit=…&max_marking=…` | Cross-case entity overlaps (`min_cases` default 2). Unknown `case_id` → **404**; `min_cases < 2` / bad kind / bad marking → **400** |
 | `GET` | `/v1/investigations/{id}` | One case |
-| `GET` | `/ui/bootstrap` | SPA bootstrap (`token`, optional `default_case`); no Bearer required on loopback |
+| `GET` | `/ui/bootstrap` | SPA bootstrap (`token` when loopback-only bind; `null` otherwise). Rejects non-loopback `Host` and cross-site `Sec-Fetch-Site` with **403**. `Cache-Control: no-store` |
 | `GET` | `/` | Embedded web UI (`text/html` + CSP) |
 | `GET` | `/v1/investigations/{id}/entities` | Full entity records |
 | `GET` | `/v1/investigations/{id}/relationships` | Relationship records |

@@ -59,6 +59,24 @@ describe("ApiClient", () => {
     );
   });
 
+  it("parses bootstrap with a null token", async () => {
+    const fetchImpl = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          token: null,
+          bind: "0.0.0.0:8787",
+          default_case: null,
+          version: "0.2.1",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+    const { loadBootstrap } = await import("./client");
+    const actual = await loadBootstrap(fetchImpl as unknown as typeof fetch);
+    expect(actual.token).toBeNull();
+    expect(actual.bind).toBe("0.0.0.0:8787");
+  });
+
   it("parses audit verify responses", async () => {
     const fetchImpl = vi.fn(async () => {
       return new Response(

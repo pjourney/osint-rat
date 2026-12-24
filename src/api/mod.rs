@@ -132,11 +132,14 @@ pub async fn serve(store: Store, options: ServeOptions) -> Result<()> {
         eprintln!("Authorization: Bearer {}", options.token);
         eprintln!("(ephemeral token for this process; set [api].token to pin it)");
     }
+    // Disclose the Bearer token via `/ui/bootstrap` only on strict loopback binds.
+    let allow_bootstrap_token = bound.ip().is_loopback() && !options.allow_non_loopback;
     let router = router_with_ui(
         store,
         options.token.clone(),
         bound.to_string(),
         options.default_case.clone(),
+        allow_bootstrap_token,
     );
     axum::serve(listener, router)
         .await
@@ -145,8 +148,10 @@ pub async fn serve(store: Store, options: ServeOptions) -> Result<()> {
 }
 
 /// Builds the API + embedded UI router (default empty UI case).
+///
+/// Test and default loopback routers disclose the bootstrap token (`allow_bootstrap_token = true`).
 pub fn router(store: Store, token: impl Into<String>) -> Router {
-    router_with_ui(store, token, "127.0.0.1".into(), None)
+    router_with_ui(store, token, "127.0.0.1".into(), None, true)
 }
 
 pub fn router_with_ui(
@@ -154,6 +159,7 @@ pub fn router_with_ui(
     token: impl Into<String>,
     bind: String,
     default_case: Option<String>,
+    allow_bootstrap_token: bool,
 ) -> Router {
     let token = token.into();
     let state = ApiState {
@@ -332,6 +338,7 @@ pub fn router_with_ui(
         token,
         bind,
         default_case,
+        allow_bootstrap_token,
     });
     api.merge(ui)
 }
@@ -3407,10 +3414,23 @@ mod tests {
         let client = reqwest::Client::new();
         let bootstrap = client
             .get(format!("{base}/ui/bootstrap"))
+            .header("Host", "127.0.0.1:8787")
             .send()
             .await
             .expect("bootstrap");
         assert_eq!(bootstrap.status(), reqwest::StatusCode::OK);
+        let cache = bootstrap
+            .headers()
+            .get(reqwest::header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        assert_eq!(cache, "no-store");
+        let nosniff = bootstrap
+            .headers()
+            .get(reqwest::header::X_CONTENT_TYPE_OPTIONS)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        assert_eq!(nosniff, "nosniff");
         let boot: serde_json::Value =
             serde_json::from_slice(&bootstrap.bytes().await.expect("bytes")).expect("json");
         assert_eq!(boot["token"], "secret-token");
@@ -3444,6 +3464,69 @@ mod tests {
             .await
             .expect("audit");
         assert_eq!(audit.status(), reqwest::StatusCode::OK);
+    }
+
+    async fn spawn_ui_router(store: Store, token: &str, allow_bootstrap_token: bool) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let router = router_with_ui(store, token, addr.to_string(), None, allow_bootstrap_token);
+        tokio::spawn(async move {
+            axum::serve(listener, router).await.expect("serve");
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn ui_bootstrap_rejects_dns_rebinding_host() {
+        let store = seeded_store();
+        let base = spawn_ui_router(store, "secret-token", true).await;
+        let client = reqwest::Client::new();
+        let response = client
+            .get(format!("{base}/ui/bootstrap"))
+            .header("Host", "attacker.example:8787")
+            .send()
+            .await
+            .expect("bootstrap");
+        assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn ui_bootstrap_rejects_cross_site_fetch() {
+        let store = seeded_store();
+        let base = spawn_ui_router(store, "secret-token", true).await;
+        let client = reqwest::Client::new();
+        let response = client
+            .get(format!("{base}/ui/bootstrap"))
+            .header("Host", "127.0.0.1:8787")
+            .header("Sec-Fetch-Site", "cross-site")
+            .send()
+            .await
+            .expect("bootstrap");
+        assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn ui_bootstrap_omits_token_when_disallowed() {
+        let store = seeded_store();
+        let base = spawn_ui_router(store, "secret-token", false).await;
+        let client = reqwest::Client::new();
+        let response = client
+            .get(format!("{base}/ui/bootstrap"))
+            .header("Host", "127.0.0.1:8787")
+            .header("Sec-Fetch-Site", "same-origin")
+            .send()
+            .await
+            .expect("bootstrap");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let cache = response
+            .headers()
+            .get(reqwest::header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        assert_eq!(cache, "no-store");
+        let body: serde_json::Value =
+            serde_json::from_slice(&response.bytes().await.expect("bytes")).expect("json");
+        assert!(body["token"].is_null(), "token={:?}", body["token"]);
     }
 
     #[tokio::test]

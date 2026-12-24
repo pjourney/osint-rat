@@ -2,9 +2,14 @@
 //!
 //! Assets come from `web/dist` via `rust-embed`. When the SPA has not been built yet,
 //! [`build.rs`] writes a minimal placeholder so Rust compiles cleanly.
+//!
+//! `/ui/bootstrap` may disclose the Bearer token only when the server is bound to
+//! loopback without `--allow-non-loopback`. Host and `Sec-Fetch-Site` checks block
+//! DNS-rebinding and cross-site fetches.
 
 use axum::body::Body;
-use axum::http::{StatusCode, Uri, header};
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -24,11 +29,13 @@ pub struct UiState {
     pub token: String,
     pub bind: String,
     pub default_case: Option<String>,
+    /// When false, bootstrap omits the Bearer token (non-loopback / allow-non-loopback).
+    pub allow_bootstrap_token: bool,
 }
 
 #[derive(Serialize)]
 struct Bootstrap {
-    token: String,
+    token: Option<String>,
     bind: String,
     default_case: Option<String>,
     version: String,
@@ -43,13 +50,75 @@ pub fn ui_router(state: UiState) -> Router {
         .with_state(state)
 }
 
-async fn bootstrap(axum::extract::State(state): axum::extract::State<UiState>) -> Json<Bootstrap> {
-    Json(Bootstrap {
-        token: state.token,
-        bind: state.bind,
-        default_case: state.default_case,
+async fn bootstrap(headers: HeaderMap, State(state): State<UiState>) -> Response {
+    if let Some(host) = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        && !is_loopback_host(host)
+    {
+        return bootstrap_forbidden();
+    }
+    if let Some(site) = headers
+        .get("sec-fetch-site")
+        .and_then(|value| value.to_str().ok())
+        && site != "same-origin"
+        && site != "none"
+    {
+        return bootstrap_forbidden();
+    }
+    let body = Bootstrap {
+        token: if state.allow_bootstrap_token {
+            Some(state.token.clone())
+        } else {
+            None
+        },
+        bind: state.bind.clone(),
+        default_case: state.default_case.clone(),
         version: env!("CARGO_PKG_VERSION").to_string(),
-    })
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, NOSNIFF),
+        ],
+        Json(body),
+    )
+        .into_response()
+}
+
+fn bootstrap_forbidden() -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, NOSNIFF),
+        ],
+        Json(serde_json::json!({ "error": "forbidden" })),
+    )
+        .into_response()
+}
+
+/// Returns true when `Host` names a loopback interface (after stripping an optional port).
+pub(crate) fn is_loopback_host(host: &str) -> bool {
+    let host = host.trim();
+    if host.is_empty() {
+        return false;
+    }
+    if host.starts_with('[') {
+        let Some(end) = host.find(']') else {
+            return false;
+        };
+        let inner = &host[1..end];
+        return inner.eq_ignore_ascii_case("::1");
+    }
+    let hostname = match host.rsplit_once(':') {
+        Some((name, port)) if port.chars().all(|c| c.is_ascii_digit()) => name,
+        _ => host,
+    };
+    hostname.eq_ignore_ascii_case("127.0.0.1") || hostname.eq_ignore_ascii_case("localhost")
 }
 
 async fn index() -> Response {
@@ -168,5 +237,24 @@ mod tests {
     fn hashed_assets_are_under_assets_prefix() {
         assert!(hashed_asset("assets/index-deadbeef.js"));
         assert!(!hashed_asset("index.html"));
+    }
+
+    #[test]
+    fn loopback_hosts_are_accepted() {
+        assert!(is_loopback_host("127.0.0.1"));
+        assert!(is_loopback_host("127.0.0.1:8787"));
+        assert!(is_loopback_host("localhost"));
+        assert!(is_loopback_host("LOCALHOST:8743"));
+        assert!(is_loopback_host("[::1]"));
+        assert!(is_loopback_host("[::1]:8787"));
+    }
+
+    #[test]
+    fn non_loopback_hosts_are_rejected() {
+        assert!(!is_loopback_host("attacker.example"));
+        assert!(!is_loopback_host("attacker.example:8787"));
+        assert!(!is_loopback_host("0.0.0.0"));
+        assert!(!is_loopback_host("192.168.1.10:8787"));
+        assert!(!is_loopback_host("[2001:db8::1]:8787"));
     }
 }

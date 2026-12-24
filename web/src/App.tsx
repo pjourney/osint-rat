@@ -17,6 +17,7 @@ import type {
 import { CommandPalette } from "./components/CommandPalette";
 import { InspectorDrawer } from "./components/InspectorDrawer";
 import { LeftRail } from "./components/LeftRail";
+import { TokenGate } from "./components/TokenGate";
 import { TopBar } from "./components/TopBar";
 import { AuditView } from "./views/AuditView";
 import { OntologyView } from "./views/OntologyView";
@@ -46,6 +47,9 @@ const EMPTY_BUNDLE: CaseBundle = {
 export default function App() {
   const [client, setClient] = useState<ApiClient | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
+  const [needsToken, setNeedsToken] = useState(false);
+  const [bindLabel, setBindLabel] = useState("127.0.0.1");
+  const [defaultCase, setDefaultCase] = useState<string | null>(null);
   const [cases, setCases] = useState<InvestigationSummary[]>([]);
   const [activeCaseId, setActiveCaseId] = useState<string | null>(null);
   const [view, setView] = useState<AppView>("workspace");
@@ -59,6 +63,21 @@ export default function App() {
   const [neighborhood, setNeighborhood] = useState<SearchAroundView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const connectWithToken = useCallback(async (token: string, preferredCase: string | null) => {
+    const next = new ApiClient({ token });
+    setClient(next);
+    setNeedsToken(false);
+    const health = await next.health();
+    setApiOk(health.status === "ok");
+    const listed = await next.listInvestigations();
+    setCases(listed.investigations);
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = params.get("case");
+    const preferred =
+      fromQuery || preferredCase || listed.investigations[0]?.investigation.id || null;
+    setActiveCaseId(preferred);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -67,20 +86,13 @@ export default function App() {
         if (cancelled) {
           return;
         }
-        const next = new ApiClient({ token: bootstrap.token });
-        setClient(next);
-        const health = await next.health();
-        setApiOk(health.status === "ok");
-        const listed = await next.listInvestigations();
-        setCases(listed.investigations);
-        const params = new URLSearchParams(window.location.search);
-        const fromQuery = params.get("case");
-        const preferred =
-          fromQuery ||
-          bootstrap.default_case ||
-          listed.investigations[0]?.investigation.id ||
-          null;
-        setActiveCaseId(preferred);
+        setBindLabel(bootstrap.bind);
+        setDefaultCase(bootstrap.default_case);
+        if (!bootstrap.token) {
+          setNeedsToken(true);
+          return;
+        }
+        await connectWithToken(bootstrap.token, bootstrap.default_case);
       } catch (err) {
         if (!cancelled) {
           setBootError(err instanceof Error ? err.message : "bootstrap failed");
@@ -91,7 +103,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [connectWithToken]);
 
   useEffect(() => {
     if (!client || !activeCaseId) {
@@ -226,6 +238,21 @@ export default function App() {
           </p>
         </div>
       </div>
+    );
+  }
+
+  if (needsToken) {
+    return (
+      <TokenGate
+        bind={bindLabel}
+        onSubmit={(token) => {
+          void connectWithToken(token, defaultCase).catch((err: unknown) => {
+            setBootError(err instanceof Error ? err.message : "authentication failed");
+            setNeedsToken(true);
+            setClient(null);
+          });
+        }}
+      />
     );
   }
 

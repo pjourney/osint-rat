@@ -215,7 +215,8 @@ export interface AuditVerifyReport {
 }
 
 export interface UiBootstrap {
-  token: string;
+  /** Null when the server refuses to disclose the Bearer token (non-loopback). */
+  token: string | null;
   bind: string;
   default_case: string | null;
   version: string;
