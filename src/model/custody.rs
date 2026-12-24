@@ -3,7 +3,7 @@
 //! Pure types, deterministic SHA-256 manifests, and Ed25519 sign/verify live here.
 //! File-tree hashing helpers are separated below the pure crypto surface. No SQLite.
 
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
@@ -73,13 +73,26 @@ pub struct ReleaseAttestation {
 /// Private signing key material written by `os-int release keygen`.
 ///
 /// Never print `secret_key_hex` to stdout, stderr, audit details, or error messages.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrivateKeyFile {
     pub algorithm: String,
     pub label: String,
     pub secret_key_hex: String,
     pub public_key_hex: String,
     pub key_fingerprint: String,
+}
+
+impl std::fmt::Debug for PrivateKeyFile {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PrivateKeyFile")
+            .field("algorithm", &self.algorithm)
+            .field("label", &self.label)
+            .field("secret_key_hex", &"[REDACTED]")
+            .field("public_key_hex", &self.public_key_hex)
+            .field("key_fingerprint", &self.key_fingerprint)
+            .finish()
+    }
 }
 
 /// Public verifying key companion written next to the private key as `<path>.pub`.
@@ -708,14 +721,31 @@ fn public_key_companion_path(private_path: &Path) -> PathBuf {
 
 fn write_private_key_file(path: &Path, key: &PrivateKeyFile) -> Result<(), CustodyError> {
     let bytes = serde_json::to_vec_pretty(key)?;
-    let mut file = File::create(path)?;
+    let mut file = {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            let file = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(path)?;
+            // Harden before any secret bytes are written (covers --force on a loose mode file).
+            file.set_permissions(fs::Permissions::from_mode(0o600))?;
+            file
+        }
+        #[cfg(not(unix))]
+        {
+            OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(path)?
+        }
+    };
     file.write_all(&bytes)?;
     file.sync_all()?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-    }
     Ok(())
 }
 
@@ -1276,9 +1306,26 @@ mod tests {
         let private = load_private_key(&key_path).expect("private");
         assert!(!pub_raw.contains(&private.secret_key_hex));
         assert!(!pub_raw.contains("secret_key"));
+        assert!(!format!("{private:?}").contains(&private.secret_key_hex));
+        assert!(format!("{private:?}").contains("[REDACTED]"));
         assert_eq!(public.key_fingerprint, private.key_fingerprint);
         assert!(public.key_fingerprint.starts_with("sha256:"));
         assert_eq!(public.key_fingerprint.len(), "sha256:".len() + 16);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn force_overwrite_sets_0600_before_writing_secret() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = temp_dir();
+        let key_path = directory.path().join("loose.key");
+        fs::write(&key_path, b"placeholder").expect("seed");
+        fs::set_permissions(&key_path, fs::Permissions::from_mode(0o644)).expect("chmod");
+        let _ = generate_keypair(&key_path, "ops", true).expect("force keygen");
+        let mode = fs::metadata(&key_path).expect("meta").permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let private = load_private_key(&key_path).expect("load");
+        assert!(!format!("{private:?}").contains(&private.secret_key_hex));
     }
 
     #[test]
