@@ -155,6 +155,7 @@ describe("EntityInspector", () => {
           adamic_adar: 0.91,
           jaccard: 0.4,
           common_neighbors: 2,
+          preferential_attachment: 6,
           shared_neighbor_ids: ["e2"],
           shared_neighbor_labels: ["192.0.2.1"],
           provenance: "ANL" as const,
@@ -168,6 +169,7 @@ describe("EntityInspector", () => {
       candidate_count: 1,
       analytical_lead_only: true as const,
       never_auto_link: true as const,
+      never_writes_store: true as const,
     }));
     const onAuthorLink = vi.fn();
     render(
@@ -274,6 +276,7 @@ describe("EntityInspector", () => {
         candidate_count: 0,
         analytical_lead_only: true,
         never_auto_link: true,
+        never_writes_store: true,
       });
     }
     await waitFor(() => {

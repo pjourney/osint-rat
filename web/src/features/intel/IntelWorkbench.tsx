@@ -7,6 +7,7 @@ import {
   type BridgeJumpTarget,
 } from "../pivot/BridgeMatrixPanel";
 import { PatternOfLifeStudio } from "../pol";
+import { LinkPredictionStudio } from "../predictions";
 
 type Props = {
   client: ApiClient;
@@ -16,9 +17,11 @@ type Props = {
   onSelectEntity: (entityId: string) => void;
   onJumpToEntity?: (target: BridgeJumpTarget) => void;
   onOpenInGraph?: (entityId: string) => void;
+  onHighlightInGraph?: (entityIds: string[]) => void;
+  onOpenHypotheses?: () => void;
 };
 
-type IntelTab = "pattern" | "cooccur" | "pivot" | "matrix";
+type IntelTab = "pattern" | "cooccur" | "predict" | "pivot" | "matrix";
 
 const MARKING_OPTIONS: Marking[] = [
   "tlp:clear",
@@ -36,6 +39,8 @@ export function IntelWorkbench({
   onSelectEntity,
   onJumpToEntity,
   onOpenInGraph,
+  onHighlightInGraph,
+  onOpenHypotheses,
 }: Props) {
   const [tab, setTab] = useState<IntelTab>("pattern");
   const [pivot, setPivot] = useState<PivotReport | null>(null);
@@ -96,9 +101,11 @@ export function IntelWorkbench({
           <div className="text-[10px] uppercase tracking-[0.14em]" style={{ color: "var(--text-faint)" }}>
             Analytical leads only
           </div>
-          <h1 className="text-[15px] font-semibold tracking-tight">Pattern-of-Life & Cross-Case Pivot</h1>
+          <h1 className="text-[15px] font-semibold tracking-tight">
+            Pattern-of-Life, Link Discovery & Cross-Case Pivot
+          </h1>
           <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
-            Cadence studio, temporal co-occurrence, and marking-ceiling pivot — never auto-links.
+            Cadence, missing-edge leads, co-occurrence, and marking-ceiling pivot — never auto-links.
           </p>
         </div>
         <div className="flex gap-1" data-testid="intel-tabs">
@@ -106,6 +113,7 @@ export function IntelWorkbench({
             [
               ["pattern", "Pattern-of-Life"],
               ["cooccur", "Co-Occurrence"],
+              ["predict", "Link Discovery"],
               ["pivot", "Cross-Case Pivot"],
               ["matrix", "Bridge Matrix"],
             ] as Array<[IntelTab, string]>
@@ -144,6 +152,20 @@ export function IntelWorkbench({
               entities={entities}
               onSelectEntity={onSelectEntity}
               onOpenInGraph={onOpenInGraph}
+            />
+          </section>
+        )}
+
+        {tab === "predict" && (
+          <section data-testid="intel-predict-pane">
+            <LinkPredictionStudio
+              client={client}
+              caseId={caseId}
+              entities={entities}
+              caseMarking={caseMarking}
+              onSelectEntity={onSelectEntity}
+              onHighlightInGraph={onHighlightInGraph}
+              onOpenHypotheses={onOpenHypotheses}
             />
           </section>
         )}

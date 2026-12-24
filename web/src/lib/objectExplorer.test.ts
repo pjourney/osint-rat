@@ -186,6 +186,7 @@ describe("predictedLeadCounterpart", () => {
       adamic_adar: 1.2,
       jaccard: 0.5,
       common_neighbors: 2,
+      preferential_attachment: 4,
       shared_neighbor_ids: [],
       shared_neighbor_labels: [],
       provenance: "ANL" as const,

@@ -1997,7 +1997,8 @@ export function GraphWorkbench({
                           </div>
                           <div className="mt-1 mono text-[10px]" style={{ color: "var(--text-faint)" }}>
                             aa={lead.adamic_adar.toFixed(4)} · jaccard={lead.jaccard.toFixed(4)} ·
-                            common={lead.common_neighbors}
+                            common={lead.common_neighbors} · pa=
+                            {lead.preferential_attachment.toFixed(1)}
                           </div>
                           <div className="mt-1 text-[10px]" style={{ color: "var(--text-muted)" }}>
                             {lead.rationale}

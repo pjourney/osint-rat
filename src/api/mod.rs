@@ -1159,6 +1159,7 @@ struct GraphPredictQuery {
     limit: Option<usize>,
     as_of: Option<String>,
     known_at: Option<String>,
+    max_marking: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1398,7 +1399,12 @@ async fn graph_predict_handler(
     let data = store
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
-    let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
+    let workspace = workspace_as_of_redacted(
+        data,
+        query.as_of.as_deref(),
+        query.known_at.as_deref(),
+        query.max_marking.as_deref(),
+    )?;
     let mut options = parse_link_predict_options(&query)?;
     if let Some(raw) = query.entity_id.as_deref() {
         options.entity_id = Some(parse_entity_seed(&workspace, raw).map_err(ApiError::not_found)?);
@@ -5488,6 +5494,28 @@ mod tests {
         assert!(predict_body["predictions"].is_array(), "{predict_body}");
         assert_eq!(predict_body["analytical_lead_only"], true);
         assert_eq!(predict_body["never_auto_link"], true);
+        assert_eq!(predict_body["never_writes_store"], true);
+        let predict_bad_marking = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/predict?max_marking=not-a-marking"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("predict bad marking");
+        assert_eq!(
+            predict_bad_marking.status(),
+            reqwest::StatusCode::BAD_REQUEST
+        );
+        let predict_ok_marking = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/predict?max_marking=tlp:clear&limit=10"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("predict ok marking");
+        assert_eq!(predict_ok_marking.status(), reqwest::StatusCode::OK);
         let predict_bad = client
             .get(format!(
                 "{base}/v1/investigations/{id}/graph/predict?limit=0"

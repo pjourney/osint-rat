@@ -1164,6 +1164,7 @@ export class ApiClient {
       limit?: number;
       asOf?: string;
       knownAt?: string;
+      maxMarking?: Marking;
       signal?: AbortSignal;
     } = {},
   ): Promise<LinkPredictionReport> {
@@ -1182,6 +1183,9 @@ export class ApiClient {
     }
     if (options.knownAt) {
       params.set("known_at", options.knownAt);
+    }
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
     }
     const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<LinkPredictionReport>(

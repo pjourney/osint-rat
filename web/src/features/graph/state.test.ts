@@ -170,6 +170,7 @@ describe("overlay helpers", () => {
       adamic_adar: 1.2,
       jaccard: 0.5,
       common_neighbors: 2,
+      preferential_attachment: 4,
       shared_neighbor_ids: ["w", "x"],
       shared_neighbor_labels: ["w", "x"],
       provenance: "ANL",

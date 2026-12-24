@@ -796,6 +796,7 @@ export interface PredictedLink {
   adamic_adar: number;
   jaccard: number;
   common_neighbors: number;
+  preferential_attachment: number;
   shared_neighbor_ids: string[];
   shared_neighbor_labels: string[];
   provenance: "ANL";
@@ -811,6 +812,7 @@ export interface LinkPredictionReport {
   candidate_count: number;
   analytical_lead_only: true;
   never_auto_link: true;
+  never_writes_store: true;
 }
 
 export interface EntityCentralityView {

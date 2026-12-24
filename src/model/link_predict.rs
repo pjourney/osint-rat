@@ -124,6 +124,8 @@ pub struct PredictedLink {
     pub adamic_adar: f64,
     pub jaccard: f64,
     pub common_neighbors: usize,
+    /// Preferential-attachment score: `deg(from) * deg(to)` on the undirected graph.
+    pub preferential_attachment: f64,
     pub shared_neighbor_ids: Vec<Uuid>,
     pub shared_neighbor_labels: Vec<String>,
     /// Always [`PREDICT_PROVENANCE`] (`"ANL"`).
@@ -144,6 +146,8 @@ pub struct LinkPredictionReport {
     pub analytical_lead_only: bool,
     /// Always true — never auto-creates relationships.
     pub never_auto_link: bool,
+    /// Always true — this engine is read-only (no SQLite writes).
+    pub never_writes_store: bool,
 }
 
 /// Predict missing undirected edges via shared-neighbor (2-hop) enumeration.
@@ -230,6 +234,9 @@ pub fn predict_missing_links(
             shared_ids.len() as f64 / union_size as f64
         };
         let common_neighbors = shared_ids.len();
+        let from_degree = degrees.get(&from_id).copied().unwrap_or(0);
+        let to_degree = degrees.get(&to_id).copied().unwrap_or(0);
+        let preferential_attachment = (from_degree as f64) * (to_degree as f64);
         let rationale = build_rationale(common_neighbors, &shared_labels);
         predictions.push(PredictedLink {
             from_id,
@@ -241,6 +248,7 @@ pub fn predict_missing_links(
             adamic_adar,
             jaccard,
             common_neighbors,
+            preferential_attachment,
             shared_neighbor_ids: shared_ids,
             shared_neighbor_labels: shared_labels,
             provenance: PREDICT_PROVENANCE.to_string(),
@@ -259,6 +267,7 @@ pub fn predict_missing_links(
         candidate_count,
         analytical_lead_only: true,
         never_auto_link: true,
+        never_writes_store: true,
     })
 }
 
@@ -553,6 +562,9 @@ mod tests {
         assert!((lead.adamic_adar - expected_aa).abs() < 1e-12);
         assert!(report.analytical_lead_only);
         assert!(report.never_auto_link);
+        assert!(report.never_writes_store);
+        // deg(a)=2, deg(b)=2 → preferential attachment = 4
+        assert!((lead.preferential_attachment - 4.0).abs() < 1e-12);
         assert!(
             report
                 .predictions
