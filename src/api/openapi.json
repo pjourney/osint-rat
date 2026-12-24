@@ -1778,6 +1778,108 @@
         }
       }
     },
+    "/v1/playbooks": {
+      "get": {
+        "summary": "List registered passive playbooks (catalog)",
+        "description": "Built-in (+ configured custom) playbooks with step metadata. Every entry asserts passive_only=true. Active tools/sidecars are flagged with blocked_reason and executable=false.",
+        "responses": {
+          "200": { "description": "PlaybookCatalog (playbooks[], passive_only)" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/playbooks": {
+      "get": {
+        "summary": "List passive playbooks for an investigation (same catalog; 404 if case missing)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "PlaybookCatalog" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/playbooks/runs": {
+      "get": {
+        "summary": "Collection history: playbook runs (newest-first) + passive collector snapshots",
+        "description": "max_marking redacts before listing. Playbook runs whose seed entity exceeds the ceiling are hidden. Never probes the network.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "PlaybookCollectionHistory (playbook_runs, collector_snapshots)" },
+          "400": { "description": "Invalid max_marking" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/playbooks/{playbook_id}/plan": {
+      "post": {
+        "summary": "Dry-run playbook planner (pure; zero writeback; no network)",
+        "description": "Evaluates which entities match each step under optional entity_ids, max_marking, as_of, known_at. Active tools → 400. Unknown playbook/case → 404.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "playbook_id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "entity_ids": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+                  "max_marking": { "type": "string" },
+                  "as_of": { "type": "string", "format": "date-time" },
+                  "known_at": { "type": "string", "format": "date-time" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "PlaybookPlanReport (zero_writeback=true, passive_safety, steps, skipped_entities)" },
+          "400": { "description": "Invalid params or active-tool refusal" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or playbook" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/playbooks/{playbook_id}/run": {
+      "post": {
+        "summary": "Passive playbook run gate (dry_run required over HTTP)",
+        "description": "dry_run defaults to true and returns the same zero-writeback plan as /plan. dry_run=false is refused (use CLI/TUI for live passive collection). Active steps → 400. Never shells out from the API.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "playbook_id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "entity_ids": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+                  "max_marking": { "type": "string" },
+                  "as_of": { "type": "string", "format": "date-time" },
+                  "known_at": { "type": "string", "format": "date-time" },
+                  "dry_run": { "type": "boolean", "default": true }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "PlaybookRunReport (dry_run plan; executed=false over HTTP)" },
+          "400": { "description": "Active-tool refusal or live HTTP execution refused" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or playbook" }
+        }
+      }
+    },
     "/v1/custody/verify": {
       "post": {
         "summary": "Stateless Ed25519 verification of a signed release attestation or payload+signature+public_key",

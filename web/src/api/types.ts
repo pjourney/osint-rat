@@ -607,6 +607,127 @@ export interface CorroborationReport {
   circular_warning_count: number;
 }
 
+export type PlaybookStepSafety = "ok" | "refused";
+
+export type PlaybookStepMode = "passive" | "active";
+
+export interface PlaybookCatalogStep {
+  index: number;
+  kind: string;
+  collector_or_tool?: string | null;
+  mode: PlaybookStepMode | string;
+  expected_provenance?: string | null;
+  required_inputs: string[];
+  requires_network: boolean;
+  safety: PlaybookStepSafety | string;
+  blocked_reason?: string | null;
+  detail: string;
+}
+
+export interface PlaybookCatalogEntry {
+  id: string;
+  name: string;
+  description: string;
+  target_kinds: string[];
+  steps: PlaybookCatalogStep[];
+  passive_only: boolean;
+  origin: string;
+  step_count: number;
+  executable: boolean;
+  blocked_reason?: string | null;
+}
+
+export interface PlaybookCatalog {
+  playbooks: PlaybookCatalogEntry[];
+  passive_only: true;
+}
+
+export interface PlaybookPlanEntity {
+  id: string;
+  short_ref: string;
+  kind: string;
+  value: string;
+  label: string;
+}
+
+export interface PlaybookSkipReason {
+  entity_id?: string | null;
+  short_ref?: string | null;
+  value?: string | null;
+  reason: string;
+}
+
+export interface PlaybookPassiveSafety {
+  ok: boolean;
+  passive_only: boolean;
+  blocked_reason?: string | null;
+  checked_steps: number;
+  refused_steps: number;
+}
+
+export interface PlaybookPlanStep {
+  index: number;
+  kind: string;
+  collector_or_tool?: string | null;
+  mode: PlaybookStepMode | string;
+  expected_provenance?: string | null;
+  requires_network: boolean;
+  safety: PlaybookStepSafety | string;
+  blocked_reason?: string | null;
+  matched_entities: PlaybookPlanEntity[];
+  skipped: PlaybookSkipReason[];
+  detail: string;
+}
+
+export interface PlaybookPlanReport {
+  playbook_id: string;
+  playbook_name: string;
+  target_kinds: string[];
+  passive_only: boolean;
+  zero_writeback: boolean;
+  estimated_step_count: number;
+  selected_entity_count: number;
+  matched_entity_count: number;
+  passive_safety: PlaybookPassiveSafety;
+  steps: PlaybookPlanStep[];
+  skipped_entities: PlaybookSkipReason[];
+  warnings: string[];
+  max_marking?: string | null;
+  as_of?: string | null;
+  known_at?: string | null;
+}
+
+export interface PlaybookRunHistoryItem {
+  id: string;
+  kind: string;
+  playbook_id: string;
+  playbook_name: string;
+  seed_kind: string;
+  seed_value: string;
+  target_entity_ids: string[];
+  dry_run: boolean;
+  automation: boolean;
+  status: string;
+  summary: string;
+  error?: string | null;
+  provenance: string;
+  created_at: string;
+  finished_at?: string | null;
+}
+
+export interface PlaybookCollectionHistory {
+  playbook_runs: PlaybookRunHistoryItem[];
+  collector_snapshots: CollectorSnapshot[];
+}
+
+export interface PlaybookRunReport {
+  dry_run: boolean;
+  executed: boolean;
+  passive_safety: PlaybookPassiveSafety;
+  plan: PlaybookPlanReport;
+  message?: string | null;
+}
+
 export type AppView =
   | "workspace"
   | "mission"
@@ -621,6 +742,7 @@ export type AppView =
   | "dossier"
   | "briefing"
   | "snapshots"
+  | "playbooks"
   | "governance"
   | "proposals"
   | "audit";

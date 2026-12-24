@@ -8,6 +8,7 @@ mod bundle;
 mod execute;
 mod parse;
 mod plan;
+mod studio;
 mod watch;
 
 use std::fs::File;
@@ -21,6 +22,10 @@ pub use bundle::{BUNDLED, bundled, bundled_ids, bundled_prompt};
 pub use execute::{ExecuteOptions, commit, execute, execute_prepared, gather};
 pub use parse::parse_playbook_yaml;
 pub use plan::{bind_resolve_plan, plan_playbook};
+pub use studio::{
+    build_collection_history, build_playbook_catalog, build_playbook_run_report,
+    find_catalog_playbook, plan_investigation_playbook,
+};
 pub use watch::{automation_plan, change_proposals};
 
 /// A parse or execute failure that should be shown to the analyst. Never a panic.

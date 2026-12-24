@@ -1349,3 +1349,228 @@ async fn gotham_showcase_case_timeline_studio_api() {
     .await;
     assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{bad_axis}");
 }
+
+#[tokio::test]
+async fn gotham_showcase_playbook_studio_api() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let token = "gotham-playbook-token";
+    let (store, case_id) = import_showcase_store(directory.path());
+    let router = router_with_ui(
+        store,
+        token,
+        "127.0.0.1".into(),
+        Some(case_id.clone()),
+        true,
+    );
+    let base = spawn_router(router).await;
+    let client = reqwest::Client::new();
+    let case = case_id.as_str();
+
+    let (status, catalog) = get_json(&client, &base, token, "/v1/playbooks").await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{catalog}");
+    assert_eq!(catalog["passive_only"], true);
+    let playbooks = catalog["playbooks"].as_array().expect("playbooks");
+    assert!(playbooks.len() >= 4, "{catalog}");
+    for entry in playbooks {
+        assert_eq!(entry["passive_only"], true, "{entry}");
+        assert!(entry["executable"].as_bool().unwrap_or(false), "{entry}");
+        let steps = entry["steps"].as_array().expect("steps");
+        assert!(!steps.is_empty(), "{entry}");
+        for step in steps {
+            assert_eq!(step["mode"], "passive", "{step}");
+            assert_eq!(step["safety"], "ok", "{step}");
+            assert!(step["blocked_reason"].is_null(), "{step}");
+        }
+    }
+    assert!(
+        playbooks.iter().any(|entry| entry["id"] == "domain-infra"),
+        "{catalog}"
+    );
+
+    let (status, case_catalog) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/playbooks"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{case_catalog}");
+    assert_eq!(
+        case_catalog["playbooks"]
+            .as_array()
+            .map(|items| items.len()),
+        catalog["playbooks"].as_array().map(|items| items.len())
+    );
+
+    let (status, entities_body) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/entities"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{entities_body}");
+    let domain_ids: Vec<&str> = entities_body["entities"]
+        .as_array()
+        .expect("entities")
+        .iter()
+        .filter(|entity| entity["kind"].as_str() == Some("domain"))
+        .filter_map(|entity| entity["id"].as_str())
+        .collect();
+    assert!(
+        !domain_ids.is_empty(),
+        "showcase needs domain entities for playbook plan"
+    );
+
+    let plan = client
+        .post(format!(
+            "{base}/v1/investigations/{case}/playbooks/domain-infra/plan"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body("{}")
+        .send()
+        .await
+        .expect("plan");
+    assert_eq!(plan.status(), reqwest::StatusCode::OK);
+    let plan_body: serde_json::Value =
+        serde_json::from_slice(&plan.bytes().await.expect("bytes")).expect("json");
+    assert_eq!(plan_body["zero_writeback"], true);
+    assert_eq!(plan_body["passive_only"], true);
+    assert_eq!(plan_body["passive_safety"]["ok"], true);
+    assert!(
+        plan_body["matched_entity_count"].as_u64().unwrap_or(0) >= 1,
+        "{plan_body}"
+    );
+    assert!(
+        plan_body["estimated_step_count"].as_u64().unwrap_or(0) >= 1,
+        "{plan_body}"
+    );
+    let steps = plan_body["steps"].as_array().expect("plan steps");
+    assert!(
+        steps.iter().any(|step| {
+            step["collector_or_tool"].as_str() == Some("dns")
+                && step["expected_provenance"].as_str() == Some("COL")
+                && step["mode"] == "passive"
+        }),
+        "{plan_body}"
+    );
+
+    let ceiling_plan = client
+        .post(format!(
+            "{base}/v1/investigations/{case}/playbooks/domain-infra/plan"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(r#"{"max_marking":"tlp:clear"}"#)
+        .send()
+        .await
+        .expect("ceiling plan");
+    assert_eq!(ceiling_plan.status(), reqwest::StatusCode::OK);
+    let ceiling_body: serde_json::Value =
+        serde_json::from_slice(&ceiling_plan.bytes().await.expect("bytes")).expect("json");
+    assert!(
+        ceiling_body["matched_entity_count"].as_u64().unwrap_or(0)
+            <= plan_body["matched_entity_count"].as_u64().unwrap_or(0),
+        "ceiling must not increase matches: {ceiling_body} vs {plan_body}"
+    );
+    assert_eq!(ceiling_body["max_marking"], "tlp:clear");
+
+    let dry_run = client
+        .post(format!(
+            "{base}/v1/investigations/{case}/playbooks/mail-policy/run"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(r#"{"dry_run":true}"#)
+        .send()
+        .await
+        .expect("dry run");
+    assert_eq!(dry_run.status(), reqwest::StatusCode::OK);
+    let dry_body: serde_json::Value =
+        serde_json::from_slice(&dry_run.bytes().await.expect("bytes")).expect("json");
+    assert_eq!(dry_body["dry_run"], true);
+    assert_eq!(dry_body["executed"], false);
+    assert_eq!(dry_body["plan"]["zero_writeback"], true);
+
+    let live_refused = client
+        .post(format!(
+            "{base}/v1/investigations/{case}/playbooks/mail-policy/run"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(r#"{"dry_run":false}"#)
+        .send()
+        .await
+        .expect("live refused");
+    assert_eq!(live_refused.status(), reqwest::StatusCode::BAD_REQUEST);
+    let live_body: serde_json::Value =
+        serde_json::from_slice(&live_refused.bytes().await.expect("bytes")).expect("json");
+    let live_error = live_body["error"].as_str().unwrap_or_default();
+    assert!(
+        live_error.contains("dry_run=true") || live_error.contains("active"),
+        "{live_body}"
+    );
+
+    let (status, history) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/playbooks/runs?max_marking=tlp:clear"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{history}");
+    assert!(history["playbook_runs"].as_array().is_some(), "{history}");
+    assert!(
+        history["collector_snapshots"].as_array().is_some(),
+        "{history}"
+    );
+
+    let unknown_playbook = client
+        .post(format!(
+            "{base}/v1/investigations/{case}/playbooks/not-a-real-playbook/plan"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body("{}")
+        .send()
+        .await
+        .expect("unknown playbook");
+    assert_eq!(unknown_playbook.status(), reqwest::StatusCode::NOT_FOUND);
+
+    let missing_case = client
+        .post(format!(
+            "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/playbooks/domain-infra/plan"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body("{}")
+        .send()
+        .await
+        .expect("missing case");
+    assert_eq!(missing_case.status(), reqwest::StatusCode::NOT_FOUND);
+
+    let empty_store = Store::open_in_memory().expect("empty store");
+    let empty_router = router_with_ui(empty_store, token, "127.0.0.1".into(), None, true);
+    let empty_base = spawn_router(empty_router).await;
+    let (status, cross) = get_json(
+        &client,
+        &empty_base,
+        token,
+        &format!("/v1/investigations/{case}/playbooks"),
+    )
+    .await;
+    assert_eq!(
+        status,
+        reqwest::StatusCode::NOT_FOUND,
+        "cross-investigation isolation failed: {cross}"
+    );
+    let (status, cross_runs) = get_json(
+        &client,
+        &empty_base,
+        token,
+        &format!("/v1/investigations/{case}/playbooks/runs"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{cross_runs}");
+}

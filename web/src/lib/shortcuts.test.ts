@@ -77,6 +77,7 @@ describe("reduceChord", () => {
       i: "intel",
       p: "proposals",
       s: "snapshots",
+      k: "playbooks",
       d: "dossier",
       b: "briefing",
       v: "governance",

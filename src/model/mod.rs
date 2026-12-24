@@ -47,6 +47,7 @@ pub mod page;
 pub mod pattern_of_life;
 pub mod pivot;
 pub mod playbook;
+pub mod playbook_studio;
 pub mod redaction;
 pub mod relationship;
 pub mod resolution;
@@ -230,6 +231,12 @@ pub use playbook::{
     MAX_PLAYBOOK_PROPOSALS, MAX_PLAYBOOK_STEPS, MAX_TOOL_STEPS, PLAYBOOK_FORMAT,
     PLAYBOOK_FORMAT_VERSION, PlannedAction, Playbook, PlaybookOrigin, PlaybookOutput, PlaybookPlan,
     PlaybookRun, PlaybookSeed, PlaybookStep,
+};
+pub use playbook_studio::{
+    PLAYBOOK_STEP_MODE_ACTIVE, PLAYBOOK_STEP_MODE_PASSIVE, PlaybookCatalog, PlaybookCatalogEntry,
+    PlaybookCatalogStep, PlaybookCollectionHistory, PlaybookPassiveSafety, PlaybookPlanEntity,
+    PlaybookPlanOptions, PlaybookPlanReport, PlaybookPlanStep, PlaybookRunHistoryItem,
+    PlaybookRunReport, PlaybookSkipReason, group_skip_reasons, playbook_run_history_item,
 };
 pub use redaction::{
     RedactionCounts, RedactionManifest, effective_marking, marking_from_fields,

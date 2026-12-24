@@ -51,6 +51,10 @@ import type {
   OqlResponse,
   SchemaConformanceReport,
   PatternOfLifeReport,
+  PlaybookCatalog,
+  PlaybookCollectionHistory,
+  PlaybookPlanReport,
+  PlaybookRunReport,
   PivotLookupReport,
   PivotMatrixReport,
   PivotReport,
@@ -268,6 +272,93 @@ export class ApiClient {
     }
     return this.getJson<SnapshotDelta>(
       `/v1/investigations/${encodeURIComponent(id)}/snapshots/diff?${params}`,
+    );
+  }
+
+  async listPlaybooks(): Promise<PlaybookCatalog> {
+    return this.getJson<PlaybookCatalog>("/v1/playbooks");
+  }
+
+  async listInvestigationPlaybooks(id: string): Promise<PlaybookCatalog> {
+    return this.getJson<PlaybookCatalog>(
+      `/v1/investigations/${encodeURIComponent(id)}/playbooks`,
+    );
+  }
+
+  async planPlaybook(
+    id: string,
+    playbookId: string,
+    body: {
+      entityIds?: string[];
+      maxMarking?: Marking;
+      asOf?: string;
+      knownAt?: string;
+    } = {},
+  ): Promise<PlaybookPlanReport> {
+    const payload: Record<string, unknown> = {};
+    if (body.entityIds && body.entityIds.length > 0) {
+      payload.entity_ids = body.entityIds;
+    }
+    if (body.maxMarking) {
+      payload.max_marking = body.maxMarking;
+    }
+    if (body.asOf) {
+      payload.as_of = body.asOf;
+    }
+    if (body.knownAt) {
+      payload.known_at = body.knownAt;
+    }
+    return this.sendJson<PlaybookPlanReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/playbooks/${encodeURIComponent(playbookId)}/plan`,
+      "POST",
+      payload,
+    );
+  }
+
+  async runPlaybook(
+    id: string,
+    playbookId: string,
+    body: {
+      entityIds?: string[];
+      maxMarking?: Marking;
+      asOf?: string;
+      knownAt?: string;
+      dryRun?: boolean;
+    } = {},
+  ): Promise<PlaybookRunReport> {
+    const payload: Record<string, unknown> = {
+      dry_run: body.dryRun ?? true,
+    };
+    if (body.entityIds && body.entityIds.length > 0) {
+      payload.entity_ids = body.entityIds;
+    }
+    if (body.maxMarking) {
+      payload.max_marking = body.maxMarking;
+    }
+    if (body.asOf) {
+      payload.as_of = body.asOf;
+    }
+    if (body.knownAt) {
+      payload.known_at = body.knownAt;
+    }
+    return this.sendJson<PlaybookRunReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/playbooks/${encodeURIComponent(playbookId)}/run`,
+      "POST",
+      payload,
+    );
+  }
+
+  async listPlaybookRuns(
+    id: string,
+    options: { maxMarking?: Marking } = {},
+  ): Promise<PlaybookCollectionHistory> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<PlaybookCollectionHistory>(
+      `/v1/investigations/${encodeURIComponent(id)}/playbooks/runs${suffix}`,
     );
   }
 

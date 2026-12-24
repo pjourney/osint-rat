@@ -301,6 +301,8 @@ Output lists appeared / disappeared / changed entities, relationships, and prope
 
 **Snapshot Delta-Diffing Studio (embedded UI)** — Rail **Snapshot Δ** (`g s`) opens the Gotham Snapshot Delta-Diffing Visual Studio: executive telemetry (snapshot / collector / target counts + `+Added` / `−Removed` / `~Changed`), a filterable timeline rail with Base A / Compare B selection and one-click **Latest vs Previous**, a visual delta explorer with provenance pills plus **Inspect** / **Open in Graph** deep links, and an optional TLP ceiling. Read-only over stored passive collector runs — never probes, never executes a shell, never writebacks.
 
+**Passive Playbook & Collection Orchestration Studio (embedded UI)** — Rail **Playbooks** opens the catalog of bundled passive playbooks, a step pipeline blueprint (collector / expected `COL`/`EXT` provenance / safety), a dry-run planner with entity target selection under the active TLP ceiling, and collection run history with **Inspect** / **Open in Graph** deep links. Dry-run plans never write SQLite or call the network; live collection stays on `os-int playbook run` / the TUI job runner. Active tools are refused.
+
 ## Timeline and geospatial
 
 Time and place are first-class. The time lens overlays **collection log rows** (`T-n`) and **Event objects** (`C-n`) on Evidence and Graph. An Event is an instant when `ended_at` is absent, otherwise an interval. STIX `first_observed` / `last_observed` and Evidence Batch `events` import as Events. Observation-hash changes and diagnostic flips also promote Events (`change_intelligence` on the field bag). Agent-suggested findings still require accept.
@@ -497,6 +499,8 @@ The in-repo sidecar example is [`examples/connectors/hello-batch/`](../examples/
 ## Playbooks
 
 A playbook is a YAML document: a seed object type plus ordered steps (`collect`, `search_around`, `run_tool`, `assert_finding_template`, `propose_resolve`). Collect and tool steps run; Search Around is a graph query; finding templates and merges become **pending proposals**. Nothing from a template is written until you accept it.
+
+In the embedded SPA, open **Playbooks** on the Left Rail (or Command Palette). The Passive Playbook Studio lists the catalog (`GET /v1/playbooks`), dry-runs a plan against case entities (`POST …/playbooks/{id}/plan`), and shows collection history (`GET …/playbooks/runs`). HTTP execution is dry-run only — use the CLI/TUI for live passive collection.
 
 From the workbench, open the palette and run **Run playbook**. Left/Right cycles bundled ids (`domain-infra`, `mail-policy`, `cert-estate`, `repo-surface`). Mode `run` / `dry-run`. Esc closes the form and leaves the entity selection in place. Ctrl+S on dry-run shows the plan as text; Ctrl+S on run queues a job you can cancel from the palette (**Cancel Running Job**). Palette **Playbook prompt** seeds the agent question with suggested Actions — the agent still only proposes. Palette **Watch playbook** re-runs collect steps (`dry-run` / `once`) and opens proposals in Review on changes.
 
@@ -1003,6 +1007,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g i` | Graph Intel / Pattern-of-Life |
 | `g p` | Proposals Queue |
 | `g s` | Snapshot Delta-Diffing Studio |
+| `g k` | Passive Playbook & Collection Orchestration Studio |
 | `g d` | Dossier Composer |
 | `g b` | Briefing Studio |
 | `g v` | Governance / Watchlists / Audit |

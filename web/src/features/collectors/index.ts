@@ -1,4 +1,4 @@
-/** @deprecated Prefer `features/snapshots`. Thin compatibility re-exports. */
+/** @deprecated Prefer `features/snapshots`. Playbook orchestration lives in `features/playbooks`. */
 export {
   SnapshotDeltaStudio as SnapshotsStudio,
   SnapshotDeltaStudio,

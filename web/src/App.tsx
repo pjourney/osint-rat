@@ -37,6 +37,7 @@ import {
   type RelationshipPrefill,
 } from "./features/authoring";
 import { SnapshotDeltaStudio } from "./features/snapshots";
+import { PlaybookStudio } from "./features/playbooks";
 import { DossierComposer } from "./features/dossier";
 import { BriefingStudioView } from "./features/briefing";
 import { GovernanceStudio } from "./features/governance";
@@ -350,6 +351,7 @@ export default function App() {
       view === "dossier" ||
       view === "briefing" ||
       view === "snapshots" ||
+      view === "playbooks" ||
       view === "proposals" ||
       view === "governance");
 
@@ -814,6 +816,20 @@ export default function App() {
                 client={client}
                 caseId={activeInvestigation.id}
                 caseMarking={activeInvestigation.marking}
+                onSelectEntity={setSelectedEntityId}
+                onOpenInGraph={(entityId) => {
+                  setSelectedEntityId(entityId);
+                  setView("graph");
+                  setSearchAroundRequest({ entityId });
+                }}
+              />
+            )}
+            {activeInvestigation && view === "playbooks" && (
+              <PlaybookStudio
+                client={client}
+                caseId={activeInvestigation.id}
+                caseMarking={activeInvestigation.marking}
+                entities={bundle.entities}
                 onSelectEntity={setSelectedEntityId}
                 onOpenInGraph={(entityId) => {
                   setSelectedEntityId(entityId);
