@@ -35,6 +35,11 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "map", label: "Open Geo Map Studio", hint: "offline · clusters · infrastructure" },
   { id: "ach", label: "Open ACH Studio", hint: "ACH matrix & Admiralty corroboration" },
   { id: "oql", label: "Open OQL Studio", hint: "query · highlight · views" },
+  {
+    id: "queryBuilder",
+    label: "Open Visual Query Builder",
+    hint: "facets · compiled OQL · TLP histograms",
+  },
   { id: "intel", label: "Open Pattern-of-Life & Pivot", hint: "analytics" },
   { id: "dossier", label: "Open Intelligence Dossier Composer", hint: "brief · export" },
   { id: "briefing", label: "Open Briefing Studio", hint: "executive dossier · server preview" },

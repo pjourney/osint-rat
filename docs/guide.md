@@ -404,6 +404,8 @@ In the embedded SPA, open **Lineage** (`g y`, Left Rail, or Command Palette) for
 
 In the embedded SPA, open **Saved Views** (`g w`, Left Rail, or Command Palette) for the Saved Views, Analytical Workspaces & Investigation Bookmarks Studio. The library lists V14 views and Graph Canvas lenses with TLP-safe live match counts, provenance mix, and validation status. **Preview Matches** evaluates the selected view read-only under the active ceiling (`GET …/views/studio`, `POST …/views/{id}/preview`). Create/Edit requires an explicit confirm and writes a hash-chained audit row. Export the visible library as JSON or CSV. Existing OQL Studio saved-view CRUD is unchanged.
 
+In the embedded SPA, open **Query Builder** (`g j`, Left Rail, or Command Palette) for the Visual Ontology Query Builder & Facet Explorer Studio. Toggle target, kind, provenance, TLP, confidence, value, and predicate chips; the left rail and facet bars stay in sync. The live strip shows the deterministically compiled canonical OQL (`POST …/query-builder/run`) with **Copy OQL**, **Open in OQL Studio**, and **Save as View** (explicit confirm; `POST …/views`). Facet histograms and the matched-object table honour the global TLP ceiling plus `as_of` / `known_at`. Entity confidence is the highest visible incident-link score, so the confidence slider and **High-Confidence Collected Entities** recipe drop unrated objects. Export the current result as JSON or CSV. Execution is read-only.
+
 In the embedded SPA, open **OQL Studio** (`g q`, Left Rail, or Command Palette). The Interactive OQL Query & Live Graph-Highlight Studio composes queries with starter templates and field/operator chips, applies optional TLP ceiling + `as_of`, runs against `POST …/oql`, manages V14 Saved Views (name + description), exports deterministic CSV/JSON, and deep-links matches into Graph Workbench (**Inspect** / **Open in Graph** / **Highlight All in Graph**). Execution is strictly passive — no network probes, no shell, no silent AI writeback. Recent query history is session-scoped React state only (never `localStorage`). Graph-lens SavedView envelopes remain owned by Graph Workbench and are filtered out of the OQL rail.
 
 In the terminal workbench, press `o` (or palette **OQL query**) to open the interactive OQL bar. Type a query and press Enter; parse/validation errors stay inline without closing the bar. Tab cycles query → matches → saved views; Enter on a match focuses Graph. Press `p` for the cross-case pivot panel on the selected entity (or case-wide overlaps); above-ceiling cases never appear under the active marking ceiling.
@@ -1028,6 +1030,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g e` | Ontology / Entities |
 | `g a` | ACH Studio (ACH Matrix & Admiralty Corroboration) |
 | `g q` | OQL Studio |
+| `g j` | Visual Ontology Query Builder & Facet Explorer Studio |
 | `g i` | Graph Intel / Pattern-of-Life |
 | `g p` | AI Proposal Review Studio |
 | `g r` | Entity Resolution & Conflict Triage Studio |

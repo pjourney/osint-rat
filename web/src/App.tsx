@@ -97,6 +97,7 @@ const INSPECTOR_VIEWS: ReadonlySet<AppView> = new Set([
   "triad",
   "ach",
   "oql",
+  "queryBuilder",
   "intel",
   "dossier",
   "briefing",

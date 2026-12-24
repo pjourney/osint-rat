@@ -966,7 +966,8 @@ export type AppView =
   | "collectors"
   | "portfolio"
   | "notebook"
-  | "lineage";
+  | "lineage"
+  | "queryBuilder";
 
 export type PortfolioSortKey = "risk" | "entities" | "alerts" | "proposals" | "name";
 
@@ -3160,4 +3161,60 @@ export interface LineageStudioView {
   passive_only: boolean;
   zero_writeback: boolean;
   tlp_enforced: boolean;
+}
+
+export type VisualQueryTarget = "entities" | "links" | "evidence";
+
+export interface VisualQuerySpec {
+  target?: VisualQueryTarget;
+  kinds?: string[];
+  provenances?: string[];
+  markings?: string[];
+  min_confidence?: number;
+  value_contains?: string;
+  predicate?: string;
+  limit?: number;
+  max_marking?: Marking;
+  as_of?: string;
+  known_at?: string;
+}
+
+export interface FacetBucket {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface VisualQueryFacets {
+  by_kind: FacetBucket[];
+  by_provenance: FacetBucket[];
+  by_marking: FacetBucket[];
+  by_confidence_band: FacetBucket[];
+  top_predicates: FacetBucket[];
+}
+
+export interface VisualQueryRow {
+  id: string;
+  target: string;
+  kind: string;
+  label: string;
+  sublabel: string;
+  provenance: string;
+  marking: string;
+  confidence?: number | null;
+  degree: number;
+  created_at: string;
+}
+
+export interface VisualQueryResultView {
+  case_id: string;
+  case_name: string;
+  effective_marking: Marking;
+  target: string;
+  compiled_oql: string;
+  total_before_filter: number;
+  matched_count: number;
+  truncated: boolean;
+  facets: VisualQueryFacets;
+  rows: VisualQueryRow[];
 }
