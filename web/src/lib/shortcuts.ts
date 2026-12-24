@@ -37,6 +37,7 @@ export const NAV_CHORDS: Readonly<Record<string, AppView>> = {
   "4": "compare",
   "5": "temporalReplay",
   "6": "health",
+  "7": "bulkTriage",
 };
 
 export type ChordPrefix = "g";
@@ -128,6 +129,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: "g 4", description: "Entity Comparison Studio" },
       { keys: "g 5", description: "Temporal Replay & Graph Evolution Studio" },
       { keys: "g 6", description: "Ontology Health, Quality & Coverage Diagnostics Studio" },
+      { keys: "g 7", description: "Bulk Triage & Multi-Entity Batch Operations Studio" },
     ],
   },
   {

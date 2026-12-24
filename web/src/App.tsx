@@ -108,6 +108,7 @@ const INSPECTOR_VIEWS: ReadonlySet<AppView> = new Set([
   "compare",
   "temporalReplay",
   "health",
+  "bulkTriage",
   "snapshots",
   "playbooks",
   "proposals",

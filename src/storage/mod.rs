@@ -8,6 +8,7 @@ mod activity;
 mod apply;
 mod assertions;
 mod audit;
+mod bulk_triage;
 mod collaboration;
 mod delta;
 mod events;

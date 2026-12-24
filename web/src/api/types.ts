@@ -973,6 +973,7 @@ export type AppView =
   | "compare"
   | "temporalReplay"
   | "health"
+  | "bulkTriage"
   | "blueprints"
   | "auditChain";
 
@@ -3934,4 +3935,53 @@ export interface HealthStudioQuery {
   category?: string;
   marking_ceiling?: Marking;
   max_marking?: Marking;
+}
+
+export type BulkTriageOperation =
+  | { type: "set_marking"; marking: Marking | string }
+  | { type: "add_tags"; tags: string[] }
+  | { type: "remove_tags"; tags: string[] }
+  | { type: "set_confidence"; confidence: number }
+  | { type: "append_analyst_note"; note: string }
+  | { type: "add_to_watchlist"; watchlist_name: string; rationale?: string };
+
+export interface BulkTriageRequest {
+  entity_ids: string[];
+  operation: BulkTriageOperation;
+  dry_run?: boolean;
+  reason?: string;
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
+}
+
+export interface BulkTriageFieldDiff {
+  field: string;
+  before: string;
+  after: string;
+}
+
+export interface BulkTriageItemDiff {
+  entity_id: string;
+  label: string;
+  kind: string;
+  provenance: string;
+  provenance_badge: string;
+  changed: boolean;
+  before_summary: string;
+  after_summary: string;
+  field_diffs: BulkTriageFieldDiff[];
+}
+
+export interface BulkTriageView {
+  investigation_id: string;
+  dry_run: boolean;
+  applied: boolean;
+  operation_summary: string;
+  reason: string | null;
+  audit_event_id: string | null;
+  counts: { targeted: number; changed: number; unchanged: number };
+  items: BulkTriageItemDiff[];
+  marking_ceiling: Marking | null;
+  provenance_preserved: boolean;
+  tlp_enforced: boolean;
 }

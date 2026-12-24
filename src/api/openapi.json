@@ -525,6 +525,40 @@
         }
       }
     },
+    "/v1/investigations/{id}/triage/batch": {
+      "post": {
+        "summary": "Bulk Triage & Multi-Entity Batch Operations Studio",
+        "description": "Dry-run (default) or audited apply of a multi-entity triage batch. Payload cap 32 KiB. entity_ids must be 1..=100 distinct UUIDs. Invalid UUID, missing, or above-ceiling entity_id returns generic 404. Investigation above ceiling or missing returns 404 investigation not found. dry_run defaults true and writes nothing. Apply requires a non-empty reason and appends one SHA-256 bulk_triage audit event. Never rewrites entity provenance. Stay on schema V17; archive Format 5 unchanged.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["entity_ids", "operation"],
+                "properties": {
+                  "entity_ids": { "type": "array", "items": { "type": "string" } },
+                  "operation": { "type": "object" },
+                  "dry_run": { "type": "boolean", "default": true },
+                  "reason": { "type": "string" },
+                  "marking_ceiling": { "type": "string" },
+                  "max_marking": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "BulkTriageView with per-entity diffs and optional audit_event_id" },
+          "400": { "description": "Oversized/malformed JSON, invalid operation, missing apply reason, or ceiling violation" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation, investigation above ceiling, or entity not visible in this investigation" }
+        }
+      }
+    },
     "/v1/investigations/{id}/health/studio": {
       "get": {
         "summary": "Ontology Health, Quality & Coverage Diagnostics Studio (read-only)",

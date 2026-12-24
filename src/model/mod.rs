@@ -16,6 +16,7 @@ pub mod audit;
 pub mod audit_studio;
 pub mod batch;
 pub mod blueprints;
+pub mod bulk_triage;
 pub mod case_archive_studio;
 pub mod case_timeline;
 pub mod collaboration;
@@ -116,6 +117,18 @@ pub use blueprints::{
     canonical_blueprint_slug, curated_blueprints, enforce_blueprint_payload_cap,
     is_passive_builtin_collector, merge_blueprint_schema, plan_blueprint_apply, snapshot_from_data,
     validate_blueprint_apply_request, validate_curated_blueprints,
+};
+pub use bulk_triage::{
+    BulkTriageCounts, BulkTriageError, BulkTriageFieldDiff, BulkTriageItemDiff, BulkTriageMutation,
+    BulkTriageOperation, BulkTriagePlan, BulkTriageRequest, BulkTriageSpec, BulkTriageView,
+    BulkTriageWatchlistDraft, MAX_BULK_TRIAGE_ENTITIES, MAX_BULK_TRIAGE_NOTE_LEN,
+    MAX_BULK_TRIAGE_PAYLOAD_BYTES, MAX_BULK_TRIAGE_REASON_LEN, MAX_BULK_TRIAGE_TAG_LEN,
+    MAX_BULK_TRIAGE_TAGS, MIN_BULK_TRIAGE_ENTITIES, MIN_BULK_TRIAGE_TAGS,
+    ValidatedBulkTriageOperation, analyst_note_field, bulk_triage_assertion_provenance,
+    collect_entity_tags, confidence_enum_for_score, confidence_field, default_watchlist_condition,
+    default_watchlist_severity, enforce_bulk_triage_payload_cap, mark_bulk_triage_applied,
+    plan_bulk_triage, tags_csv, tags_field, validate_bulk_triage_request, watchlist_membership_tag,
+    watchlist_oql,
 };
 pub use case_archive_studio::{
     ArchiveExportPreview, ArchiveImportCommitReport, ArchiveImportPreview, ArchiveObjectCounts,
