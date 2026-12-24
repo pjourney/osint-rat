@@ -559,6 +559,32 @@
         }
       }
     },
+    "/v1/investigations/{id}/evidence/studio": {
+      "get": {
+        "summary": "Evidence Vault & Forensic Artifact Explorer Studio (read-only)",
+        "description": "Applies marking_ceiling (alias max_marking) redaction first, then optional as_of / known_at, and assembles only post-redaction visible sources as forensic artifacts. Returns EvidenceVaultView with KPI summary, NATO Admiralty A1-F6 matrix, duplicate SHA-256 clusters, and EvidenceVaultItem rows with provenance, hashes, linked visible entities, and forensic flags. Filters and q search run after redaction so hidden evidence or linked entity labels cannot be probed. provenance accepts collected,extracted,analyst,ai. nato_reliability accepts A-F. flag accepts unlinked,duplicate_hash,unrated_nato,weak_nato,stale. stale_days default 90, allowed 1..=3650. q max 200 characters. limit default 200, allowed 1..=500. Unknown provenance/flag/nato_reliability, out-of-range stale_days/limit, oversized q, invalid RFC3339, or invalid marking returns 400. Unknown investigation or investigation marking above the ceiling returns 404 without revealing hidden objects. Never writes SQLite.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "stale_days", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 3650, "default": 90 } },
+          { "name": "provenance", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated collected,extracted,analyst,ai" },
+          { "name": "source", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated collector/source names" },
+          { "name": "nato_reliability", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated A-F" },
+          { "name": "flag", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated unlinked,duplicate_hash,unrated_nato,weak_nato,stale" },
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 200 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 200 } },
+          { "name": "marking_ceiling", "in": "query", "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "EvidenceVaultView with summary, NATO matrix, duplicate hash clusters, and TLP-safe artifact rows" },
+          "400": { "description": "Invalid provenance, flag, nato_reliability, stale_days, q, limit, marking, or timestamp" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or investigation above ceiling" }
+        }
+      }
+    },
     "/v1/investigations/{id}/relationships/studio": {
       "get": {
         "summary": "Relationship & Link Intelligence Matrix Studio (read-only)",

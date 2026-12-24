@@ -39,6 +39,7 @@ export const NAV_CHORDS: Readonly<Record<string, AppView>> = {
   "6": "health",
   "7": "bulkTriage",
   "8": "relationships",
+  "9": "evidenceVault",
 };
 
 export type ChordPrefix = "g";
@@ -132,6 +133,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: "g 6", description: "Ontology Health, Quality & Coverage Diagnostics Studio" },
       { keys: "g 7", description: "Bulk Triage & Multi-Entity Batch Operations Studio" },
       { keys: "g 8", description: "Relationship & Link Intelligence Matrix Studio" },
+      { keys: "g 9", description: "Evidence Vault & Forensic Artifact Explorer Studio" },
     ],
   },
   {

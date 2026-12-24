@@ -31,6 +31,7 @@ pub mod dossier;
 pub mod dossier_360;
 pub mod entity;
 pub mod event;
+pub mod evidence_vault;
 pub mod finding;
 pub mod fts;
 pub mod geo;
@@ -210,6 +211,16 @@ pub use dossier_360::{
 };
 pub use entity::{Entity, EntityKind};
 pub use event::{Event, NewEvent};
+pub use evidence_vault::{
+    DEFAULT_EVIDENCE_VAULT_LIMIT, DEFAULT_EVIDENCE_VAULT_STALE_DAYS, DuplicateHashGroup,
+    EvidenceLinkedEntity, EvidenceVaultError, EvidenceVaultFlag, EvidenceVaultItem,
+    EvidenceVaultProvenance, EvidenceVaultRequest, EvidenceVaultSpec, EvidenceVaultSummary,
+    EvidenceVaultView, MAX_EVIDENCE_VAULT_EXCERPT_CHARS, MAX_EVIDENCE_VAULT_LIMIT,
+    MAX_EVIDENCE_VAULT_QUERY_LEN, MAX_EVIDENCE_VAULT_STALE_DAYS, MIN_EVIDENCE_VAULT_LIMIT,
+    MIN_EVIDENCE_VAULT_STALE_DAYS, NatoCellCount, ProvenanceCount as EvidenceVaultProvenanceCount,
+    SourceCount, build_evidence_vault, evidence_vault_json_for_leak_check,
+    validate_evidence_vault_spec,
+};
 pub use finding::Finding;
 pub use fts::{SearchCursor, SearchItemKind, build_match_query, tokenize_user_query};
 pub use geo::{

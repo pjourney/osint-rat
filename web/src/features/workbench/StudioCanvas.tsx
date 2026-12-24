@@ -30,6 +30,7 @@ import { TemporalReplayStudio } from "../temporalReplay";
 import { HealthStudio } from "../health";
 import { BulkTriageStudio } from "../bulkTriage";
 import { RelationshipStudio } from "../relationships";
+import { EvidenceVaultStudio } from "../evidenceVault";
 import { BlueprintsStudio } from "../blueprints";
 import { AuditStudio } from "../audit";
 import { LineageStudio } from "../lineage";
@@ -574,6 +575,19 @@ export function StudioCanvas(props: StudioCanvasProps) {
           onSelectEntity={props.onSelectEntity}
           onOpenDossier360={props.onOpenDossier360}
           onOpenPathfinder={props.onRunPathfinderPair}
+        />
+      )}
+      {investigation && view === "evidenceVault" && (
+        <EvidenceVaultStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          asOf={props.asOf ?? ""}
+          knownAt={props.knownAt ?? ""}
+          selectedEntityId={selectedEntityId}
+          onSelectEntity={props.onSelectEntity}
+          onOpenDossier360={props.onOpenDossier360}
+          onOpenLineage={() => props.onChangeView("lineage")}
         />
       )}
       {investigation && view === "pathfinding" && (

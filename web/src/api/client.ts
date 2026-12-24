@@ -94,6 +94,8 @@ import type {
   OntologyHealthView,
   RelationshipStudioQuery,
   RelationshipStudioView,
+  EvidenceVaultQuery,
+  EvidenceVaultView,
   BulkTriageRequest,
   BulkTriageView,
   AuditStudioView,
@@ -1564,6 +1566,52 @@ export class ApiClient {
     const suffix = params.toString();
     return this.getJson<RelationshipStudioView>(
       `/v1/investigations/${encodeURIComponent(id)}/relationships/studio${suffix ? `?${suffix}` : ""}`,
+      signal,
+    );
+  }
+
+  async getEvidenceVault(
+    id: string,
+    query: EvidenceVaultQuery = {},
+    signal?: AbortSignal,
+  ): Promise<EvidenceVaultView> {
+    const params = new URLSearchParams();
+    if (query.as_of) {
+      params.set("as_of", query.as_of);
+    }
+    if (query.known_at) {
+      params.set("known_at", query.known_at);
+    }
+    if (query.stale_days !== undefined) {
+      params.set("stale_days", String(query.stale_days));
+    }
+    if (query.provenance) {
+      params.set("provenance", query.provenance);
+    }
+    if (query.source) {
+      params.set("source", query.source);
+    }
+    if (query.nato_reliability) {
+      params.set("nato_reliability", query.nato_reliability);
+    }
+    if (query.flag) {
+      params.set("flag", query.flag);
+    }
+    if (query.q) {
+      params.set("q", query.q);
+    }
+    if (query.limit !== undefined) {
+      params.set("limit", String(query.limit));
+    }
+    if (query.marking_ceiling) {
+      params.set("marking_ceiling", query.marking_ceiling);
+    }
+    if (query.max_marking) {
+      params.set("max_marking", query.max_marking);
+    }
+    const suffix = params.toString();
+    return this.getJson<EvidenceVaultView>(
+      `/v1/investigations/${encodeURIComponent(id)}/evidence/studio${suffix ? `?${suffix}` : ""}`,
       signal,
     );
   }
