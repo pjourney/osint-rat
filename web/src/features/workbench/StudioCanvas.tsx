@@ -1,0 +1,490 @@
+import type { ApiClient } from "../../api/client";
+import type {
+  AppView,
+  AuditEntry,
+  AuditVerifyReport,
+  CaseEvent,
+  Entity,
+  Finding,
+  GovernanceTab,
+  Investigation,
+  InvestigationSummary,
+  Marking,
+  Relationship,
+  Source,
+} from "../../api/types";
+import { AchCorroborationStudio } from "../ach";
+import type { AuthoringKind, RelationshipPrefill } from "../authoring";
+import { BriefingStudioView } from "../briefing";
+import { CaseArchiveStudio } from "../cases";
+import { CollectorStudio } from "../collectors";
+import { DossierComposer } from "../dossier";
+import { GeoMapStudio } from "../geo";
+import { GovernanceStudio } from "../governance";
+import { GraphWorkbench, type OverlayFlags } from "../graph";
+import { IntelWorkbench } from "../intel";
+import { MissionControlView, type MissionControlDeepLink } from "../operations";
+import { OqlStudio } from "../oql";
+import { PlaybookStudio } from "../playbooks";
+import { ProposalStudio } from "../proposals";
+import { ResolutionStudio } from "../resolution";
+import { SnapshotDeltaStudio } from "../snapshots";
+import { StixInteropStudio } from "../stix";
+import { CaseTimelineStudio } from "../timeline";
+import { TriadWorkspace } from "../triad";
+import { ViewsStudio } from "../views";
+import { AuditView } from "../../views/AuditView";
+import { OntologyView } from "../../views/OntologyView";
+import { OverviewView } from "../../views/OverviewView";
+
+export type CaseBundle = {
+  entities: Entity[];
+  relationships: Relationship[];
+  sources: Source[];
+  findings: Finding[];
+  events: CaseEvent[];
+  audit: AuditEntry[];
+  hypothesesCount: number;
+};
+
+export type StudioCanvasProps = {
+  view: AppView;
+  client: ApiClient;
+  cases: InvestigationSummary[];
+  activeCaseId: string | null;
+  investigation: Investigation | null;
+  bundle: CaseBundle;
+  verify: AuditVerifyReport | null;
+  selectedEntityId: string | null;
+  caseMarking: Marking;
+  compact?: boolean;
+  graphAsOf: string | null;
+  pathSourceId: string | null;
+  pathTargetId: string | null;
+  egoDiffRequest: { entityId: string } | null;
+  searchAroundRequest: { entityId: string } | null;
+  oqlHighlightRequest: { entityIds: string[] } | null;
+  oqlPrefillQuery: string | null;
+  oqlPrefillToken: number;
+  externalOverlayToggle: keyof OverlayFlags | null;
+  fitRequestToken: number;
+  governanceTab: GovernanceTab;
+  governanceTabToken: number;
+  proposalReloadToken: number;
+  loadError: string | null;
+  onSelectEntity: (entityId: string | null) => void;
+  onChangeView: (view: AppView) => void;
+  onVerified: (report: AuditVerifyReport) => void;
+  onActivateCase: (id: string) => void;
+  onCasesChanged: () => void;
+  onOpenMissionCase: (investigationId: string, link: MissionControlDeepLink) => void;
+  onOpenGovernanceTab: (tab: GovernanceTab) => void;
+  onNewCase: () => void;
+  onPathSource: (id: string | null) => void;
+  onPathTarget: (id: string | null) => void;
+  onEgoDiffConsumed: () => void;
+  onSearchAroundConsumed: () => void;
+  onOqlHighlightConsumed: () => void;
+  onExternalOverlayConsumed: () => void;
+  onGraphAsOfConsumed: () => void;
+  onSearchAround: (entityId: string) => void;
+  onHighlightInGraph: (entityIds: string[]) => void;
+  onInspectGraphAsOf: (iso: string) => void;
+  onFitGraph: () => void;
+  onAuthoring: (kind: AuthoringKind, prefill?: RelationshipPrefill | null) => void;
+  onOqlPrefill: (query: string) => void;
+  onRefreshCase: () => void;
+  onEgoDiff: (entityId: string) => void;
+};
+
+export function StudioCanvas(props: StudioCanvasProps) {
+  const {
+    view,
+    client,
+    cases,
+    activeCaseId,
+    investigation,
+    bundle,
+    verify,
+    selectedEntityId,
+    caseMarking,
+    compact = false,
+    graphAsOf,
+    loadError,
+  } = props;
+
+  return (
+    <>
+      {loadError && (
+        <div
+          className="border-b px-4 py-2 text-[12px]"
+          style={{ borderColor: "var(--border)", color: "var(--danger)" }}
+        >
+          {loadError}
+        </div>
+      )}
+      {!investigation && view !== "mission" && view !== "cases" && view !== "collectors" && (
+        <div
+          className="flex h-full flex-col items-center justify-center gap-3 text-[12px]"
+          style={{ color: "var(--text-muted)" }}
+        >
+          <div>No investigations found.</div>
+          <button
+            type="button"
+            className="rounded-[3px] border px-3 py-1.5"
+            style={{ borderColor: "var(--accent)", color: "var(--accent)" }}
+            onClick={props.onNewCase}
+            data-testid="empty-new-case"
+          >
+            + New Case
+          </button>
+        </div>
+      )}
+      {view === "mission" && (
+        <MissionControlView client={client} onOpenCase={props.onOpenMissionCase} />
+      )}
+      {view === "collectors" && (
+        <CollectorStudio
+          client={client}
+          caseId={investigation?.id ?? null}
+          caseMarking={investigation ? caseMarking : undefined}
+          onOpenPlaybooks={() => props.onChangeView("playbooks")}
+        />
+      )}
+      {view === "cases" && (
+        <CaseArchiveStudio
+          client={client}
+          cases={cases}
+          activeCaseId={activeCaseId}
+          caseMarking={investigation ? caseMarking : undefined}
+          onActivateCase={props.onActivateCase}
+          onCasesChanged={props.onCasesChanged}
+        />
+      )}
+      {investigation && view === "workspace" && (
+        <OverviewView
+          client={client}
+          investigation={investigation}
+          entities={bundle.entities}
+          relationships={bundle.relationships}
+          sourcesCount={bundle.sources.length}
+          findings={bundle.findings}
+          eventsCount={bundle.events.length}
+          hypothesesCount={bundle.hypothesesCount}
+          audit={bundle.audit}
+          verify={verify}
+          onVerified={props.onVerified}
+          onOpenOntology={() => props.onChangeView("ontology")}
+          onOpenAudit={() => props.onChangeView("audit")}
+        />
+      )}
+      {investigation && view === "ontology" && (
+        <OntologyView
+          client={client}
+          caseId={investigation.id}
+          entities={bundle.entities}
+          relationships={bundle.relationships}
+          sources={bundle.sources}
+          findings={bundle.findings}
+          events={bundle.events}
+          selectedEntityId={selectedEntityId}
+          onSelectEntity={props.onSelectEntity}
+        />
+      )}
+      {investigation && view === "timeline" && (
+        <CaseTimelineStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          entities={bundle.entities}
+          selectedEntityId={selectedEntityId}
+          onSelectEntity={props.onSelectEntity}
+          onOpenInGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+            props.onSearchAround(entityId);
+            props.onFitGraph();
+          }}
+          onHighlightInGraph={props.onHighlightInGraph}
+          onInspectGraphAsOf={props.onInspectGraphAsOf}
+        />
+      )}
+      {investigation && view === "audit" && (
+        <AuditView
+          entries={bundle.audit}
+          verify={verify}
+          onVerify={async () => {
+            const report = await client.verifyAudit(investigation.id);
+            props.onVerified(report);
+          }}
+        />
+      )}
+      {investigation && view === "graph" && (
+        <GraphWorkbench
+          client={client}
+          caseId={investigation.id}
+          caseName={investigation.name}
+          caseMarking={caseMarking}
+          entities={bundle.entities}
+          relationships={bundle.relationships}
+          events={bundle.events}
+          selectedEntityId={selectedEntityId}
+          onSelectEntity={props.onSelectEntity}
+          pathSourceId={props.pathSourceId}
+          pathTargetId={props.pathTargetId}
+          onPathSource={props.onPathSource}
+          onPathTarget={props.onPathTarget}
+          egoDiffRequest={props.egoDiffRequest}
+          onEgoDiffRequestConsumed={props.onEgoDiffConsumed}
+          searchAroundRequest={props.searchAroundRequest}
+          onSearchAroundRequestConsumed={props.onSearchAroundConsumed}
+          oqlHighlightRequest={props.oqlHighlightRequest}
+          onOqlHighlightRequestConsumed={props.onOqlHighlightConsumed}
+          externalOverlayToggle={props.externalOverlayToggle}
+          onExternalOverlayToggleConsumed={props.onExternalOverlayConsumed}
+          fitRequestToken={props.fitRequestToken}
+          initialAsOf={graphAsOf}
+          onInitialAsOfConsumed={props.onGraphAsOfConsumed}
+          compact={compact}
+          onAddEntity={() => props.onAuthoring("entity")}
+          onAddRelationship={() => props.onAuthoring("relationship", null)}
+          onAuthorSuggestedLink={(request) => {
+            props.onAuthoring("relationship", {
+              fromId: request.fromId,
+              toId: request.toId,
+              provenance: request.provenance,
+            });
+          }}
+          onOpenObjectExplorer={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("ontology");
+          }}
+          onOpenTimeline={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("timeline");
+          }}
+        />
+      )}
+      {investigation && view === "map" && (
+        <GeoMapStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          selectedEntityId={selectedEntityId}
+          onOpenInspector={(entityId) => {
+            props.onSelectEntity(entityId);
+          }}
+          onFocusInGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+            props.onSearchAround(entityId);
+            props.onFitGraph();
+          }}
+        />
+      )}
+      {investigation && view === "triad" && (
+        <TriadWorkspace
+          client={client}
+          caseId={investigation.id}
+          caseName={investigation.name}
+          caseMarking={caseMarking}
+          entities={bundle.entities}
+          relationships={bundle.relationships}
+          events={bundle.events}
+          findings={bundle.findings}
+          sources={bundle.sources}
+          onSelectEntity={props.onSelectEntity}
+          onExpandView={(next) => {
+            props.onChangeView(next);
+            if (next === "graph" && selectedEntityId) {
+              props.onSearchAround(selectedEntityId);
+              props.onFitGraph();
+            }
+          }}
+        />
+      )}
+      {investigation && view === "ach" && (
+        <AchCorroborationStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          entities={bundle.entities}
+          sources={bundle.sources}
+          findings={bundle.findings}
+          events={bundle.events}
+          onSelectEntity={props.onSelectEntity}
+          onOpenInGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+            props.onSearchAround(entityId);
+            props.onFitGraph();
+          }}
+        />
+      )}
+      {investigation && view === "oql" && (
+        <OqlStudio
+          client={client}
+          caseId={investigation.id}
+          entities={bundle.entities}
+          selectedEntityId={selectedEntityId}
+          initialQuery={props.oqlPrefillQuery}
+          initialQueryToken={props.oqlPrefillToken}
+          onSelectEntity={props.onSelectEntity}
+          onOpenInGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+            props.onSearchAround(entityId);
+            props.onFitGraph();
+          }}
+          onHighlightInGraph={props.onHighlightInGraph}
+        />
+      )}
+      {investigation && view === "intel" && (
+        <IntelWorkbench
+          client={client}
+          caseId={investigation.id}
+          entities={bundle.entities}
+          caseMarking={caseMarking}
+          onSelectEntity={props.onSelectEntity}
+          onJumpToEntity={({ investigationId, entityId }) => {
+            props.onActivateCase(investigationId);
+            props.onSelectEntity(entityId);
+            props.onChangeView("ontology");
+          }}
+          onOpenInGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+            props.onSearchAround(entityId);
+          }}
+          onHighlightInGraph={props.onHighlightInGraph}
+          onOpenHypotheses={() => props.onChangeView("ach")}
+        />
+      )}
+      {investigation && view === "dossier" && (
+        <DossierComposer
+          client={client}
+          caseId={investigation.id}
+          caseName={investigation.name}
+          caseMarking={caseMarking}
+          caseUpdatedAt={investigation.updated_at}
+          entities={bundle.entities}
+          findings={bundle.findings}
+          events={bundle.events}
+          sources={bundle.sources}
+          verify={verify}
+          onSelectEntity={props.onSelectEntity}
+        />
+      )}
+      {investigation && view === "briefing" && (
+        <BriefingStudioView
+          client={client}
+          caseId={investigation.id}
+          caseName={investigation.name}
+          caseMarking={caseMarking}
+          entities={bundle.entities}
+          onSelectEntity={props.onSelectEntity}
+        />
+      )}
+      {investigation && view === "snapshots" && (
+        <SnapshotDeltaStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          onSelectEntity={props.onSelectEntity}
+          onOpenInGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+            props.onSearchAround(entityId);
+          }}
+        />
+      )}
+      {investigation && view === "playbooks" && (
+        <PlaybookStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          entities={bundle.entities}
+          onSelectEntity={props.onSelectEntity}
+          onOpenInGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+            props.onSearchAround(entityId);
+          }}
+        />
+      )}
+      {investigation && view === "resolution" && (
+        <ResolutionStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          onSelectEntity={props.onSelectEntity}
+          onOpenInGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+            props.onSearchAround(entityId);
+          }}
+          onOpenMergeLedger={() => props.onOpenGovernanceTab("merges")}
+        />
+      )}
+      {investigation && view === "proposals" && (
+        <ProposalStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          refreshToken={props.proposalReloadToken}
+          onChanged={props.onRefreshCase}
+          onSelectEntity={props.onSelectEntity}
+          onOpenInGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+            props.onSearchAround(entityId);
+          }}
+        />
+      )}
+      {investigation && view === "views" && (
+        <ViewsStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          onSelectEntity={props.onSelectEntity}
+          onOpenInGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+            props.onSearchAround(entityId);
+            props.onFitGraph();
+          }}
+          onHighlightInGraph={props.onHighlightInGraph}
+          onOpenInOql={(query) => {
+            props.onOqlPrefill(query);
+            props.onChangeView("oql");
+          }}
+          onOpenTimeline={() => props.onChangeView("timeline")}
+        />
+      )}
+      {investigation && view === "stix" && (
+        <StixInteropStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          onSelectEntity={props.onSelectEntity}
+          onOpenInGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+            props.onSearchAround(entityId);
+          }}
+        />
+      )}
+      {investigation && view === "governance" && (
+        <GovernanceStudio
+          client={client}
+          caseId={investigation.id}
+          caseName={investigation.name}
+          caseMarking={caseMarking}
+          onSelectEntity={props.onSelectEntity}
+          initialTab={props.governanceTab}
+          tabRequestToken={props.governanceTabToken}
+        />
+      )}
+    </>
+  );
+}

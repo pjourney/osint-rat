@@ -398,6 +398,8 @@ os-int view delete domains --case "Example Corp"
 
 When a saved view has a default marking ceiling and the caller also passes `--max-marking`, the **stricter** (lower) ceiling wins.
 
+In the embedded SPA, press `\` (or Command Palette **Toggle Split Pane**) to open a secondary studio beside the current workbench. Layout presets from `GET …/workbench/layouts` recommend Graph + Object Explorer, Graph + Timeline, Geo Map + Pattern of Life, and other analytical splits from TLP-redacted case signals. Drag the divider or use Arrow keys to resize; Swap / Close sit on the pane headers. URL query params `view`, `split`, `ratio`, and `entity` restore a multi-pane workspace. Both panes share the selected entity, TLP ceiling, and `as_of` / `known_at` context when **Sync Selection** is on.
+
 In the embedded SPA, open **Saved Views** (`g w`, Left Rail, or Command Palette) for the Saved Views, Analytical Workspaces & Investigation Bookmarks Studio. The library lists V14 views and Graph Canvas lenses with TLP-safe live match counts, provenance mix, and validation status. **Preview Matches** evaluates the selected view read-only under the active ceiling (`GET …/views/studio`, `POST …/views/{id}/preview`). Create/Edit requires an explicit confirm and writes a hash-chained audit row. Export the visible library as JSON or CSV. Existing OQL Studio saved-view CRUD is unchanged.
 
 In the embedded SPA, open **OQL Studio** (`g q`, Left Rail, or Command Palette). The Interactive OQL Query & Live Graph-Highlight Studio composes queries with starter templates and field/operator chips, applies optional TLP ceiling + `as_of`, runs against `POST …/oql`, manages V14 Saved Views (name + description), exports deterministic CSV/JSON, and deep-links matches into Graph Workbench (**Inspect** / **Open in Graph** / **Highlight All in Graph**). Execution is strictly passive — no network probes, no shell, no silent AI writeback. Recent query history is session-scoped React state only (never `localStorage`). Graph-lens SavedView envelopes remain owned by Graph Workbench and are filtered out of the OQL rail.
@@ -1031,6 +1033,8 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g x` | STIX 2.1 Indicator Studio |
 | `g f` | Cases & Archives Studio |
 | `g w` | Saved Views & Workspaces Studio |
+| `\` | Toggle split-pane workbench |
+| `g \` | Toggle split / open the recommended layout preset |
 | `?` | Toggle keyboard shortcuts reference |
 | `Esc` | Close shortcuts modal, or clear pending `g` chord |
 | `⌘K` / `Ctrl+K` | Command palette |

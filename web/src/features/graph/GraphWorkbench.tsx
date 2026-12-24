@@ -133,6 +133,8 @@ type Props = {
   onAuthorSuggestedLink?: (request: SuggestedLinkAuthorRequest) => void;
   onOpenObjectExplorer?: (entityId: string) => void;
   onOpenTimeline?: (entityId: string) => void;
+  /** Narrow split-pane mode: collapse the 320px rail and keep the canvas visible. */
+  compact?: boolean;
 };
 
 type RailTab = "controls" | "centrality" | "motifs" | "ego" | "suggested";
@@ -167,6 +169,7 @@ export function GraphWorkbench({
   onAuthorSuggestedLink,
   onOpenObjectExplorer,
   onOpenTimeline,
+  compact = false,
 }: Props) {
   const [layoutKind, setLayoutKind] = useState<LayoutKind>("force");
   const [overlays, setOverlays] = useState<OverlayFlags>({
@@ -177,6 +180,7 @@ export function GraphWorkbench({
     suggestedLinks: false,
   });
   const [railTab, setRailTab] = useState<RailTab>("controls");
+  const [railOpen, setRailOpen] = useState(!compact);
   const [anchorId, setAnchorId] = useState<string | null>(null);
   const [hops, setHops] = useState(2);
   const [asOf, setAsOf] = useState("");
@@ -211,6 +215,13 @@ export function GraphWorkbench({
     setAsOf(initialAsOf);
     onInitialAsOfConsumed?.();
   }, [initialAsOf, onInitialAsOfConsumed]);
+
+  useEffect(() => {
+    setRailOpen(!compact);
+    if (compact) {
+      setInspectorOpen(false);
+    }
+  }, [compact]);
   const [neighborhood, setNeighborhood] = useState<SearchAroundView | null>(null);
   const [focusMode, setFocusMode] = useState(false);
   const [pathReport, setPathReport] = useState<ShortestPathsReport | null>(null);
@@ -1100,8 +1111,10 @@ export function GraphWorkbench({
       return;
     }
     setInspectedNodeId(selectedEntityId);
-    setInspectorOpen(true);
-  }, [selectedEntityId]);
+    if (!compact) {
+      setInspectorOpen(true);
+    }
+  }, [compact, selectedEntityId]);
 
   const pinnedIds = useMemo(() => new Set(pinnedPositions.keys()), [pinnedPositions]);
   const egoSummary = egoDiffSummary(egoReport);
@@ -1834,7 +1847,7 @@ export function GraphWorkbench({
             onSelectNode={(id) => {
               onSelectEntity(id);
               setInspectedNodeId(id);
-              setInspectorOpen(Boolean(id));
+              setInspectorOpen(!compact && Boolean(id));
               if (id) {
                 setSelectedEdgeId(null);
               }
@@ -1884,11 +1897,13 @@ export function GraphWorkbench({
               onSelectNode={(id) => {
                 onSelectEntity(id);
                 setInspectedNodeId(id);
-                setInspectorOpen(true);
+                setInspectorOpen(!compact);
               }}
             />
           )}
-          {(inspectorOpen || Boolean(selectedEntityId) || Boolean(selectedEdgeId)) && (
+          {(inspectorOpen ||
+            (!compact && Boolean(selectedEntityId)) ||
+            Boolean(selectedEdgeId)) && (
             <GraphInspectorDrawer
               client={client}
               caseId={caseId}
@@ -1931,6 +1946,24 @@ export function GraphWorkbench({
         </div>
       </div>
 
+      {compact && (
+        <button
+          type="button"
+          className="h-full w-7 shrink-0 border-l text-[10px] uppercase tracking-wider"
+          style={{
+            borderColor: "var(--border)",
+            background: "var(--bg-1)",
+            color: "var(--text-muted)",
+            writingMode: "vertical-rl",
+          }}
+          onClick={() => setRailOpen((open) => !open)}
+          data-testid="graph-rail-toggle"
+          title={railOpen ? "Hide graph controls" : "Show graph controls"}
+        >
+          {railOpen ? "Hide" : "Controls"}
+        </button>
+      )}
+      {railOpen && (
       <aside
         className="flex h-full w-[320px] flex-col border-l"
         style={{ borderColor: "var(--border)", background: "var(--bg-1)" }}
@@ -2465,6 +2498,7 @@ export function GraphWorkbench({
           </div>
         )}
       </aside>
+      )}
     </div>
   );
 }

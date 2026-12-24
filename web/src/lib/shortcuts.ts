@@ -37,6 +37,8 @@ export type ChordState = {
 
 export type ShortcutAction =
   | { type: "navigate"; view: AppView }
+  | { type: "toggleSplit" }
+  | { type: "openSplitPreset" }
   | { type: "toggleHelp" }
   | { type: "closeHelp" }
   | { type: "clearChord" }
@@ -104,6 +106,13 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: "g x", description: "STIX 2.1 Indicator Studio" },
       { keys: "g f", description: "Cases & Archives Studio" },
       { keys: "g w", description: "Saved Views & Workspaces Studio" },
+    ],
+  },
+  {
+    title: "Split-Pane Workbench",
+    rows: [
+      { keys: "\\", description: "Toggle split pane" },
+      { keys: "g \\", description: "Toggle split / open recommended layout preset" },
     ],
   },
   {
@@ -198,6 +207,13 @@ export function reduceChord(
   }
 
   if (active.prefix === "g") {
+    if (key === "\\" || key === "|") {
+      return {
+        state: clearChord(),
+        action: { type: "openSplitPreset" },
+        consumed: true,
+      };
+    }
     const normalized = key.length === 1 ? key.toLowerCase() : key;
     const view = NAV_CHORDS[normalized];
     if (view) {
@@ -208,6 +224,14 @@ export function reduceChord(
       };
     }
     return { state: clearChord(), action: { type: "clearChord" }, consumed: true };
+  }
+
+  if (key === "\\" || key === "|") {
+    return {
+      state: clearChord(),
+      action: { type: "toggleSplit" },
+      consumed: true,
+    };
   }
 
   if (key === "g" || key === "G") {

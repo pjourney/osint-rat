@@ -993,6 +993,24 @@
         }
       }
     },
+    "/v1/investigations/{id}/workbench/layouts": {
+      "get": {
+        "summary": "Split-pane workbench layout presets and TLP-redacted case signals",
+        "description": "Read-only. Applies as_of/known_at then max_marking redaction before counting. Preset reasons use aggregate counts only and never leak above-ceiling titles or values. When the case marking exceeds the ceiling, case_name is redacted. Never writes SQLite.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } }
+        ],
+        "responses": {
+          "200": { "description": "WorkbenchLayoutsView: deterministic presets, case_signals, effective_marking" },
+          "400": { "description": "Invalid max_marking, as_of/known_at, or known_at without as_of" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
     "/v1/investigations/{id}/views/{name}/run": {
       "get": {
         "summary": "Run a saved OQL view",

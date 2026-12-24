@@ -33,19 +33,19 @@ use crate::model::{
     SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
     SidecarManifestValidationReport, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
     TemporalAxis, TemporalQuery, Timestamp, UnmergeResult, ViewsStudioOptions, ViewsStudioPreview,
-    ViewsStudioView, WatchCondition, WatchEvaluationReport, Workspace, archive_payload_sha256_hex,
-    build_case_timeline, build_dossier_export_payload, build_graph_workbench,
-    build_intelligence_dossier, build_match_query, build_object_explorer_for_entity,
-    build_schema_conformance_report, case_exceeds_release_ceiling, case_overlaps,
-    centrality_report, co_occurrence_report, common_neighbors, connected_components,
-    cross_case_matrix, cross_case_overlaps, custody_audit_report_view, detect_communities,
-    detect_cycles, detect_motifs, detect_property_conflicts, diff_graph_as_of, diff_snapshot,
-    dossier_filename, ego_diff, evaluate_oql, find_bridges_and_articulations,
-    list_collector_snapshots, marking_from_fields, parse_oql, pattern_of_life_report,
-    payload_sha256_hex, pivot_lookup, predict_missing_links, preview_saved_view,
-    redact_investigation, release_filename, release_preview_view, search_around, shortest_paths,
-    signature_verify_view, snapshot_as_of, stricter_marking, suggest_resolutions,
-    summarize_pivot_for_case, tlp_distribution, validate_batch_decide,
+    ViewsStudioView, WatchCondition, WatchEvaluationReport, WorkbenchLayoutsOptions,
+    WorkbenchLayoutsView, Workspace, archive_payload_sha256_hex, build_case_timeline,
+    build_dossier_export_payload, build_graph_workbench, build_intelligence_dossier,
+    build_match_query, build_object_explorer_for_entity, build_schema_conformance_report,
+    case_exceeds_release_ceiling, case_overlaps, centrality_report, co_occurrence_report,
+    common_neighbors, connected_components, cross_case_matrix, cross_case_overlaps,
+    custody_audit_report_view, detect_communities, detect_cycles, detect_motifs,
+    detect_property_conflicts, diff_graph_as_of, diff_snapshot, dossier_filename, ego_diff,
+    evaluate_oql, find_bridges_and_articulations, list_collector_snapshots, marking_from_fields,
+    parse_oql, pattern_of_life_report, payload_sha256_hex, pivot_lookup, predict_missing_links,
+    preview_saved_view, redact_investigation, release_filename, release_preview_view,
+    search_around, shortest_paths, signature_verify_view, snapshot_as_of, stricter_marking,
+    suggest_resolutions, summarize_pivot_for_case, tlp_distribution, validate_batch_decide,
     validate_investigation_schema, verify_audit_chain,
 };
 use crate::model::{BatchDecideOutcome, BatchDecideOutcomeStatus, BatchDecideReport};
@@ -1771,6 +1771,17 @@ pub fn views_studio_view(
     options: &ViewsStudioOptions,
 ) -> ViewsStudioView {
     crate::model::build_views_studio(data, options)
+}
+
+/// Read-only split-pane workbench layouts. Never writes SQLite.
+///
+/// Applies optional `as_of` then marking-ceiling redaction before counting so
+/// above-ceiling titles and values cannot leak into presets or case signals.
+pub fn workbench_layouts_view(
+    data: &InvestigationData,
+    options: &WorkbenchLayoutsOptions,
+) -> WorkbenchLayoutsView {
+    crate::model::build_workbench_layouts(data, options)
 }
 
 /// Read-only live preview of one saved view. Never writes SQLite.

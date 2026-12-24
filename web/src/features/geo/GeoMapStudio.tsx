@@ -56,6 +56,7 @@ type Props = {
   client: ApiClient;
   caseId: string;
   caseMarking?: Marking;
+  selectedEntityId?: string | null;
   onOpenInspector: (entityId: string) => void;
   onFocusInGraph: (entityId: string) => void;
 };
@@ -72,6 +73,7 @@ export function GeoMapStudio({
   client,
   caseId,
   caseMarking = "unmarked",
+  selectedEntityId = null,
   onOpenInspector,
   onFocusInGraph,
 }: Props) {
@@ -89,6 +91,20 @@ export function GeoMapStudio({
   useEffect(() => {
     setUi((current) => syncGeoStudioMarkingCeiling(current, caseMarking));
   }, [caseMarking]);
+
+  useEffect(() => {
+    if (!selectedEntityId) {
+      return;
+    }
+    setUi((current) =>
+      current.selectedId === selectedEntityId
+        ? current
+        : patchGeoStudioState(current, {
+            selectedId: selectedEntityId,
+            selectedClusterId: null,
+          }),
+    );
+  }, [selectedEntityId]);
 
   useEffect(() => {
     let cancelled = false;

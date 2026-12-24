@@ -83,6 +83,7 @@ import type {
   SavedViewsResponse,
   ViewsStudioPreview,
   ViewsStudioView,
+  WorkbenchLayoutsView,
   SchemaValidationReport,
   GlobalSearchPage,
   OperationsOverviewView,
@@ -1232,6 +1233,26 @@ export class ApiClient {
     return this.sendJson<SavedView>(
       `/v1/investigations/${encodeURIComponent(id)}/views/${encodeURIComponent(name)}`,
       "DELETE",
+    );
+  }
+
+  async getWorkbenchLayouts(
+    id: string,
+    options: { maxMarking?: Marking; asOf?: string; knownAt?: string } = {},
+  ): Promise<WorkbenchLayoutsView> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<WorkbenchLayoutsView>(
+      `/v1/investigations/${encodeURIComponent(id)}/workbench/layouts${suffix}`,
     );
   }
 
