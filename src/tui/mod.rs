@@ -1,6 +1,7 @@
 //! Terminal event loop and rendering. Drawing is a pure function of `App`.
 
 mod glyphs;
+mod intel_screens;
 pub(crate) mod keymap;
 pub mod motion;
 mod overlays;
@@ -9,6 +10,10 @@ mod screens;
 mod table;
 mod theme;
 pub(crate) mod widgets;
+
+#[cfg(test)]
+#[path = "intel_tests.rs"]
+mod intel_tests;
 
 pub use glyphs::{Glyphs, chrome_arrow, chrome_dash, chrome_sep};
 pub use motion::{Animator, MotionMode, TICK, TICK_MS, TimerNeed};

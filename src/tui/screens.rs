@@ -7,7 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 
 use crate::app::filter::{SortKey, entity_provenances, entity_seen_at};
-use crate::app::{App, EvidenceRow, InspectorTab, Overlay, Pane, View};
+use crate::app::{AchBoardRow, App, EvidenceRow, InspectorTab, IntelBoardRow, Overlay, Pane, View};
 use crate::doctor::CheckStatus;
 use crate::model::{Entity, FacetAxis, GraphEdge, GraphFilters, LinkDirection, Workspace, now};
 use crate::sanitize::{sanitize_line, sanitize_text};
@@ -255,6 +255,8 @@ fn draw_main(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         View::Object => object_view(frame, area, app, theme, focused),
         View::Graph => graph(frame, area, app, theme, focused),
         View::Audit => audit(frame, area, app, theme, focused),
+        View::Ach => super::intel_screens::draw_ach(frame, area, app, theme, focused),
+        View::Intel => super::intel_screens::draw_intel(frame, area, app, theme, focused),
     }
 }
 
@@ -1945,6 +1947,10 @@ fn draw_inspector(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
             theme,
             area.height.saturating_sub(1) as usize,
         ));
+    } else if app.view == View::Ach {
+        lines.extend(ach_inspector_lines(app, workspace, theme));
+    } else if app.view == View::Intel {
+        lines.extend(intel_inspector_lines(app, theme));
     } else if app.view == View::Overview && app.inspector_tab == InspectorTab::Props {
         lines.extend(inspector_tab_lines(app, workspace, theme));
     } else {
@@ -2059,6 +2065,138 @@ fn inspector_tab_lines(app: &App, workspace: &Workspace, theme: &Theme) -> Vec<L
         InspectorTab::Notes => inspector_notes(app, workspace, theme),
         InspectorTab::History => inspector_history(app, workspace, theme),
     }
+}
+
+fn ach_inspector_lines(app: &App, workspace: &Workspace, theme: &Theme) -> Vec<Line<'static>> {
+    let mut lines = vec![Line::from(Span::styled(
+        "ACH details (read-only)",
+        theme.muted,
+    ))];
+    let rows = app.ach_board_rows();
+    let Some(row) = rows.get(app.selected) else {
+        lines.push(Line::from(Span::styled(
+            "No hypothesis or evidence selected.",
+            theme.muted,
+        )));
+        return lines;
+    };
+    match row {
+        AchBoardRow::Hypothesis { row, .. } => {
+            let hypothesis = workspace
+                .data
+                .hypotheses
+                .iter()
+                .find(|hypothesis| hypothesis.id == row.hypothesis_id);
+            lines.push(Line::from(format!("Hypothesis H{}", row.seq)));
+            lines.push(Line::from(sanitize_line(&row.title).into_owned()));
+            lines.push(Line::from(Span::styled(
+                format!(
+                    "rank #{}  inconsist={}  support={}  {}",
+                    row.rank,
+                    row.inconsistency_score,
+                    row.support_score,
+                    row.status.as_str()
+                ),
+                theme.muted,
+            )));
+            if let Some(hypothesis) = hypothesis {
+                if !hypothesis.statement.trim().is_empty() {
+                    lines.push(Line::from(""));
+                    lines.push(Line::from(
+                        sanitize_line(&hypothesis.statement).into_owned(),
+                    ));
+                }
+                lines.push(Line::from(Span::styled(
+                    format!("provenance {}", hypothesis.provenance.as_str()),
+                    theme.muted,
+                )));
+            }
+        }
+        AchBoardRow::Evidence {
+            row,
+            label,
+            provenance,
+            admiralty,
+            ..
+        } => {
+            lines.push(Line::from(format!(
+                "{} {}",
+                row.evidence_kind.as_str(),
+                sanitize_line(label)
+            )));
+            if let Some(provenance) = provenance {
+                lines.push(Line::from(vec![
+                    Span::styled("provenance ", theme.muted),
+                    provenance_glyph(*provenance, theme),
+                    Span::styled(format!(" {}", provenance.as_str()), theme.fg),
+                ]));
+            }
+            if let Some(grade) = admiralty {
+                lines.push(Line::from(Span::styled(
+                    format!("NATO Admiralty {grade}"),
+                    theme.accent,
+                )));
+            }
+            lines.push(Line::from(Span::styled(
+                if row.diagnostic {
+                    format!("diagnosticity score {}", row.diagnosticity_score)
+                } else {
+                    "not diagnostic across hypotheses".into()
+                },
+                theme.muted,
+            )));
+            for cell in &row.cells {
+                let hypo = workspace
+                    .data
+                    .hypotheses
+                    .iter()
+                    .find(|hypothesis| hypothesis.id == cell.hypothesis_id);
+                let title = hypo
+                    .map(|hypothesis| hypothesis.title.as_str())
+                    .unwrap_or("?");
+                lines.push(Line::from(format!(
+                    "  H{} {} ({})  {}",
+                    hypo.map(|hypothesis| hypothesis.seq).unwrap_or(0),
+                    cell.stance.as_str(),
+                    cell.weight.as_str(),
+                    ellipsize(title, 28, theme.glyphs.ascii)
+                )));
+            }
+        }
+    }
+    lines
+}
+
+fn intel_inspector_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
+    let mut lines = vec![
+        Line::from(Span::styled(
+            format!("Pane · {}", app.intel.intel.pane.label()),
+            theme.muted,
+        )),
+        Line::from(Span::styled(
+            "Analytical leads only. Enter focuses Graph. Never writes.",
+            theme.muted,
+        )),
+    ];
+    let rows = app.intel_board_rows();
+    if let Some(row) = rows.get(app.selected) {
+        match row {
+            IntelBoardRow::Entity { label, detail, .. }
+            | IntelBoardRow::Lead { label, detail, .. } => {
+                lines.push(Line::from(sanitize_line(label).into_owned()));
+                lines.push(Line::from(Span::styled(
+                    sanitize_line(detail).into_owned(),
+                    theme.muted,
+                )));
+            }
+            IntelBoardRow::Header(text)
+            | IntelBoardRow::Metric(text)
+            | IntelBoardRow::Empty(text) => {
+                lines.push(Line::from(sanitize_line(text).into_owned()));
+            }
+        }
+    }
+    lines
 }
 
 fn case_inspector_props(app: &App, workspace: &Workspace, theme: &Theme) -> Vec<Line<'static>> {

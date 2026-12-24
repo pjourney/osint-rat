@@ -624,8 +624,85 @@ pub const COMMANDS: &[Command] = &[
     cmd(
         "ach_matrix",
         "ACH matrix",
-        "",
-        "Inspect competing hypotheses ranked by fewest inconsistencies (Heuer ACH).",
+        "v",
+        "Open the ACH matrix board (competing hypotheses, read-only).",
+        true,
+        false,
+        false,
+    ),
+    cmd(
+        "open_intel",
+        "Graph intelligence",
+        "i",
+        "Centrality, communities, pattern-of-life, and co-occurrence leads (read-only).",
+        true,
+        false,
+        false,
+    ),
+    cmd_views(
+        "intel_centrality",
+        "Intel · Centrality",
+        "u",
+        "Show PageRank, betweenness, k-core, communities, and bridges.",
+        false,
+        false,
+        false,
+        &[View::Intel],
+    ),
+    cmd_views(
+        "intel_pattern",
+        "Intel · Pattern-of-Life",
+        "w",
+        "Show 24h UTC cadence, entropy, quiet gaps, and burst alerts.",
+        false,
+        false,
+        false,
+        &[View::Intel],
+    ),
+    cmd_views(
+        "intel_cooccur",
+        "Intel · Co-Occurrence",
+        "d",
+        "Show temporal co-occurrence leads (ANL only; never auto-links).",
+        false,
+        false,
+        false,
+        &[View::Intel],
+    ),
+    cmd_views(
+        "intel_pane_next",
+        "Next intel pane",
+        "]",
+        "Cycle Graph intelligence sub-panes forward.",
+        false,
+        false,
+        false,
+        &[View::Intel],
+    ),
+    cmd_views(
+        "intel_pane_prev",
+        "Previous intel pane",
+        "[",
+        "Cycle Graph intelligence sub-panes backward.",
+        false,
+        false,
+        false,
+        &[View::Intel],
+    ),
+    cmd(
+        "open_oql",
+        "OQL query",
+        "o",
+        "Open the interactive OQL bar and saved-views drawer.",
+        true,
+        false,
+        false,
+    ),
+    cmd(
+        "open_pivot",
+        "Cross-case pivot",
+        "p",
+        "Pivot the selected entity (or case-wide overlaps) under the marking ceiling.",
         true,
         false,
         false,
@@ -886,6 +963,14 @@ fn context_ids(view: View) -> &'static [&'static str] {
             "graph_hops_inc",
             "toggle_time_lens",
         ],
+        View::Ach => &["open_oql", "open_pivot", "help"],
+        View::Intel => &[
+            "intel_centrality",
+            "intel_pattern",
+            "intel_cooccur",
+            "open_oql",
+            "open_pivot",
+        ],
         View::Review => &["arm_review", "reject_review"],
         View::Jobs => &["help"],
         _ => &["help"],
@@ -917,6 +1002,7 @@ pub fn help_text(ascii: bool) -> String {
     lines.push(String::new());
     lines.push("  1 Case  2 Entities  3 Evidence  4 Graph  5 Review  6 Jobs".into());
     lines.push("  Tools, settings, audit, artifacts, ingest, playbooks: palette.".into());
+    lines.push("  v ACH  i Intel  o OQL  p Pivot — analytical cut views (read-only).".into());
     lines.push(String::new());
     lines.push("Enter opens. It never writes.".into());
     lines.push("Shift+A then y accepts a Review item. Any other key disarms.".into());
@@ -1004,6 +1090,15 @@ fn action_for_command(id: &str, view: View) -> Option<Action> {
         "unresolve_entity" => Action::Unresolve,
         "doctor" => Action::Command("doctor"),
         "cancel_job" => Action::Command("cancel_job"),
+        "ach_matrix" | "open_ach" => Action::Command("ach_matrix"),
+        "open_intel" => Action::Command("open_intel"),
+        "intel_centrality" => Action::Command("intel_centrality"),
+        "intel_pattern" => Action::Command("intel_pattern"),
+        "intel_cooccur" => Action::Command("intel_cooccur"),
+        "intel_pane_next" => Action::Command("intel_pane_next"),
+        "intel_pane_prev" => Action::Command("intel_pane_prev"),
+        "open_oql" => Action::Command("open_oql"),
+        "open_pivot" => Action::Command("open_pivot"),
         "graph_hops_inc" if view == View::Graph => Action::GraphHops(1),
         "graph_hops_inc" => Action::TimelineFacetMove(1),
         "graph_hops_dec" if view == View::Graph => Action::GraphHops(-1),
@@ -1194,6 +1289,8 @@ mod tests {
             View::Object,
             View::Graph,
             View::Audit,
+            View::Ach,
+            View::Intel,
         ];
         let mut codes = vec![
             KeyCode::Esc,
@@ -1261,7 +1358,7 @@ mod tests {
     #[test]
     fn deleted_keys_are_unbound() {
         let overlay = Overlay::None;
-        for ch in ['p', 'v', 'r', 'i', 'b', 'u', 'o', 'd', 'f', '[', ']'] {
+        for ch in ['r', 'b', 'f'] {
             assert!(
                 map_registered_key(KeyCode::Char(ch), View::Entities, false, &overlay).is_none(),
                 "{ch} should be deleted"
@@ -1275,6 +1372,30 @@ mod tests {
             map_registered_key(KeyCode::Char('l'), View::Entities, false, &overlay)
                 .is_some_and(|action| matches!(action, Action::NextPane))
         );
+        assert!(matches!(
+            map_registered_key(KeyCode::Char('i'), View::Entities, false, &overlay),
+            Some(Action::Command("open_intel"))
+        ));
+        assert!(matches!(
+            map_registered_key(KeyCode::Char('o'), View::Entities, false, &overlay),
+            Some(Action::Command("open_oql"))
+        ));
+        assert!(matches!(
+            map_registered_key(KeyCode::Char('p'), View::Entities, false, &overlay),
+            Some(Action::Command("open_pivot"))
+        ));
+        assert!(matches!(
+            map_registered_key(KeyCode::Char('v'), View::Entities, false, &overlay),
+            Some(Action::Command("ach_matrix"))
+        ));
+        assert!(
+            map_registered_key(KeyCode::Char('u'), View::Entities, false, &overlay).is_none(),
+            "u is Intel-only"
+        );
+        assert!(matches!(
+            map_registered_key(KeyCode::Char('u'), View::Intel, false, &overlay),
+            Some(Action::Command("intel_centrality"))
+        ));
     }
 
     #[test]
@@ -1288,6 +1409,8 @@ mod tests {
             View::Graph,
             View::Review,
             View::Jobs,
+            View::Ach,
+            View::Intel,
         ];
         for view in views {
             let mut bound: std::collections::HashMap<KeyCode, &'static str> =
@@ -1331,6 +1454,9 @@ mod tests {
             "graph_components",
             "graph_bridges",
             "ach_matrix",
+            "open_intel",
+            "open_oql",
+            "open_pivot",
             "graph_path",
             "graph_common",
             "doctor",

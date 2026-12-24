@@ -13,6 +13,7 @@ pub mod commands;
 pub mod filter;
 pub mod graph;
 pub mod input;
+pub mod intel;
 pub mod resolution;
 pub mod review;
 pub mod timeline;
@@ -28,6 +29,10 @@ use uuid::Uuid;
 pub use action::Action;
 pub use graph::GraphState;
 pub use input::Input;
+pub use intel::{
+    AchBoardRow, AchFocus, AchState, IntelBoardRow, IntelPane, IntelState, OqlFocus, OqlState,
+    PivotState, WorkbenchIntel,
+};
 pub use resolution::PendingResolve;
 pub use timeline::TimelineState;
 
@@ -91,6 +96,10 @@ pub enum View {
     Graph,
     /// Append-only governance log. Inspector History tab and palette `:audit`.
     Audit,
+    /// Competing hypotheses ACH matrix (palette / `v`). Read-only analytical cut view.
+    Ach,
+    /// Graph intelligence: centrality, communities, pattern-of-life, co-occurrence (`i`).
+    Intel,
 }
 
 impl View {
@@ -114,6 +123,8 @@ impl View {
             View::Object => "object",
             View::Graph => "graph",
             View::Audit => "audit",
+            View::Ach => "ach",
+            View::Intel => "intel",
         }
     }
 
@@ -137,6 +148,8 @@ impl View {
             "object" => View::Object,
             "graph" => View::Graph,
             "audit" => View::Audit,
+            "ach" | "ach_matrix" => View::Ach,
+            "intel" | "graph_intel" => View::Intel,
             _ => return None,
         })
     }
@@ -162,6 +175,8 @@ impl View {
             View::Object => "Object",
             View::Graph => "Graph",
             View::Audit => "Audit",
+            View::Ach => "ACH",
+            View::Intel => "Intel",
         }
     }
 
@@ -251,6 +266,10 @@ pub enum Overlay {
     TableFilter { query: Input },
     /// Palette `:theme` live cycle. y saves, Esc reverts. Enter does not write.
     ThemeCycle { original: String, index: usize },
+    /// Interactive OQL query bar with results and an optional saved-views drawer.
+    Oql,
+    /// Cross-case pivot panel (read-only; respects the active marking ceiling).
+    Pivot,
 }
 
 /// Which form [`Overlay::Form`] is editing. The field list is built to match the kind.
@@ -384,6 +403,8 @@ pub struct App {
     pub motion: crate::tui::Animator,
     /// `--plain` / screen-reader: linear layout, ASCII, motion off.
     pub plain: bool,
+    /// ACH / graph-intel / OQL / pivot state and lazy analytical cache.
+    pub intel: WorkbenchIntel,
 }
 
 struct BoardListCache {
@@ -463,6 +484,7 @@ impl App {
             board_list_cache: RefCell::new(None),
             motion,
             plain: false,
+            intel: WorkbenchIntel::default(),
         };
         let _ = app.store.mark_interrupted_jobs();
         app
@@ -848,6 +870,7 @@ impl App {
     fn touch_workspace(&mut self) {
         self.workspace_rev = self.workspace_rev.wrapping_add(1);
         self.clear_board_list_cache();
+        self.bump_intel_cache_invalidation();
     }
 
     fn clear_board_list_cache(&mut self) {
@@ -1031,6 +1054,16 @@ impl App {
                     self.close_graph();
                     return;
                 }
+                if self.view == View::Ach || self.view == View::Intel {
+                    let return_view = self
+                        .intel
+                        .intel
+                        .return_view
+                        .take()
+                        .unwrap_or(View::Entities);
+                    self.switch_view(return_view);
+                    return;
+                }
                 if self.cancel_timeline_mode() {
                     return;
                 }
@@ -1058,10 +1091,37 @@ impl App {
             | Overlay::AgentPrompt { .. }
             | Overlay::Help
             | Overlay::Text { .. }
-            | Overlay::Doctor => {
+            | Overlay::Doctor
+            | Overlay::Oql
+            | Overlay::Pivot => {
                 self.overlay = Overlay::None;
             }
         }
+    }
+
+    pub(crate) fn cycle_oql_focus(&mut self, delta: i32) {
+        if !matches!(self.overlay, Overlay::Oql) {
+            return;
+        }
+        let order = if self.intel.oql.drawer_open || !self.intel.oql.saved.is_empty() {
+            [OqlFocus::Query, OqlFocus::Results, OqlFocus::Saved].as_slice()
+        } else {
+            [OqlFocus::Query, OqlFocus::Results].as_slice()
+        };
+        let current = order
+            .iter()
+            .position(|focus| *focus == self.intel.oql.focus)
+            .unwrap_or(0);
+        let next = (current as i32 + delta).rem_euclid(order.len() as i32) as usize;
+        self.intel.oql.focus = order[next];
+        if self.intel.oql.focus == OqlFocus::Saved {
+            self.intel.oql.drawer_open = true;
+        }
+        self.status = match self.intel.oql.focus {
+            OqlFocus::Query => "OQL query. Enter runs. Tab cycles focus.".into(),
+            OqlFocus::Results => "OQL results. Enter focuses Graph. Tab cycles focus.".into(),
+            OqlFocus::Saved => "Saved views. Enter loads and runs. Tab cycles focus.".into(),
+        };
     }
 
     fn cycle_pane(&mut self, delta: i32) {
@@ -1306,6 +1366,10 @@ impl App {
             }
             View::Jobs => "Jobs. Enter opens the selected job. Cancel is in the palette.".into(),
             View::Tools => "Tools. Enter opens a y-confirm. Active tools stay refused.".into(),
+            View::Ach => "ACH matrix. j/k select. Enter inspects. Read-only.".into(),
+            View::Intel => {
+                "Graph intelligence. u/w/d sub-panes. [ ] cycle. Enter focuses Graph.".into()
+            }
             other => format!(
                 "{} {} Enter opens. It never writes.",
                 other.title(),
@@ -1347,6 +1411,26 @@ impl App {
             Overlay::Search { selected, .. } => {
                 let count = search_count.unwrap_or(1);
                 *selected = (*selected as i32 + delta).rem_euclid(count as i32) as usize;
+            }
+            Overlay::Oql => match self.intel.oql.focus {
+                OqlFocus::Query => {}
+                OqlFocus::Results => {
+                    let count = self.intel.oql.matches.len().max(1);
+                    self.intel.oql.selected =
+                        (self.intel.oql.selected as i32 + delta).rem_euclid(count as i32) as usize;
+                }
+                OqlFocus::Saved => {
+                    let count = self.intel.oql.saved.len().max(1);
+                    self.intel.oql.saved_selected = (self.intel.oql.saved_selected as i32 + delta)
+                        .rem_euclid(count as i32)
+                        as usize;
+                }
+            },
+            Overlay::Pivot => {
+                let count = self.pivot_panel_lines().len().max(1);
+                self.intel.pivot.selected =
+                    (self.intel.pivot.selected as i32 + delta).rem_euclid(count as i32) as usize;
+                self.intel.pivot.scroll = self.intel.pivot.selected as u16;
             }
             Overlay::Form(form) => {
                 let count = form.fields.len().max(1);
@@ -1390,6 +1474,16 @@ impl App {
                     self.selected =
                         (self.selected as i32 + delta).rem_euclid(count as i32) as usize;
                     self.sync_board_selection();
+                } else if self.view == View::Ach {
+                    let count = self.ach_board_rows().len().max(1);
+                    self.selected =
+                        (self.selected as i32 + delta).rem_euclid(count as i32) as usize;
+                    self.sync_ach_selection();
+                } else if self.view == View::Intel {
+                    let count = self.intel_board_rows().len().max(1);
+                    self.selected =
+                        (self.selected as i32 + delta).rem_euclid(count as i32) as usize;
+                    self.sync_intel_selection();
                 } else {
                     let count = self.board_len();
                     if count == 0 {
@@ -1438,11 +1532,21 @@ impl App {
                 .as_ref()
                 .map(|workspace| workspace.data.audit.len())
                 .unwrap_or(0),
+            View::Ach => self.ach_board_rows().len(),
+            View::Intel => self.intel_board_rows().len(),
             _ => 0,
         }
     }
 
     pub(crate) fn sync_board_selection(&mut self) {
+        if self.view == View::Ach {
+            self.sync_ach_selection();
+            return;
+        }
+        if self.view == View::Intel {
+            self.sync_intel_selection();
+            return;
+        }
         let Some(workspace) = self.workspace.as_ref() else {
             return;
         };
@@ -1555,6 +1659,14 @@ impl App {
                 self.overlay = Overlay::None;
                 self.restore_board_selection();
             }
+            Overlay::Oql => match self.intel.oql.focus {
+                OqlFocus::Query => self.run_oql_from_bar(),
+                OqlFocus::Results => self.select_oql_result(),
+                OqlFocus::Saved => self.load_saved_oql_view(),
+            },
+            Overlay::Pivot => {
+                self.overlay = Overlay::None;
+            }
             Overlay::None if self.view == View::Welcome => match self.selected {
                 0 => self.open_new()?,
                 1 => self.open_open_form(),
@@ -1601,6 +1713,14 @@ impl App {
         }
         if self.view == View::Jobs {
             self.expand_selected_job();
+            return;
+        }
+        if self.view == View::Ach {
+            self.select_ach_row();
+            return;
+        }
+        if self.view == View::Intel {
+            self.select_intel_row();
             return;
         }
         let listed_entity_id = if self.view == View::Entities {
@@ -2101,7 +2221,7 @@ impl App {
                 self.overlay = Overlay::None;
                 self.submit_form(form)?;
             }
-            Overlay::Palette { .. } | Overlay::Search { .. } => self.select()?,
+            Overlay::Palette { .. } | Overlay::Search { .. } | Overlay::Oql => self.select()?,
             _ => {}
         }
         Ok(())
@@ -2389,7 +2509,17 @@ impl App {
             "search_around" => self.search_around_from_selection(),
             "graph_components" => self.open_graph_components_overlay(),
             "graph_bridges" => self.open_graph_bridges_overlay(),
-            "ach_matrix" => self.open_ach_matrix_overlay(),
+            "ach_matrix" | "open_ach" => self.open_ach_view(),
+            "open_intel" => self.open_intel_view(),
+            "intel_centrality" => self.set_intel_pane(IntelPane::Centrality),
+            "intel_pattern" => self.set_intel_pane(IntelPane::PatternOfLife),
+            "intel_cooccur" => self.set_intel_pane(IntelPane::CoOccurrence),
+            "intel_pane_next" => self.cycle_intel_pane(1),
+            "intel_pane_prev" => self.cycle_intel_pane(-1),
+            "open_oql" => self.open_oql_bar(),
+            "open_pivot" => self.open_pivot_panel(),
+            "oql_focus_next" => self.cycle_oql_focus(1),
+            "oql_focus_prev" => self.cycle_oql_focus(-1),
             "graph_path" => self.open_graph_path_form(),
             "graph_common" => self.open_graph_common_form(),
             "merge_entities" => self.propose_merge(),
@@ -2469,6 +2599,11 @@ impl App {
     }
 
     fn insert_char(&mut self, ch: char) {
+        if matches!(self.overlay, Overlay::Oql) && self.intel.oql.focus == OqlFocus::Query {
+            self.intel.oql.query.insert(ch);
+            self.intel.oql.error = None;
+            return;
+        }
         match &mut self.overlay {
             Overlay::Palette { query, selected } | Overlay::Search { query, selected } => {
                 query.insert(ch);
@@ -2508,6 +2643,11 @@ impl App {
     }
 
     fn with_input(&mut self, op: fn(&mut Input)) {
+        if matches!(self.overlay, Overlay::Oql) && self.intel.oql.focus == OqlFocus::Query {
+            op(&mut self.intel.oql.query);
+            self.intel.oql.error = None;
+            return;
+        }
         match &mut self.overlay {
             Overlay::Palette { query, .. }
             | Overlay::Search { query, .. }
@@ -3477,7 +3617,9 @@ impl App {
             | View::Jobs
             | View::Tools
             | View::Settings
-            | View::Artifacts => {
+            | View::Artifacts
+            | View::Ach
+            | View::Intel => {
                 if let Some((page_id, entity_id)) = current_page {
                     self.page_id = Some(page_id);
                     self.entity_id = entity_id;
@@ -3950,6 +4092,7 @@ impl App {
                 | Overlay::TableFilter { .. }
                 | Overlay::AgentPrompt { .. }
                 | Overlay::Form(_)
+                | Overlay::Oql
         )
     }
 
@@ -4081,61 +4224,6 @@ impl App {
                 Ok(())
             }
         }
-    }
-
-    fn open_ach_matrix_overlay(&mut self) {
-        let Some(workspace) = self.workspace.as_ref() else {
-            self.status = "Open an investigation first.".into();
-            return;
-        };
-        if workspace.data.hypotheses.is_empty() {
-            self.status = "No hypotheses yet. Add some with os-int hypothesis add.".into();
-            return;
-        }
-        let matrix = crate::model::ach_matrix(
-            &workspace.data.hypotheses,
-            &workspace.data.hypothesis_evidence,
-        );
-        let mut body = String::from(
-            "Ranked by fewest weighted inconsistencies, then support, then sequence.\n\n",
-        );
-        for row in &matrix.hypotheses {
-            let reference = workspace
-                .ref_of(row.hypothesis_id)
-                .map(|value| value.to_string())
-                .unwrap_or_else(|| row.hypothesis_id.to_string());
-            body.push_str(&format!(
-                "{:>2}. {}  inconsist={}  support={}  {} ({})\n",
-                row.rank,
-                reference,
-                row.inconsistency_score,
-                row.support_score,
-                row.title,
-                row.status.as_str()
-            ));
-        }
-        body.push_str("\nDiagnostic evidence\n");
-        let diagnostic: Vec<_> = matrix
-            .evidence
-            .iter()
-            .filter(|row| row.diagnostic)
-            .collect();
-        if diagnostic.is_empty() {
-            body.push_str("  (none)\n");
-        }
-        for row in diagnostic {
-            body.push_str(&format!(
-                "  {} {}  score={}\n",
-                row.evidence_kind.as_str(),
-                row.evidence_id,
-                row.diagnosticity_score
-            ));
-        }
-        self.overlay = Overlay::Text {
-            title: "ACH matrix".into(),
-            body,
-            scroll: 0,
-        };
     }
 
     fn open_graph_components_overlay(&mut self) {

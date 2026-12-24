@@ -273,7 +273,7 @@ Beyond Search Around, os-int can answer path and structure questions on the same
 - **Common neighbors** — `os-int graph common CASE LEFT RIGHT [--as-of …] [--known-at …]` (palette **Common neighbors…**). Jaccard and Adamic–Adar over undirected neighbors.
 - **Connected components** — `os-int graph components CASE [--min-size N] [--as-of …]` (palette **Graph components**). Weakly connected clusters, density, and top hubs.
 - **Bridges & articulations** — `os-int graph bridges CASE [--as-of …]` (palette **Graph bridges**). Iterative Tarjan; parallel edges between the same pair are never bridges.
-- **Centrality** — `os-int graph centrality CASE [--top N] [--directed] [--as-of …] [--known-at …] [--max-marking MARKING] [--json]`. PageRank (default undirected co-linkage), Brandes betweenness, and k-core; deterministic UUID tie-breaking.
+- **Centrality** — `os-int graph centrality CASE [--top N] [--directed] [--as-of …] [--known-at …] [--max-marking MARKING] [--json]`. PageRank (default undirected co-linkage), Brandes betweenness, and k-core; deterministic UUID tie-breaking. In the workbench, press `i` (or palette **Graph intelligence**) for the same metrics plus communities, bridges, pattern-of-life cadence, and co-occurrence leads. Sub-panes: `u` centrality, `w` pattern-of-life, `d` co-occurrence; `[` / `]` cycle. Enter focuses Graph on a highlighted entity. Co-occurrence rows are labelled **ANL** analytical leads and never auto-link.
 - **Communities** — `os-int graph communities CASE [--min-size N] [--as-of …] [--known-at …] [--max-marking MARKING] [--json]`. Deterministic Label Propagation with Newman–Girvan modularity and conductance.
 - **Pattern-of-life** — `os-int graph pattern-of-life CASE [--entity E-n|value] [--tz-offset MINUTES] [--bucket-secs SECS] [--z-threshold Z] [--as-of …] [--max-marking …] [--json]`. Hour-of-day / day-of-week heatmaps (optional timezone offset), Shannon cadence entropy, quiet gaps, and burst buckets (z-score; tiny 1-event cases never false-alarm). Analytical only — never writes the store.
 - **Temporal co-occurrence** — `os-int graph co-occurrence CASE [--window-secs SECS] [--min-count N] [--limit N] [--as-of …] [--max-marking …] [--json]`. Two-pointer sweep over dated observations; Jaccard per pair; ranked leads. This is an `ANL`-level inspection — **never** an automatic link or identity merge (distinct from `os-int cooccur`, which lists shared Event/source/window pairs).
@@ -355,7 +355,7 @@ os-int hypothesis matrix "Example Corp"
 os-int hypothesis status "Example Corp" H-1 supported
 ```
 
-Palette **ACH matrix** opens the same ranking in the workbench. AI may only propose via `PROPOSE_HYPOTHESIS` (Review accept required; accepted rows keep `agent` provenance). Reports include a **Competing Hypotheses (ACH Matrix)** section when the case has hypotheses.
+Press `v` or palette **ACH matrix** to open the interactive ACH board (hypotheses ranked by fewest weighted inconsistencies, evidence rows with `+` / `-` / `~` cells, provenance and NATO Admiralty grades in the Inspector). The board is read-only. AI may only propose via `PROPOSE_HYPOTHESIS` (Review accept required; accepted rows keep `agent` provenance). Reports include a **Competing Hypotheses (ACH Matrix)** section when the case has hypotheses.
 
 ```bash
 os-int team add "Example Corp" bob --role analyst
@@ -375,6 +375,8 @@ os-int view delete domains --case "Example Corp"
 ```
 
 When a saved view has a default marking ceiling and the caller also passes `--max-marking`, the **stricter** (lower) ceiling wins.
+
+In the workbench, press `o` (or palette **OQL query**) to open the interactive OQL bar. Type a query and press Enter; parse/validation errors stay inline without closing the bar. Tab cycles query → matches → saved views; Enter on a match focuses Graph. Press `p` for the cross-case pivot panel on the selected entity (or case-wide overlaps); above-ceiling cases never appear under the active marking ceiling.
 
 ### Per-case ontology schemas
 
@@ -898,6 +900,12 @@ os-int logs a warning at startup for an unknown theme, a timeout of `0`, or a cu
 | `c` | normal | Collect on the selected target (passive collectors only) |
 | `g` | normal | Open the selection in Graph (1 hop) |
 | `s` | normal | Search Around (default 2 hops; merges on Graph) |
+| `v` | normal | ACH matrix board (competing hypotheses; read-only) |
+| `i` | normal | Graph intelligence (centrality / PoL / co-occurrence; read-only) |
+| `o` | normal | Interactive OQL query bar and saved-views drawer |
+| `p` | normal | Cross-case pivot panel (marking ceiling applied; read-only) |
+| `u` `w` `d` | Intel | Centrality, Pattern-of-Life, Co-Occurrence sub-panes |
+| `[` `]` | Intel | Cycle intelligence sub-panes |
 | `t` | Evidence, Graph, Entities | Toggle the time lens |
 | `+` `-` | Graph / time lens | More / fewer hops, or time bucket |
 | `x` | Review | Reject the highlighted item |

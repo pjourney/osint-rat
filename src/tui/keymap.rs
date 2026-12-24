@@ -65,6 +65,9 @@ fn map_review_key(key: KeyEvent, armed: bool) -> Option<Action> {
 
 fn map_editing_key(key: KeyEvent, overlay: &Overlay) -> Option<Action> {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    if matches!(overlay, Overlay::Oql) {
+        return map_oql_editing_key(key, ctrl);
+    }
     match key.code {
         KeyCode::Esc => Some(Action::Cancel),
         KeyCode::Enter => match overlay {
@@ -84,6 +87,27 @@ fn map_editing_key(key: KeyEvent, overlay: &Overlay) -> Option<Action> {
         KeyCode::Down => Some(Action::Move(1)),
         KeyCode::Left if matches!(overlay, Overlay::Form(_)) => Some(Action::Cycle(-1)),
         KeyCode::Right if matches!(overlay, Overlay::Form(_)) => Some(Action::Cycle(1)),
+        KeyCode::Left => Some(Action::Left),
+        KeyCode::Right => Some(Action::Right),
+        KeyCode::Home => Some(Action::Home),
+        KeyCode::End => Some(Action::End),
+        KeyCode::Backspace => Some(Action::Backspace),
+        KeyCode::Delete => Some(Action::Delete),
+        KeyCode::Char('k') if ctrl => Some(Action::Palette),
+        KeyCode::Char(ch) if !ctrl => Some(Action::InsertChar(ch)),
+        _ => None,
+    }
+}
+
+fn map_oql_editing_key(key: KeyEvent, ctrl: bool) -> Option<Action> {
+    match key.code {
+        KeyCode::Esc => Some(Action::Cancel),
+        KeyCode::Enter => Some(Action::Select),
+        KeyCode::Char('s') if ctrl => Some(Action::Submit),
+        KeyCode::Tab => Some(Action::Command("oql_focus_next")),
+        KeyCode::BackTab => Some(Action::Command("oql_focus_prev")),
+        KeyCode::Up => Some(Action::Move(-1)),
+        KeyCode::Down => Some(Action::Move(1)),
         KeyCode::Left => Some(Action::Left),
         KeyCode::Right => Some(Action::Right),
         KeyCode::Home => Some(Action::Home),
@@ -162,7 +186,10 @@ mod tests {
             map(press(KeyCode::Char(':')), &overlay, View::Overview),
             Some(Action::Palette)
         ));
-        assert!(map(press(KeyCode::Char('p')), &overlay, View::Overview).is_none());
+        assert!(matches!(
+            map(press(KeyCode::Char('p')), &overlay, View::Overview),
+            Some(Action::Command("open_pivot"))
+        ));
         assert!(matches!(
             map(press(KeyCode::Char('a')), &overlay, View::Overview),
             Some(Action::AskAgent)
@@ -176,9 +203,15 @@ mod tests {
             Some(Action::Refresh)
         ));
         assert!(map(press(KeyCode::Char('r')), &overlay, View::Overview).is_none());
-        assert!(map(press(KeyCode::Char('i')), &overlay, View::Entities).is_none());
+        assert!(matches!(
+            map(press(KeyCode::Char('i')), &overlay, View::Entities),
+            Some(Action::Command("open_intel"))
+        ));
         assert!(map(press(KeyCode::Char('b')), &overlay, View::Entities).is_none());
-        assert!(map(press(KeyCode::Char('v')), &overlay, View::Entities).is_none());
+        assert!(matches!(
+            map(press(KeyCode::Char('v')), &overlay, View::Entities),
+            Some(Action::Command("ach_matrix"))
+        ));
         assert!(matches!(
             map(press(KeyCode::Char('g')), &overlay, View::Entities),
             Some(Action::OpenGraph)
