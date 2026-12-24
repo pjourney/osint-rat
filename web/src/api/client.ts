@@ -87,6 +87,7 @@ import type {
   SchemaValidationReport,
   GlobalSearchPage,
   OperationsOverviewView,
+  PortfolioMatrixView,
   SearchAroundView,
   SearchPage,
   ShortestPathsReport,
@@ -1505,6 +1506,29 @@ export class ApiClient {
     const query = params.toString();
     const path = query ? `/v1/operations/overview?${query}` : "/v1/operations/overview";
     return this.getJson<OperationsOverviewView>(path, options.signal);
+  }
+
+  async portfolioMatrix(
+    options: {
+      maxMarking?: Marking | "";
+      q?: string;
+      sort?: string;
+      signal?: AbortSignal;
+    } = {},
+  ): Promise<PortfolioMatrixView> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    if (options.q) {
+      params.set("q", options.q);
+    }
+    if (options.sort) {
+      params.set("sort", options.sort);
+    }
+    const query = params.toString();
+    const path = query ? `/v1/portfolio/matrix?${query}` : "/v1/portfolio/matrix";
+    return this.getJson<PortfolioMatrixView>(path, options.signal);
   }
 
   async caseStudio(

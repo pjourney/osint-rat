@@ -73,11 +73,12 @@ use crate::query::{
     link_predict_error_is_not_found, list_collector_snapshots_view, list_objects,
     motif_error_is_not_found, motifs_view, object_explorer_view_for_ref, operations_overview_view,
     parse_entity_seed, pattern_of_life_view, pivot_lookup_view, pivot_matrix_view,
-    pivot_overlaps_view, proposal_studio_view, propose_actions, resolution_studio_view,
-    resolution_suggestion_views, run_oql_view, schema_conformance_view, search_all_cases_view,
-    search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
-    unmerge_entities_result, validate_sidecar_manifest_view, views_studio_error_is_not_found,
-    views_studio_preview, views_studio_view, workbench_layouts_view,
+    pivot_overlaps_view, portfolio_matrix_error_is_bad_request, portfolio_matrix_view,
+    proposal_studio_view, propose_actions, resolution_studio_view, resolution_suggestion_views,
+    run_oql_view, schema_conformance_view, search_all_cases_view, search_around_view,
+    search_case_view, shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
+    validate_sidecar_manifest_view, views_studio_error_is_not_found, views_studio_preview,
+    views_studio_view, workbench_layouts_view,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -243,6 +244,7 @@ pub fn router_with_ui_and_config(
         .route("/v1/pivot/matrix", get(pivot_matrix_handler))
         .route("/v1/search", get(global_search_handler))
         .route("/v1/operations/overview", get(operations_overview_handler))
+        .route("/v1/portfolio/matrix", get(portfolio_matrix_handler))
         .route("/v1/cases/studio", get(cases_studio_handler))
         .route(
             "/v1/cases/archive/import/preview",
@@ -1259,6 +1261,32 @@ async fn operations_overview_handler(
             }
         })?;
     Ok(Json(serde_json::json!(overview)))
+}
+
+#[derive(Debug, Deserialize)]
+struct PortfolioMatrixQuery {
+    max_marking: Option<String>,
+    q: Option<String>,
+    sort: Option<String>,
+}
+
+async fn portfolio_matrix_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Query(query): Query<PortfolioMatrixQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let ceiling = parse_export_ceiling(query.max_marking.as_deref())?;
+    let store = state.store.lock().await;
+    let view = portfolio_matrix_view(&store, ceiling, query.q.as_deref(), query.sort.as_deref())
+        .map_err(|error| {
+            if portfolio_matrix_error_is_bad_request(&error) {
+                ApiError::bad_request(error)
+            } else {
+                ApiError::internal(error)
+            }
+        })?;
+    Ok(Json(serde_json::json!(view)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -6591,6 +6619,130 @@ mod tests {
             first_body, second_body,
             "operations overview must be deterministic"
         );
+    }
+
+    #[tokio::test]
+    async fn portfolio_matrix_tlp_isolation_overlap_and_sort() {
+        let store = global_search_seeded_store();
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!("{base}/v1/portfolio/matrix"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let bad_marking = client
+            .get(format!("{base}/v1/portfolio/matrix?max_marking=secret"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad marking");
+        assert_eq!(bad_marking.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_sort = client
+            .get(format!("{base}/v1/portfolio/matrix?sort=nope"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad sort");
+        assert_eq!(bad_sort.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let all = client
+            .get(format!("{base}/v1/portfolio/matrix?sort=name"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("all");
+        assert_eq!(all.status(), reqwest::StatusCode::OK);
+        let all_body: serde_json::Value =
+            serde_json::from_slice(&all.bytes().await.expect("bytes")).expect("json");
+        assert!(all_body["cases"].as_array().expect("cases").len() >= 3);
+        assert_eq!(all_body["redacted_case_count"], 0);
+        assert!(
+            all_body["overlap_matrix"]
+                .as_array()
+                .expect("overlap")
+                .len()
+                >= 9
+        );
+        assert!(
+            all_body["shared_hotspots"]
+                .as_array()
+                .expect("hotspots")
+                .iter()
+                .any(|hotspot| hotspot["value"] == "shared-pivot.example")
+        );
+
+        let green = client
+            .get(format!(
+                "{base}/v1/portfolio/matrix?max_marking=tlp:green&sort=name"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("green");
+        assert_eq!(green.status(), reqwest::StatusCode::OK);
+        let green_body: serde_json::Value =
+            serde_json::from_slice(&green.bytes().await.expect("bytes")).expect("json");
+        let green_cases = green_body["cases"].as_array().expect("cases");
+        assert_eq!(green_cases.len(), 1, "{green_body}");
+        assert_eq!(green_cases[0]["case_name"], "Alpha Green");
+        assert!(
+            green_body["redacted_case_count"].as_u64().unwrap_or(0) >= 2,
+            "{green_body}"
+        );
+        let encoded = green_body.to_string();
+        assert!(!encoded.contains("Charlie Red"), "{encoded}");
+        assert!(!encoded.contains("Bravo Amber"), "{encoded}");
+        assert!(
+            !green_body["shared_hotspots"]
+                .as_array()
+                .expect("hotspots")
+                .iter()
+                .any(|hotspot| hotspot["value"] == "shared-pivot.example"),
+            "shared-pivot only remains in the visible green case after TLP isolation: {green_body}"
+        );
+        assert!(
+            !green_body["shared_hotspots"]
+                .as_array()
+                .expect("hotspots")
+                .iter()
+                .any(|hotspot| hotspot["value"] == "redacted-host.example"),
+            "above-ceiling entity must not appear as a hotspot: {green_body}"
+        );
+        let green_entities = green_cases[0]["entities"].as_u64().unwrap_or(0);
+        let all_green_entities = all_body["cases"]
+            .as_array()
+            .expect("cases")
+            .iter()
+            .find(|row| row["case_name"] == "Alpha Green")
+            .and_then(|row| row["entities"].as_u64())
+            .unwrap_or(0);
+        assert!(
+            green_entities < all_green_entities,
+            "redacted-host.example must drop from the green case under tlp:green"
+        );
+
+        let first = client
+            .get(format!("{base}/v1/portfolio/matrix?sort=risk"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("first");
+        let second = client
+            .get(format!("{base}/v1/portfolio/matrix?sort=risk"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("second");
+        let first_body: serde_json::Value =
+            serde_json::from_slice(&first.bytes().await.expect("bytes")).expect("json");
+        let second_body: serde_json::Value =
+            serde_json::from_slice(&second.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(first_body, second_body);
     }
 
     #[tokio::test]

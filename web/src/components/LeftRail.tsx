@@ -11,6 +11,7 @@ import {
   Globe2,
   Inbox,
   LayoutDashboard,
+  LayoutGrid,
   Newspaper,
   Network,
   Scale,
@@ -34,6 +35,7 @@ type NavItem = {
 const ITEMS: NavItem[] = [
   { id: "workspace", label: "Workspace", icon: Boxes, ready: true },
   { id: "mission", label: "Mission Control", icon: Crosshair, ready: true },
+  { id: "portfolio", label: "Portfolio", icon: LayoutGrid, ready: true },
   { id: "ontology", label: "Ontology", icon: Binary, ready: true },
   { id: "triad", label: "Triad", icon: LayoutDashboard, ready: true },
   { id: "timeline", label: "Timeline", icon: Timer, ready: true },

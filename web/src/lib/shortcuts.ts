@@ -7,6 +7,7 @@ export const CHORD_TIMEOUT_MS = 1200;
 export const NAV_CHORDS: Readonly<Record<string, AppView>> = {
   o: "workspace",
   c: "mission",
+  u: "portfolio",
   t: "triad",
   g: "graph",
   m: "map",
@@ -87,6 +88,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     rows: [
       { keys: "g o", description: "Overview" },
       { keys: "g c", description: "Mission Control (Operations Portfolio)" },
+      { keys: "g u", description: "Portfolio Operations Studio" },
       { keys: "g t", description: "Triad (Graph · Map · Timeline)" },
       { keys: "g g", description: "Graph Workbench" },
       { keys: "g m", description: "Geo Map Studio" },

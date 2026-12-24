@@ -500,6 +500,8 @@ Sidecars that print Evidence Batch JSON are `[[collectors.external]]`. Optional 
 
 **Cases & Archives Studio (embedded UI)** — Rail **Cases & Archives** (`g f`) opens the portfolio doctor (schema V17 / Format 5, FTS5, audit-chain health), searchable case table with **Activate Case** and inline **Create New Case**, TLP-redacted Format 5 export preview + download, and archive import that dry-runs first (`zero_writeback: true`) then commits only into a **new** case after **Confirm Import into New Case**. Import never overwrites an existing investigation.
 
+**Portfolio Operations Studio (embedded UI)** — Rail **Portfolio** (`g u`) opens the store-wide operations matrix: KPI ribbon (visible cases + redacted badge, entities and bridges, pending AI backlog, active alerts, audit-chain integrity), sortable case table with provenance mix and pressure bands, N×N cross-case overlap heatmap, shared-entity hotspots, and TLP / governance posture. The studio honors the global TLP ceiling, works in the split-pane workbench, and exports the current filtered matrix as offline JSON or CSV. Pressure score = `active_alerts*5 + pending_proposals*3 + resolution_candidates*2 + 25` when the SHA-256 audit chain is broken (`critical` ≥ 25 or broken chain; `elevated` ≥ 10; otherwise `nominal`).
+
 ```bash
 os-int ingest tests/fixtures/ingest/stix-bundle.json --format stix --investigation "Example Corp"
 os-int ingest tests/fixtures/ingest/misp-event.json --format misp
@@ -1014,6 +1016,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | --- | --- |
 | `g o` | Overview |
 | `g c` | Mission Control (multi-case operations portfolio) |
+| `g u` | Portfolio Operations Studio (matrix · overlap · TLP posture) |
 | `g t` | Triad (Graph · Map · Timeline) |
 | `g g` | Graph Workbench |
 | `g m` | Geo Map Studio |

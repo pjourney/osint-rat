@@ -138,6 +138,22 @@
         }
       }
     },
+    "/v1/portfolio/matrix": {
+      "get": {
+        "summary": "Multi-case portfolio analytics matrix",
+        "description": "Read-only store-wide operations matrix: per-case health, pairwise canonical-entity overlap + Jaccard, TLP distribution, SHA-256 audit-chain integrity, pending AI proposals, watchlist alerts, and shared-entity hotspots. Optional max_marking omits above-ceiling investigations entirely (counted only in redacted_case_count; names/IDs/counts never leak) and redacts each visible case before counts and overlap math. Optional q filters case names; sort is risk|entities|alerts|proposals|name (default risk). Invalid marking or sort → 400. No schema or Format 5 bump.",
+        "parameters": [
+          { "name": "max_marking", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "q", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "sort", "in": "query", "required": false, "schema": { "type": "string", "enum": ["risk", "entities", "alerts", "proposals", "name"] } }
+        ],
+        "responses": {
+          "200": { "description": "PortfolioMatrixView" },
+          "400": { "description": "Invalid max_marking or sort" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
     "/v1/cases/studio": {
       "get": {
         "summary": "Case Portfolio, Archive Interop & Diagnostics Studio",

@@ -60,6 +60,7 @@ export type WorkbenchLayoutsView = {
 export const APP_VIEWS: readonly AppView[] = [
   "workspace",
   "mission",
+  "portfolio",
   "ontology",
   "timeline",
   "graph",
@@ -85,6 +86,7 @@ export const APP_VIEWS: readonly AppView[] = [
 export const VIEW_LABELS: Record<AppView, string> = {
   workspace: "Workspace",
   mission: "Mission Control",
+  portfolio: "Portfolio",
   ontology: "Object Explorer",
   timeline: "Timeline",
   graph: "Graph",

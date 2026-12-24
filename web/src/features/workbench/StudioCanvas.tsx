@@ -24,6 +24,7 @@ import { GovernanceStudio } from "../governance";
 import { GraphWorkbench, type OverlayFlags } from "../graph";
 import { IntelWorkbench } from "../intel";
 import { MissionControlView, type MissionControlDeepLink } from "../operations";
+import { PortfolioStudio } from "../portfolio";
 import { OqlStudio } from "../oql";
 import { PlaybookStudio } from "../playbooks";
 import { ProposalStudio } from "../proposals";
@@ -123,7 +124,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
           {loadError}
         </div>
       )}
-      {!investigation && view !== "mission" && view !== "cases" && view !== "collectors" && (
+      {!investigation && view !== "mission" && view !== "cases" && view !== "collectors" && view !== "portfolio" && (
         <div
           className="flex h-full flex-col items-center justify-center gap-3 text-[12px]"
           style={{ color: "var(--text-muted)" }}
@@ -142,6 +143,36 @@ export function StudioCanvas(props: StudioCanvasProps) {
       )}
       {view === "mission" && (
         <MissionControlView client={client} onOpenCase={props.onOpenMissionCase} />
+      )}
+      {view === "portfolio" && (
+        <PortfolioStudio
+          client={client}
+          maxMarking={caseMarking}
+          onOpenCase={(caseId) => {
+            props.onActivateCase(caseId);
+            props.onChangeView("workspace");
+          }}
+          onTriageAlerts={(caseId) => {
+            props.onActivateCase(caseId);
+            props.onOpenGovernanceTab("watchlists");
+          }}
+          onReviewProposals={(caseId) => {
+            props.onActivateCase(caseId);
+            props.onChangeView("proposals");
+          }}
+          onOpenBridgeMatrix={(caseId) => {
+            if (caseId) {
+              props.onActivateCase(caseId);
+            }
+            props.onChangeView("intel");
+          }}
+          onFocusHotspot={(caseId, _kind, _value) => {
+            if (caseId) {
+              props.onActivateCase(caseId);
+            }
+            props.onChangeView("ontology");
+          }}
+        />
       )}
       {view === "collectors" && (
         <CollectorStudio

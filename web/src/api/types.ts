@@ -963,7 +963,82 @@ export type AppView =
   | "stix"
   | "cases"
   | "views"
-  | "collectors";
+  | "collectors"
+  | "portfolio";
+
+export type PortfolioSortKey = "risk" | "entities" | "alerts" | "proposals" | "name";
+
+export type PortfolioPressureBand = "nominal" | "elevated" | "critical";
+
+export interface PortfolioProvenanceMix {
+  collected: number;
+  extracted: number;
+  analyst: number;
+  ai: number;
+}
+
+export interface PortfolioCaseRow {
+  case_id: string;
+  case_name: string;
+  marking: string;
+  updated_at: string;
+  entities: number;
+  links: number;
+  evidence: number;
+  hypotheses: number;
+  pending_proposals: number;
+  active_alerts: number;
+  resolution_candidates: number;
+  provenance_mix: PortfolioProvenanceMix;
+  audit_chain_ok: boolean;
+  audit_entry_count: number;
+  pressure_score: number;
+  pressure_band: PortfolioPressureBand | string;
+}
+
+export interface PortfolioOverlapCell {
+  case_a_id: string;
+  case_b_id: string;
+  shared_entity_count: number;
+  jaccard_score: number;
+  top_shared_kinds: string[];
+}
+
+export interface PortfolioSharedHotspot {
+  kind: string;
+  value: string;
+  case_count: number;
+  case_ids: string[];
+}
+
+export interface PortfolioTlpBucket {
+  marking: string;
+  case_count: number;
+  entity_count: number;
+}
+
+export interface PortfolioTotals {
+  visible_cases: number;
+  total_entities: number;
+  total_links: number;
+  total_evidence: number;
+  total_pending_proposals: number;
+  total_active_alerts: number;
+  total_resolution_candidates: number;
+  shared_entity_bridges: number;
+  audit_chains_valid: number;
+  audit_chains_broken: number;
+}
+
+export interface PortfolioMatrixView {
+  effective_marking: string | null;
+  redacted_case_count: number;
+  totals: PortfolioTotals;
+  tlp_distribution: PortfolioTlpBucket[];
+  cases: PortfolioCaseRow[];
+  overlap_matrix: PortfolioOverlapCell[];
+  shared_hotspots: PortfolioSharedHotspot[];
+}
 
 export interface OperationsKpis {
   visible_case_count: number;
