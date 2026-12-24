@@ -90,6 +90,22 @@
         }
       }
     },
+    "/v1/search": {
+      "get": {
+        "summary": "Workspace-wide FTS5 search with TLP marking isolation",
+        "parameters": [
+          { "name": "q", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Full-text query; empty/whitespace returns zero hits" },
+          { "name": "kind", "in": "query", "required": false, "schema": { "type": "string", "enum": ["entity", "source", "finding", "note", "event", "hypothesis"] } },
+          { "name": "ceiling", "in": "query", "required": false, "schema": { "type": "string" }, "description": "TLP ceiling; above-ceiling cases and records are excluded with zero leakage" },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 } }
+        ],
+        "responses": {
+          "200": { "description": "GlobalSearchPage (hits + total). Each hit includes investigation_id/name/marking, record_kind/id, title, snippet, optional provenance, and marking." },
+          "400": { "description": "Invalid kind, ceiling, or limit (0 or >100)" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
     "/v1/investigations/{id}": {
       "get": {
         "summary": "Get one investigation",

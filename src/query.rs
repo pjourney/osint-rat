@@ -20,16 +20,21 @@ use crate::model::{
     PivotLookupReport, PivotOptions, PivotReport, PropertyConflict, Proposal, ProposalStatus,
     Provenance, RefKind, Relationship, SearchAroundQuery, SearchAroundResult, SearchItemKind,
     ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery,
-    Timestamp, WatchCondition, WatchEvaluationReport, Workspace, build_object_explorer_for_entity,
-    case_overlaps, centrality_report, co_occurrence_report, common_neighbors, connected_components,
-    cross_case_overlaps, detect_communities, detect_cycles, detect_motifs,
-    detect_property_conflicts, diff_graph_as_of, diff_snapshot, ego_diff, evaluate_oql,
-    find_bridges_and_articulations, list_collector_snapshots, parse_oql, pattern_of_life_report,
-    pivot_lookup, predict_missing_links, redact_investigation, search_around, shortest_paths,
-    snapshot_as_of, stricter_marking, suggest_resolutions, summarize_pivot_for_case,
+    Timestamp, WatchCondition, WatchEvaluationReport, Workspace, build_match_query,
+    build_object_explorer_for_entity, case_overlaps, centrality_report, co_occurrence_report,
+    common_neighbors, connected_components, cross_case_overlaps, detect_communities, detect_cycles,
+    detect_motifs, detect_property_conflicts, diff_graph_as_of, diff_snapshot, ego_diff,
+    evaluate_oql, find_bridges_and_articulations, list_collector_snapshots, marking_from_fields,
+    parse_oql, pattern_of_life_report, pivot_lookup, predict_missing_links, redact_investigation,
+    search_around, shortest_paths, snapshot_as_of, stricter_marking, suggest_resolutions,
+    summarize_pivot_for_case,
 };
-use crate::storage::{NewFinding, NewPage, PLAYBOOK_AGENT_NAME, SearchOptions, SearchPage, Store};
-use std::collections::BTreeSet;
+use crate::storage::{
+    DEFAULT_GLOBAL_SEARCH_LIMIT, MAX_GLOBAL_SEARCH_LIMIT, NewFinding, NewPage, PLAYBOOK_AGENT_NAME,
+    SearchOptions, SearchPage, Store,
+};
+use std::cmp::Ordering;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ObjectSummary {
@@ -268,6 +273,213 @@ pub fn search_case_view(
             cursor,
         },
     )
+}
+
+/// One TLP-isolated hit from workspace-wide FTS5 search.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct GlobalSearchHit {
+    pub investigation_id: Uuid,
+    pub investigation_name: String,
+    pub investigation_marking: Marking,
+    pub record_kind: SearchItemKind,
+    pub record_id: Uuid,
+    pub title: String,
+    pub snippet: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provenance: Option<String>,
+    pub marking: Marking,
+    #[serde(skip)]
+    pub rank: f64,
+}
+
+/// Workspace-wide FTS5 search page (`GET /v1/search`).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct GlobalSearchPage {
+    pub query: String,
+    pub match_query: String,
+    pub hits: Vec<GlobalSearchHit>,
+    pub total: usize,
+}
+
+/// Cross-case FTS5 search with strict TLP marking isolation.
+///
+/// When `ceiling` is set, investigations whose marking exceeds the ceiling are
+/// excluded entirely (zero leakage of existence/title/hits), and individual
+/// records above the ceiling are dropped via the same redaction rules as release.
+pub fn search_all_cases_view(
+    store: &Store,
+    query: &str,
+    kind: Option<&str>,
+    ceiling: Option<Marking>,
+    limit: Option<u32>,
+) -> Result<GlobalSearchPage> {
+    let limit = resolve_global_search_limit(limit)?;
+    let kind = match kind {
+        Some(raw) if !raw.trim().is_empty() => Some(parse_search_item_kind(raw)?),
+        _ => None,
+    };
+    let Some(match_query) = build_match_query(query) else {
+        return Ok(GlobalSearchPage {
+            query: query.to_string(),
+            match_query: String::new(),
+            hits: Vec::new(),
+            total: 0,
+        });
+    };
+    let raw_hits = store.search_all_cases(query, kind)?;
+    let mut visible_cases: HashMap<Uuid, InvestigationData> = HashMap::new();
+    let mut hidden_cases: HashSet<Uuid> = HashSet::new();
+    let mut hits = Vec::new();
+    for raw in raw_hits {
+        if hidden_cases.contains(&raw.investigation_id) {
+            continue;
+        }
+        if let std::collections::hash_map::Entry::Vacant(entry) =
+            visible_cases.entry(raw.investigation_id)
+        {
+            match load_visible_case(store, raw.investigation_id, ceiling)? {
+                Some(loaded) => {
+                    entry.insert(loaded);
+                }
+                None => {
+                    hidden_cases.insert(raw.investigation_id);
+                    continue;
+                }
+            }
+        }
+        let Some(data) = visible_cases.get(&raw.investigation_id) else {
+            continue;
+        };
+        let Some((marking, provenance)) =
+            record_marking_and_provenance(data, raw.kind, raw.item_id)
+        else {
+            continue;
+        };
+        hits.push(GlobalSearchHit {
+            investigation_id: data.investigation.id,
+            investigation_name: data.investigation.name.clone(),
+            investigation_marking: data.investigation.marking,
+            record_kind: raw.kind,
+            record_id: raw.item_id,
+            title: raw.title,
+            snippet: raw.snippet,
+            provenance,
+            marking,
+            rank: raw.rank,
+        });
+    }
+    hits.sort_by(|left, right| {
+        left.rank
+            .partial_cmp(&right.rank)
+            .unwrap_or(Ordering::Equal)
+            .then_with(|| {
+                left.investigation_name
+                    .to_ascii_lowercase()
+                    .cmp(&right.investigation_name.to_ascii_lowercase())
+            })
+            .then_with(|| left.investigation_name.cmp(&right.investigation_name))
+            .then_with(|| left.record_kind.cmp(&right.record_kind))
+            .then_with(|| left.record_id.cmp(&right.record_id))
+    });
+    let total = hits.len();
+    hits.truncate(limit as usize);
+    Ok(GlobalSearchPage {
+        query: query.to_string(),
+        match_query,
+        hits,
+        total,
+    })
+}
+
+fn resolve_global_search_limit(limit: Option<u32>) -> Result<u32> {
+    match limit {
+        None => Ok(DEFAULT_GLOBAL_SEARCH_LIMIT),
+        Some(0) => bail!("limit must be between 1 and {MAX_GLOBAL_SEARCH_LIMIT}"),
+        Some(value) if value > MAX_GLOBAL_SEARCH_LIMIT => {
+            bail!("limit must be between 1 and {MAX_GLOBAL_SEARCH_LIMIT}")
+        }
+        Some(value) => Ok(value),
+    }
+}
+
+fn load_visible_case(
+    store: &Store,
+    investigation_id: Uuid,
+    ceiling: Option<Marking>,
+) -> Result<Option<InvestigationData>> {
+    let data = store.load_investigation(investigation_id)?;
+    let Some(ceiling) = ceiling else {
+        return Ok(Some(data));
+    };
+    if data.investigation.marking.exceeds(ceiling) {
+        return Ok(None);
+    }
+    Ok(Some(redact_investigation(&data, ceiling).0))
+}
+
+fn record_marking_and_provenance(
+    data: &InvestigationData,
+    kind: SearchItemKind,
+    record_id: Uuid,
+) -> Option<(Marking, Option<String>)> {
+    match kind {
+        SearchItemKind::Entity => data
+            .entities
+            .iter()
+            .find(|entity| entity.id == record_id)
+            .map(|entity| {
+                (
+                    entity.marking(),
+                    Some(entity.provenance.as_str().to_string()),
+                )
+            }),
+        SearchItemKind::Source => data
+            .sources
+            .iter()
+            .find(|source| source.id == record_id)
+            .map(|source| {
+                (
+                    marking_from_fields(&source.fields),
+                    Some(source.provenance.as_str().to_string()),
+                )
+            }),
+        SearchItemKind::Finding => data
+            .findings
+            .iter()
+            .find(|finding| finding.id == record_id)
+            .map(|finding| {
+                (
+                    finding.marking,
+                    Some(finding.provenance.as_str().to_string()),
+                )
+            }),
+        SearchItemKind::Note => data
+            .notes
+            .iter()
+            .find(|note| note.id == record_id)
+            .map(|note| (note.marking, Some(note.provenance.as_str().to_string()))),
+        SearchItemKind::Event => {
+            data.events
+                .iter()
+                .find(|event| event.id == record_id)
+                .map(|event| {
+                    (
+                        marking_from_fields(&event.fields),
+                        Some(event.provenance.as_str().to_string()),
+                    )
+                })
+        }
+        SearchItemKind::Hypothesis => data
+            .hypotheses
+            .iter()
+            .find(|hypothesis| hypothesis.id == record_id)
+            .map(|hypothesis| {
+                (
+                    hypothesis.marking,
+                    Some(hypothesis.provenance.as_str().to_string()),
+                )
+            }),
+    }
 }
 
 pub fn search_around_view(
@@ -1526,5 +1738,94 @@ mod tests {
             .to_string();
         assert!(error.contains("unknown entity kind"), "{error}");
         assert!(error.contains("domian"), "{error}");
+    }
+
+    #[test]
+    fn search_all_cases_view_isolates_tlp_and_orders_deterministically() {
+        use crate::model::{EvidenceBatch, NewSource, SourceKind};
+        use crate::storage::ApplyContext;
+
+        let mut store = Store::open_in_memory().expect("store");
+        let alpha = store.create_investigation("Alpha", "").expect("alpha");
+        let bravo = store.create_investigation("Bravo", "").expect("bravo");
+        store
+            .set_marking(alpha.id, Marking::TlpGreen)
+            .expect("alpha green");
+        store
+            .set_marking(bravo.id, Marking::TlpRed)
+            .expect("bravo red");
+        for case_id in [alpha.id, bravo.id] {
+            let mut batch = EvidenceBatch::new();
+            let source = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+            batch.entity(EntityKind::Domain, "cross-case.example", Some(source));
+            store
+                .apply_batch(
+                    ApplyContext {
+                        investigation_id: case_id,
+                        page_id: None,
+                        job_id: None,
+                    },
+                    &batch,
+                )
+                .expect("apply");
+        }
+
+        let empty = search_all_cases_view(&store, "   ", None, None, None).expect("empty");
+        assert_eq!(empty.total, 0);
+        assert!(empty.hits.is_empty());
+
+        let all =
+            search_all_cases_view(&store, "cross-case.example", None, None, Some(25)).expect("all");
+        assert!(all.total >= 2, "{all:?}");
+        let names: Vec<&str> = all
+            .hits
+            .iter()
+            .map(|hit| hit.investigation_name.as_str())
+            .collect();
+        assert!(names.contains(&"Alpha"));
+        assert!(names.contains(&"Bravo"));
+
+        let green = search_all_cases_view(
+            &store,
+            "cross-case.example",
+            None,
+            Some(Marking::TlpGreen),
+            None,
+        )
+        .expect("green");
+        assert_eq!(green.hits.len(), 1);
+        assert_eq!(green.hits[0].investigation_name, "Alpha");
+        assert!(
+            !green
+                .hits
+                .iter()
+                .any(|hit| hit.investigation_name == "Bravo")
+        );
+
+        let clear = search_all_cases_view(
+            &store,
+            "cross-case.example",
+            None,
+            Some(Marking::TlpClear),
+            None,
+        )
+        .expect("clear");
+        assert_eq!(clear.total, 0);
+
+        let err_kind =
+            search_all_cases_view(&store, "cross-case.example", Some("page"), None, None)
+                .expect_err("bad kind")
+                .to_string();
+        assert!(err_kind.contains("unknown search kind"), "{err_kind}");
+        let err_limit = search_all_cases_view(&store, "cross-case.example", None, None, Some(0))
+            .expect_err("0");
+        assert!(err_limit.to_string().contains("limit"), "{err_limit}");
+        let err_high = search_all_cases_view(&store, "cross-case.example", None, None, Some(101))
+            .expect_err("101");
+        assert!(err_high.to_string().contains("limit"), "{err_high}");
+
+        let again = search_all_cases_view(&store, "cross-case.example", None, None, Some(25))
+            .expect("again");
+        assert_eq!(all.hits, again.hits);
     }
 }

@@ -212,6 +212,25 @@ export interface SearchPage {
   next_cursor: string | null;
 }
 
+export interface GlobalSearchHit {
+  investigation_id: string;
+  investigation_name: string;
+  investigation_marking: Marking;
+  record_kind: SearchItemKind;
+  record_id: string;
+  title: string;
+  snippet: string;
+  provenance?: string | null;
+  marking: Marking;
+}
+
+export interface GlobalSearchPage {
+  query: string;
+  match_query: string;
+  hits: GlobalSearchHit[];
+  total: number;
+}
+
 export interface AuditVerifyReport {
   investigation_id: string;
   name: string;

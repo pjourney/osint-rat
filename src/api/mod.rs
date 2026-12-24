@@ -47,8 +47,8 @@ use crate::query::{
     link_predict_error_is_not_found, list_collector_snapshots_view, list_objects,
     motif_error_is_not_found, motifs_view, object_explorer_view_for_ref, parse_entity_seed,
     pattern_of_life_view, pivot_lookup_view, pivot_overlaps_view, propose_actions,
-    resolution_suggestion_views, run_oql_view, search_around_view, search_case_view,
-    shortest_paths_view, snapshot_delta_view,
+    resolution_suggestion_views, run_oql_view, search_all_cases_view, search_around_view,
+    search_case_view, shortest_paths_view, snapshot_delta_view,
 };
 use crate::storage::{LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -185,6 +185,7 @@ pub fn router_with_ui(
         .route("/v1/investigations/{id}", get(get_investigation))
         .route("/v1/pivot/lookup", get(pivot_lookup_handler))
         .route("/v1/pivot/overlaps", get(pivot_overlaps_handler))
+        .route("/v1/search", get(global_search_handler))
         .route(
             "/v1/investigations/{id}/objects",
             get(list_investigation_objects),
@@ -899,6 +900,48 @@ struct CaseSearchQuery {
     kind: Option<String>,
     limit: Option<u32>,
     cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GlobalSearchQuery {
+    q: Option<String>,
+    kind: Option<String>,
+    ceiling: Option<String>,
+    limit: Option<u32>,
+}
+
+async fn global_search_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Query(query): Query<GlobalSearchQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let ceiling = match query.ceiling.as_deref() {
+        None => None,
+        Some(raw) => Some(Marking::parse(raw).map_err(|error| {
+            ApiError::bad_request(color_eyre::eyre::eyre!("invalid ceiling: {error}"))
+        })?),
+    };
+    if let Some(limit) = query.limit
+        && (limit == 0 || limit > crate::storage::MAX_GLOBAL_SEARCH_LIMIT)
+    {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "limit must be between 1 and {}",
+            crate::storage::MAX_GLOBAL_SEARCH_LIMIT
+        )));
+    }
+    let store = state.store.lock().await;
+    let q = query.q.as_deref().unwrap_or("");
+    let page = search_all_cases_view(&store, q, query.kind.as_deref(), ceiling, query.limit)
+        .map_err(|error| {
+            let message = error.to_string();
+            if message.contains("unknown search kind") || message.contains("limit must be") {
+                ApiError::bad_request(error)
+            } else {
+                ApiError::internal(error)
+            }
+        })?;
+    Ok(Json(serde_json::json!(page)))
 }
 
 async fn search_handler(
@@ -3807,6 +3850,257 @@ mod tests {
             .await
             .expect("bad kind");
         assert_eq!(bad_kind.status(), reqwest::StatusCode::BAD_REQUEST);
+    }
+
+    fn global_search_seeded_store() -> Store {
+        let mut store = Store::open_in_memory().expect("store");
+        let green = store
+            .create_investigation("Alpha Green", "")
+            .expect("green case");
+        let amber = store
+            .create_investigation("Bravo Amber", "")
+            .expect("amber case");
+        let red = store
+            .create_investigation("Charlie Red", "")
+            .expect("red case");
+        store
+            .set_marking(green.id, Marking::TlpGreen)
+            .expect("mark green");
+        store
+            .set_marking(amber.id, Marking::TlpAmber)
+            .expect("mark amber");
+        store
+            .set_marking(red.id, Marking::TlpRed)
+            .expect("mark red");
+        for (case_id, host) in [
+            (green.id, "shared-pivot.example"),
+            (amber.id, "shared-pivot.example"),
+            (red.id, "shared-pivot.example"),
+        ] {
+            let mut batch = EvidenceBatch::new();
+            let source = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+            batch.entity(EntityKind::Domain, host, Some(source));
+            store
+                .apply_batch(
+                    ApplyContext {
+                        investigation_id: case_id,
+                        page_id: None,
+                        job_id: None,
+                    },
+                    &batch,
+                )
+                .expect("apply");
+        }
+        let green_entity = store
+            .load_investigation(green.id)
+            .expect("load green")
+            .entities
+            .into_iter()
+            .find(|entity| entity.value == "shared-pivot.example")
+            .expect("green entity");
+        store
+            .update_entity(
+                green_entity.id,
+                "shared-pivot.example",
+                "green-case token unique-green-fts",
+            )
+            .expect("annotate green");
+        let mut sensitive = EvidenceBatch::new();
+        let sensitive_source =
+            sensitive.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        sensitive.entity(
+            EntityKind::Domain,
+            "redacted-host.example",
+            Some(sensitive_source),
+        );
+        store
+            .apply_batch(
+                ApplyContext {
+                    investigation_id: green.id,
+                    page_id: None,
+                    job_id: None,
+                },
+                &sensitive,
+            )
+            .expect("apply sensitive");
+        let red_entity = store
+            .load_investigation(green.id)
+            .expect("reload green")
+            .entities
+            .into_iter()
+            .find(|entity| entity.value == "redacted-host.example")
+            .expect("red entity in green case");
+        store
+            .set_entity_marking(red_entity.id, Marking::TlpRed)
+            .expect("entity red");
+        store
+    }
+
+    #[tokio::test]
+    async fn global_search_cross_case_tlp_isolation_and_validation() {
+        let store = global_search_seeded_store();
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!("{base}/v1/search?q=shared-pivot.example"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let empty = client
+            .get(format!("{base}/v1/search?q=%20%20"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("empty");
+        assert_eq!(empty.status(), reqwest::StatusCode::OK);
+        let empty_body: serde_json::Value =
+            serde_json::from_slice(&empty.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(empty_body["total"], 0);
+        assert_eq!(empty_body["hits"].as_array().expect("hits").len(), 0);
+
+        let all = client
+            .get(format!("{base}/v1/search?q=shared-pivot.example&limit=15"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("all");
+        assert_eq!(all.status(), reqwest::StatusCode::OK);
+        let all_body: serde_json::Value =
+            serde_json::from_slice(&all.bytes().await.expect("bytes")).expect("json");
+        let all_hits = all_body["hits"].as_array().expect("hits");
+        assert!(
+            all_hits.len() >= 2,
+            "expected cross-case hits, got {all_body}"
+        );
+        let case_names: Vec<&str> = all_hits
+            .iter()
+            .filter_map(|hit| hit["investigation_name"].as_str())
+            .collect();
+        assert!(case_names.contains(&"Alpha Green"));
+        assert!(case_names.contains(&"Charlie Red") || case_names.contains(&"Bravo Amber"));
+
+        let green_ceiling = client
+            .get(format!(
+                "{base}/v1/search?q=shared-pivot.example&ceiling=TLP:GREEN"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("green ceiling");
+        assert_eq!(green_ceiling.status(), reqwest::StatusCode::OK);
+        let green_body: serde_json::Value =
+            serde_json::from_slice(&green_ceiling.bytes().await.expect("bytes")).expect("json");
+        let green_hits = green_body["hits"].as_array().expect("hits");
+        assert!(
+            !green_hits.is_empty(),
+            "green case should remain visible: {green_body}"
+        );
+        for hit in green_hits {
+            let name = hit["investigation_name"].as_str().unwrap_or_default();
+            assert_ne!(
+                name, "Charlie Red",
+                "TLP:RED case must not leak under GREEN"
+            );
+            assert_ne!(
+                name, "Bravo Amber",
+                "TLP:AMBER case must not leak under GREEN"
+            );
+            assert_eq!(name, "Alpha Green");
+        }
+
+        let record_redacted = client
+            .get(format!(
+                "{base}/v1/search?q=redacted-host.example&ceiling=TLP:GREEN"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("record redacted");
+        assert_eq!(record_redacted.status(), reqwest::StatusCode::OK);
+        let record_body: serde_json::Value =
+            serde_json::from_slice(&record_redacted.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(
+            record_body["hits"].as_array().expect("hits").len(),
+            0,
+            "TLP:RED record inside GREEN case must not leak under GREEN ceiling: {record_body}"
+        );
+
+        let clear_ceiling = client
+            .get(format!(
+                "{base}/v1/search?q=shared-pivot.example&ceiling=TLP:CLEAR"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("clear ceiling");
+        assert_eq!(clear_ceiling.status(), reqwest::StatusCode::OK);
+        let clear_body: serde_json::Value =
+            serde_json::from_slice(&clear_ceiling.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(
+            clear_body["hits"].as_array().expect("hits").len(),
+            0,
+            "GREEN case exceeds CLEAR ceiling: {clear_body}"
+        );
+
+        let bad_kind = client
+            .get(format!("{base}/v1/search?q=shared-pivot.example&kind=page"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad kind");
+        assert_eq!(bad_kind.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_ceiling = client
+            .get(format!(
+                "{base}/v1/search?q=shared-pivot.example&ceiling=secret"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad ceiling");
+        assert_eq!(bad_ceiling.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_limit_zero = client
+            .get(format!("{base}/v1/search?q=shared-pivot.example&limit=0"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("limit 0");
+        assert_eq!(bad_limit_zero.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_limit_high = client
+            .get(format!("{base}/v1/search?q=shared-pivot.example&limit=101"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("limit 101");
+        assert_eq!(bad_limit_high.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let first = client
+            .get(format!("{base}/v1/search?q=shared-pivot.example&limit=50"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("first");
+        let second = client
+            .get(format!("{base}/v1/search?q=shared-pivot.example&limit=50"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("second");
+        assert_eq!(first.status(), reqwest::StatusCode::OK);
+        assert_eq!(second.status(), reqwest::StatusCode::OK);
+        let first_body: serde_json::Value =
+            serde_json::from_slice(&first.bytes().await.expect("bytes")).expect("json");
+        let second_body: serde_json::Value =
+            serde_json::from_slice(&second.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(
+            first_body["hits"], second_body["hits"],
+            "global search ordering must be deterministic"
+        );
     }
 
     #[tokio::test]

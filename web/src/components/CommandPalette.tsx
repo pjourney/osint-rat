@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { AppView, InvestigationSummary, SearchHit } from "../api/types";
+import type { AppView, GlobalSearchHit, InvestigationSummary, Marking } from "../api/types";
+import { MarkingPill } from "./MarkingPill";
 
 export type PaletteItem = {
   id: string;
@@ -15,9 +16,8 @@ type Props = {
   cases: InvestigationSummary[];
   onNavigate: (view: AppView) => void;
   onSelectCase: (id: string) => void;
-  searchHits: SearchHit[];
-  onSearch: (query: string) => void;
-  onSelectHit: (hit: SearchHit) => void;
+  searchAll: (query: string, signal: AbortSignal) => Promise<{ hits: GlobalSearchHit[] }>;
+  onSelectGlobalHit: (hit: GlobalSearchHit) => void;
   graphActions?: PaletteItem[];
   governanceActions?: PaletteItem[];
 };
@@ -39,23 +39,28 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "governance", label: "Open Governance Studio", hint: "watches · release" },
 ];
 
+const SEARCH_DEBOUNCE_MS = 180;
+const MIN_LIVE_QUERY_CHARS = 2;
+
 export function CommandPalette({
   open,
   onClose,
   cases,
   onNavigate,
   onSelectCase,
-  searchHits,
-  onSearch,
-  onSelectHit,
+  searchAll,
+  onSelectGlobalHit,
   graphActions = [],
   governanceActions = [],
 }: Props) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  const [globalHits, setGlobalHits] = useState<GlobalSearchHit[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const items = useMemo(() => {
+  const commandItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     const base: PaletteItem[] = [
       ...VIEWS.map((view) => ({
@@ -92,16 +97,6 @@ export function CommandPalette({
           onClose();
         },
       })),
-      ...searchHits.map((hit) => ({
-        id: `hit:${hit.kind}:${hit.item_id}`,
-        label: hit.title,
-        hint: `${hit.short_ref} · ${hit.kind}`,
-        group: "Search",
-        run: () => {
-          onSelectHit(hit);
-          onClose();
-        },
-      })),
     ];
     if (!q) {
       return base;
@@ -119,10 +114,28 @@ export function CommandPalette({
     onClose,
     onNavigate,
     onSelectCase,
-    onSelectHit,
     query,
-    searchHits,
   ]);
+
+  const globalItems = useMemo(
+    () =>
+      globalHits.map((hit) => ({
+        id: `global:${hit.investigation_id}:${hit.record_kind}:${hit.record_id}`,
+        hit,
+        run: () => {
+          onSelectGlobalHit(hit);
+          onClose();
+        },
+      })),
+    [globalHits, onClose, onSelectGlobalHit],
+  );
+
+  const flatItems = useMemo(() => {
+    return [
+      ...commandItems.map((item) => ({ kind: "command" as const, item })),
+      ...globalItems.map((item) => ({ kind: "global" as const, item })),
+    ];
+  }, [commandItems, globalItems]);
 
   useEffect(() => {
     if (!open) {
@@ -130,17 +143,58 @@ export function CommandPalette({
     }
     setQuery("");
     setIndex(0);
+    setGlobalHits([]);
+    setSearchError(null);
+    setSearchLoading(false);
     const timer = window.setTimeout(() => inputRef.current?.focus(), 10);
     return () => window.clearTimeout(timer);
   }, [open]);
 
   useEffect(() => {
     setIndex(0);
-  }, [query, searchHits]);
+  }, [query, globalHits, commandItems]);
 
   useEffect(() => {
-    onSearch(query);
-  }, [onSearch, query]);
+    const trimmed = query.trim();
+    if (!open || trimmed.length < MIN_LIVE_QUERY_CHARS) {
+      setGlobalHits([]);
+      setSearchLoading(false);
+      setSearchError(null);
+      return;
+    }
+    const controller = new AbortController();
+    setSearchLoading(true);
+    setSearchError(null);
+    const timer = window.setTimeout(() => {
+      void searchAll(trimmed, controller.signal)
+        .then((page) => {
+          if (controller.signal.aborted) {
+            return;
+          }
+          setGlobalHits(page.hits);
+          setSearchLoading(false);
+        })
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) {
+            return;
+          }
+          const name =
+            error && typeof error === "object" && "name" in error
+              ? String((error as { name?: string }).name)
+              : "";
+          if (name === "AbortError") {
+            return;
+          }
+          setGlobalHits([]);
+          setSearchLoading(false);
+          setSearchError("Search unavailable");
+        });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [open, query, searchAll]);
 
   useEffect(() => {
     if (!open) {
@@ -154,7 +208,7 @@ export function CommandPalette({
       }
       if (event.key === "ArrowDown") {
         event.preventDefault();
-        setIndex((value) => Math.min(value + 1, Math.max(items.length - 1, 0)));
+        setIndex((value) => Math.min(value + 1, Math.max(flatItems.length - 1, 0)));
         return;
       }
       if (event.key === "ArrowUp") {
@@ -164,16 +218,26 @@ export function CommandPalette({
       }
       if (event.key === "Enter") {
         event.preventDefault();
-        items[index]?.run();
+        const selected = flatItems[index];
+        if (!selected) {
+          return;
+        }
+        if (selected.kind === "command") {
+          selected.item.run();
+        } else {
+          selected.item.run();
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, items, onClose, open]);
+  }, [flatItems, index, onClose, open]);
 
   if (!open) {
     return null;
   }
+
+  const showGlobalSection = query.trim().length >= MIN_LIVE_QUERY_CHARS;
 
   return (
     <div
@@ -193,18 +257,22 @@ export function CommandPalette({
           ref={inputRef}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Jump to case, view, or search entities…"
+          placeholder="Jump to case, view, or search across all cases…"
           className="w-full border-b bg-transparent px-4 py-3 text-[13px] outline-none"
           style={{ borderColor: "var(--border)" }}
           data-testid="palette-input"
         />
         <ul className="max-h-[360px] overflow-auto scroll-thin py-1" data-testid="palette-list">
-          {items.length === 0 && (
+          {flatItems.length === 0 && !searchLoading && (
             <li className="px-4 py-3 text-[12px]" style={{ color: "var(--text-faint)" }}>
-              No matches
+              {showGlobalSection && searchError
+                ? searchError
+                : showGlobalSection
+                  ? "No matches across cases"
+                  : "No matches"}
             </li>
           )}
-          {items.map((item, itemIndex) => {
+          {commandItems.map((item, itemIndex) => {
             const selected = itemIndex === index;
             return (
               <li key={item.id}>
@@ -217,13 +285,76 @@ export function CommandPalette({
                   onMouseEnter={() => setIndex(itemIndex)}
                   onClick={() => item.run()}
                 >
-                  <span className="w-16 text-[10px] uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+                  <span
+                    className="w-16 text-[10px] uppercase tracking-wider"
+                    style={{ color: "var(--text-faint)" }}
+                  >
                     {item.group}
                   </span>
                   <span className="flex-1 truncate text-[12px]">{item.label}</span>
                   <span className="mono truncate text-[10px]" style={{ color: "var(--text-muted)" }}>
                     {item.hint}
                   </span>
+                </button>
+              </li>
+            );
+          })}
+          {showGlobalSection && (
+            <li
+              className="px-4 pb-1 pt-2 text-[10px] uppercase tracking-wider"
+              style={{ color: "var(--text-faint)" }}
+              data-testid="palette-global-heading"
+            >
+              Across All Cases
+              {searchLoading ? (
+                <span className="ml-2 normal-case tracking-normal" data-testid="palette-search-loading">
+                  searching…
+                </span>
+              ) : null}
+            </li>
+          )}
+          {showGlobalSection && searchError && commandItems.length > 0 && (
+            <li className="px-4 py-2 text-[12px]" style={{ color: "var(--text-faint)" }}>
+              {searchError}
+            </li>
+          )}
+          {globalItems.map((item, offset) => {
+            const itemIndex = commandItems.length + offset;
+            const selected = itemIndex === index;
+            const hit = item.hit;
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  className="flex w-full flex-col gap-1 px-4 py-2 text-left"
+                  style={{
+                    background: selected ? "var(--accent-soft)" : "transparent",
+                  }}
+                  onMouseEnter={() => setIndex(itemIndex)}
+                  onClick={() => item.run()}
+                  data-testid={`palette-global-hit-${offset}`}
+                >
+                  <div className="flex w-full items-center gap-2">
+                    <span
+                      className="rounded-[2px] border px-1.5 py-0.5 text-[10px]"
+                      style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}
+                    >
+                      {hit.investigation_name}
+                    </span>
+                    <MarkingPill marking={hit.marking as Marking} />
+                    <span
+                      className="rounded-[2px] px-1.5 py-0.5 text-[10px] uppercase tracking-wider"
+                      style={{ background: "var(--bg-2)", color: "var(--text-faint)" }}
+                    >
+                      {hit.record_kind}
+                    </span>
+                    <span className="flex-1 truncate text-[12px]">{hit.title}</span>
+                  </div>
+                  {hit.snippet ? (
+                    <span className="truncate text-[11px]" style={{ color: "var(--text-muted)" }}>
+                      {hit.snippet}
+                    </span>
+                  ) : null}
                 </button>
               </li>
             );
@@ -248,4 +379,22 @@ export function filterPaletteItems(
       item.hint.toLowerCase().includes(q) ||
       item.group.toLowerCase().includes(q),
   );
+}
+
+export function resolveGlobalHitNavigation(hit: GlobalSearchHit): {
+  caseId: string;
+  view: AppView;
+  selectedEntityId: string | null;
+} {
+  const caseId = hit.investigation_id;
+  if (hit.record_kind === "entity") {
+    return { caseId, view: "ontology", selectedEntityId: hit.record_id };
+  }
+  if (hit.record_kind === "event") {
+    return { caseId, view: "timeline", selectedEntityId: null };
+  }
+  if (hit.record_kind === "finding" || hit.record_kind === "source") {
+    return { caseId, view: "dossier", selectedEntityId: null };
+  }
+  return { caseId, view: "ontology", selectedEntityId: null };
 }

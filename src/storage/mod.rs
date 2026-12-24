@@ -39,7 +39,8 @@ pub use pages::NewPage;
 pub use playbook::{PLAYBOOK_AGENT_NAME, PlaybookApplyMeta};
 use rows::{RowExt, id, json, ts};
 pub use search::{
-    DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT, SearchHit, SearchOptions, SearchPage, fts5_is_available,
+    DEFAULT_GLOBAL_SEARCH_LIMIT, DEFAULT_SEARCH_LIMIT, MAX_GLOBAL_SEARCH_LIMIT, MAX_SEARCH_LIMIT,
+    RawGlobalSearchHit, SearchHit, SearchOptions, SearchPage, fts5_is_available,
 };
 
 use crate::model::{CataloguedLink, Identity, Investigation, InvestigationSummary, Marking, now};
