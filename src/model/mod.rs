@@ -71,6 +71,7 @@ pub mod source;
 pub mod stix_studio;
 pub mod target;
 pub mod temporal;
+pub mod temporal_replay;
 pub mod time;
 pub mod timeline;
 pub mod views_studio;
@@ -399,6 +400,14 @@ pub use target::{Target, TargetError, TargetKind, is_subdomain_of};
 pub use temporal::{
     ChangedProperty, TemporalGraphDiff, TemporalQuery, ValidityWindow, ValidityWindowError,
     diff_graph_as_of, snapshot_as_of,
+};
+pub use temporal_replay::{
+    DEFAULT_TEMPORAL_REPLAY_FRAMES, MAX_TEMPORAL_REPLAY_FRAMES,
+    MAX_TEMPORAL_REPLAY_PROPERTY_CHANGES, MIN_TEMPORAL_REPLAY_FRAMES, TemporalReplayDelta,
+    TemporalReplayEdge, TemporalReplayError, TemporalReplayFrame, TemporalReplayMetrics,
+    TemporalReplayNode, TemporalReplayPropertyChange, TemporalReplayProvenanceMix,
+    TemporalReplayRequest, TemporalReplaySpec, TemporalReplaySummary, TemporalReplayView,
+    build_temporal_replay, temporal_replay_json_for_leak_check, validate_temporal_replay_spec,
 };
 pub use time::parse_timestamp_untrusted;
 pub use timeline::{TimelineEvent, TimelineKind, TimelineRow, TimelineRowOrigin, overlay_timeline};

@@ -26,6 +26,7 @@ import { IntelWorkbench } from "../intel";
 import { Dossier360Studio } from "../dossier360";
 import { PathfindingStudio } from "../pathfinding";
 import { CompareStudio } from "../compare";
+import { TemporalReplayStudio } from "../temporalReplay";
 import { BlueprintsStudio } from "../blueprints";
 import { AuditStudio } from "../audit";
 import { LineageStudio } from "../lineage";
@@ -519,6 +520,18 @@ export function StudioCanvas(props: StudioCanvasProps) {
           onSelectEntity={props.onSelectEntity}
           onOpenDossier360={props.onOpenDossier360}
           onRunPathfinder={props.onRunPathfinderPair}
+        />
+      )}
+      {investigation && view === "temporalReplay" && (
+        <TemporalReplayStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          knownAt={props.knownAt ?? ""}
+          entities={bundle.entities}
+          selectedEntityId={selectedEntityId}
+          onSelectEntity={props.onSelectEntity}
+          onOpenDossier360={props.onOpenDossier360}
         />
       )}
       {investigation && view === "pathfinding" && (

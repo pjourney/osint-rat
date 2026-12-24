@@ -53,23 +53,23 @@ use crate::model::{
     SchemaConformanceReport, SchemaValidationOptions, SidecarManifestValidationReport,
     SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, StixImportCommitReport,
     StixImportPreviewReport, StixPreviewOptions, StixPreviewReport, StructuredIngestFormat,
-    StructuredIngestOptions, TemporalAxis, TemporalQuery, TimelineOrder, Timestamp,
-    ViewsStudioOptions, ViewsStudioPreview, ViewsStudioView, VisualQueryRequest,
-    VisualQueryResultView, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity,
-    WorkbenchAxis, WorkbenchLayoutsOptions, WorkbenchLayoutsView, WorkbenchRedactionSummary,
-    Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
-    build_stix_import_batch, build_stix_preview, bundle_payload_text,
-    enforce_blueprint_payload_cap, enforce_compare_payload_cap, enforce_notebook_payload_cap,
-    enforce_pathfinding_payload_cap, lock_stix_import_provenance, materialize_geo_studio_as_of,
-    parse_audit_studio_limit, parse_collector_studio_kind, parse_geo_studio_radius_km,
-    parse_ingest_provenance, parse_min_confidence, parse_provenance_csv,
-    parse_resolution_studio_entity_kind, parse_resolution_studio_min_score, parse_timeline_limit,
-    parse_tracks_csv, parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
-    parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
-    plan_stix_import, plan_structured_ingest, redact_investigation, snapshot_as_of,
-    validate_blueprint_apply_request, validate_compare_spec, validate_investigation_schema,
-    validate_pathfinding_spec, validate_schema_definition, validate_stix21_bundle,
-    validate_visual_query_spec,
+    StructuredIngestOptions, TemporalAxis, TemporalQuery, TemporalReplayRequest,
+    TemporalReplayView, TimelineOrder, Timestamp, ViewsStudioOptions, ViewsStudioPreview,
+    ViewsStudioView, VisualQueryRequest, VisualQueryResultView, WatchCondition,
+    WatchEvaluationReport, WatchRule, WatchSeverity, WorkbenchAxis, WorkbenchLayoutsOptions,
+    WorkbenchLayoutsView, WorkbenchRedactionSummary, Workspace, ach_matrix,
+    analyze_corroboration_as_of, build_ingest_batch, build_stix_import_batch, build_stix_preview,
+    bundle_payload_text, enforce_blueprint_payload_cap, enforce_compare_payload_cap,
+    enforce_notebook_payload_cap, enforce_pathfinding_payload_cap, lock_stix_import_provenance,
+    materialize_geo_studio_as_of, parse_audit_studio_limit, parse_collector_studio_kind,
+    parse_geo_studio_radius_km, parse_ingest_provenance, parse_min_confidence,
+    parse_provenance_csv, parse_resolution_studio_entity_kind, parse_resolution_studio_min_score,
+    parse_timeline_limit, parse_tracks_csv, parse_views_studio_kind, parse_workbench_hops,
+    parse_workbench_kinds, parse_workbench_path_pair, parse_workbench_predicates,
+    parse_workbench_provenances, plan_stix_import, plan_structured_ingest, redact_investigation,
+    snapshot_as_of, validate_blueprint_apply_request, validate_compare_spec,
+    validate_investigation_schema, validate_pathfinding_spec, validate_schema_definition,
+    validate_stix21_bundle, validate_temporal_replay_spec, validate_visual_query_spec,
 };
 use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, apply_investigation_blueprint,
@@ -92,9 +92,10 @@ use crate::query::{
     portfolio_matrix_error_is_bad_request, portfolio_matrix_view, proposal_studio_view,
     propose_actions, resolution_studio_view, resolution_suggestion_views, run_oql_view,
     run_visual_query_view, schema_conformance_view, search_all_cases_view, search_around_view,
-    search_case_view, shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
-    validate_sidecar_manifest_view, views_studio_error_is_not_found, views_studio_preview,
-    views_studio_view, workbench_layouts_view,
+    search_case_view, shortest_paths_view, snapshot_delta_view, temporal_replay_error_is_not_found,
+    temporal_replay_view, unmerge_entities_result, validate_sidecar_manifest_view,
+    views_studio_error_is_not_found, views_studio_preview, views_studio_view,
+    workbench_layouts_view,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -357,6 +358,10 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/graph/diff",
             get(graph_diff_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/temporal/replay",
+            get(temporal_replay_handler),
         )
         .route(
             "/v1/investigations/{id}/graph/as-of",
@@ -2292,6 +2297,75 @@ async fn graph_diff_handler(
     Ok(Json(graph_temporal_diff_view(
         &data, from, to, axis, known_at,
     )))
+}
+
+#[derive(Debug, Deserialize)]
+struct TemporalReplayQuery {
+    max_frames: Option<String>,
+    known_at: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    kind: Option<String>,
+    min_confidence: Option<String>,
+    focus_entity_id: Option<String>,
+    marking_ceiling: Option<String>,
+    max_marking: Option<String>,
+}
+
+async fn temporal_replay_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<TemporalReplayQuery>,
+) -> ApiResult<Json<TemporalReplayView>> {
+    authorize(&headers, &state.token)?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    let from = query
+        .from
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "from"))
+        .transpose()?;
+    let to = query
+        .to
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "to"))
+        .transpose()?;
+    let request = TemporalReplayRequest {
+        max_frames: query.max_frames,
+        known_at: query.known_at,
+        from: query.from,
+        to: query.to,
+        kind: query.kind,
+        min_confidence: query.min_confidence,
+        focus_entity_id: query.focus_entity_id,
+        marking_ceiling: query.marking_ceiling,
+        max_marking: query.max_marking,
+    };
+    let spec = validate_temporal_replay_spec(&request, known_at, from, to).map_err(|error| {
+        if error.is_not_found() {
+            ApiError::not_found(color_eyre::eyre::eyre!(error))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!(error))
+        }
+    })?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(|_| ApiError::not_found(color_eyre::eyre::eyre!("investigation not found")))?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    match temporal_replay_view(&data, &spec) {
+        Ok(view) => Ok(Json(view)),
+        Err(error) if temporal_replay_error_is_not_found(&error) => {
+            Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
+        }
+        Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
 }
 
 async fn graph_as_of_handler(
@@ -13880,5 +13954,141 @@ mod tests {
             serde_json::from_slice(&broken.bytes().await.expect("bytes")).expect("json");
         assert_eq!(body["chain_verification"]["verified"], false);
         assert_eq!(body["chain_verification"]["first_broken_seq"], broken_seq);
+    }
+
+    #[tokio::test]
+    async fn temporal_replay_redacts_validates_and_404s_hidden_focus() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store.create_investigation("Replay", "").expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark green");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let key = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let left = batch.entity(EntityKind::Domain, "left.example", Some(key));
+        let right = batch.entity(EntityKind::Domain, "right.example", Some(key));
+        let red = batch.entity(EntityKind::Domain, "secret-red.example", Some(key));
+        batch.annotate(&red, "marking", "tlp:red");
+        batch.relate(&left, relation::RESOLVES_TO, &right, Some(key));
+        batch.relate(&left, relation::ALIAS_OF, &red, Some(key));
+        store.apply_batch(context, &batch).expect("apply");
+        let loaded = store.load_investigation(investigation.id).expect("load");
+        let left_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "left.example")
+            .expect("left")
+            .id;
+        let red_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "secret-red.example")
+            .expect("red")
+            .id;
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/temporal/replay"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let ok = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/temporal/replay?max_frames=8&marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("ok");
+        assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let ok_bytes = ok.bytes().await.expect("bytes");
+        let ok_text = String::from_utf8_lossy(&ok_bytes);
+        assert!(!ok_text.contains("secret-red.example"));
+        assert!(!ok_text.contains(&red_id.to_string()));
+        let ok_body: serde_json::Value = serde_json::from_slice(&ok_bytes).expect("json");
+        assert_eq!(ok_body["passive_only"], true);
+        assert_eq!(ok_body["zero_writeback"], true);
+        assert_eq!(ok_body["tlp_enforced"], true);
+        assert!(!ok_body["frames"].as_array().expect("frames").is_empty());
+        assert!(ok_body["summary"]["total_frames"].as_u64().unwrap_or(0) >= 1);
+
+        let bad_frames = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/temporal/replay?max_frames=1"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad frames");
+        assert_eq!(bad_frames.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_window = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/temporal/replay?from=2024-02-01T00:00:00Z&to=2024-01-01T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad window");
+        assert_eq!(bad_window.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_confidence = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/temporal/replay?min_confidence=1.5"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad confidence");
+        assert_eq!(bad_confidence.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let hidden_focus = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/temporal/replay?marking_ceiling=tlp:green&focus_entity_id={red_id}"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hidden focus");
+        assert_eq!(hidden_focus.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let invalid_focus = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/temporal/replay?focus_entity_id=not-a-uuid"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("invalid focus");
+        assert_eq!(invalid_focus.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let visible_focus = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/temporal/replay?focus_entity_id={left_id}"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("visible focus");
+        assert_eq!(visible_focus.status(), reqwest::StatusCode::OK);
+
+        let missing_case = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/temporal/replay"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing case");
+        assert_eq!(missing_case.status(), reqwest::StatusCode::NOT_FOUND);
     }
 }

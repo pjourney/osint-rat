@@ -971,6 +971,7 @@ export type AppView =
   | "dossier360"
   | "pathfinding"
   | "compare"
+  | "temporalReplay"
   | "blueprints"
   | "auditChain";
 
@@ -3732,4 +3733,107 @@ export interface AuditStudioView {
   events: AuditStudioEvent[];
   available_kinds: string[];
   available_actors: string[];
+}
+
+export interface TemporalReplayQuery {
+  max_frames?: number;
+  known_at?: string;
+  from?: string;
+  to?: string;
+  kind?: string;
+  min_confidence?: string;
+  focus_entity_id?: string;
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
+}
+
+export interface TemporalReplayMetrics {
+  entity_count: number;
+  relationship_count: number;
+  evidence_count: number;
+  hypothesis_count: number;
+  ai_only_entity_count: number;
+  connected_components: number;
+  density: number;
+  max_degree: number;
+}
+
+export interface TemporalReplayPropertyChange {
+  entity_id: string;
+  key: string;
+  provenance: string;
+  provenance_badge: string;
+}
+
+export interface TemporalReplayDelta {
+  added_entities: string[];
+  removed_entities: string[];
+  added_relationships: string[];
+  removed_relationships: string[];
+  property_changes: TemporalReplayPropertyChange[];
+  new_evidence_ids: string[];
+}
+
+export interface TemporalReplayNode {
+  id: string;
+  label: string;
+  kind: string;
+  provenance: string;
+  provenance_badge: string;
+  confidence: string;
+  degree: number;
+  status: "added" | "persisted" | "changed" | string;
+  in_focus_neighborhood: boolean;
+}
+
+export interface TemporalReplayEdge {
+  id: string;
+  source_id: string;
+  target_id: string;
+  kind: string;
+  provenance: string;
+  provenance_badge: string;
+  confidence: string;
+  status: "added" | "persisted" | string;
+}
+
+export interface TemporalReplayFrame {
+  index: number;
+  timestamp: string;
+  label: string;
+  metrics: TemporalReplayMetrics;
+  delta_from_prev: TemporalReplayDelta;
+  nodes: TemporalReplayNode[];
+  edges: TemporalReplayEdge[];
+}
+
+export interface TemporalReplaySummary {
+  total_frames: number;
+  peak_entities: number;
+  peak_relationships: number;
+  net_entity_growth: number;
+  net_relationship_growth: number;
+  most_active_frame_index: number;
+  provenance_mix: {
+    collected: number;
+    external: number;
+    analyst: number;
+    analytical: number;
+    agent: number;
+  };
+}
+
+export interface TemporalReplayView {
+  investigation_id: string;
+  marking_ceiling?: Marking | null;
+  known_at?: string | null;
+  window_start?: string | null;
+  window_end?: string | null;
+  total_candidate_timestamps: number;
+  downsampled: boolean;
+  summary: TemporalReplaySummary;
+  frames: TemporalReplayFrame[];
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
 }
