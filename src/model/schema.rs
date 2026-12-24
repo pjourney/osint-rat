@@ -158,6 +158,7 @@ impl std::error::Error for SchemaDefinitionError {}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ViolationKind {
+    InvalidSchemaDefinition,
     MissingRequiredProperty,
     InvalidPropertyType,
     MultipleValuesNotAllowed,
@@ -170,6 +171,7 @@ pub enum ViolationKind {
 impl ViolationKind {
     pub fn as_str(self) -> &'static str {
         match self {
+            ViolationKind::InvalidSchemaDefinition => "invalid_schema_definition",
             ViolationKind::MissingRequiredProperty => "missing_required_property",
             ViolationKind::InvalidPropertyType => "invalid_property_type",
             ViolationKind::MultipleValuesNotAllowed => "multiple_values_not_allowed",
@@ -441,16 +443,19 @@ pub fn validate_investigation_schema(
     let schema = match validate_schema_definition(schema) {
         Ok(normalized) => normalized,
         Err(error) => {
+            let kind = ViolationKind::InvalidSchemaDefinition;
+            let mut by_kind = BTreeMap::new();
+            by_kind.insert(kind.as_str().to_string(), 1);
             return SchemaValidationReport {
                 entities_checked: 0,
                 assertions_checked: 0,
                 relationships_checked: 0,
-                violation_count: 0,
-                by_kind: BTreeMap::new(),
+                violation_count: 1,
+                by_kind,
                 conformant: false,
                 violations: vec![SchemaViolation {
-                    kind: ViolationKind::InvalidPropertyType,
-                    severity: ViolationSeverity::Error,
+                    kind,
+                    severity: kind.severity(),
                     subject_id: Uuid::nil(),
                     key: None,
                     detail: format!("schema definition invalid: {error}"),
@@ -1258,6 +1263,31 @@ mod tests {
                 .violations
                 .iter()
                 .any(|violation| violation.kind == ViolationKind::InvalidPropertyType)
+        );
+    }
+
+    #[test]
+    fn invalid_schema_definition_keeps_report_count_invariants() {
+        let inv = investigation();
+        let data = InvestigationData::empty(inv);
+        let mut schema = sample_schema();
+        schema.object_types[0].name.clear();
+        let report =
+            validate_investigation_schema(&data, &schema, &SchemaValidationOptions::default());
+        assert!(!report.conformant);
+        assert_eq!(report.violations.len(), 1);
+        assert_eq!(report.violation_count, 1);
+        assert_eq!(report.violation_count, report.violations.len() as u64);
+        assert_eq!(report.by_kind.values().sum::<u64>(), report.violation_count);
+        assert_eq!(
+            report.violations[0].kind,
+            ViolationKind::InvalidSchemaDefinition
+        );
+        assert_eq!(report.by_kind.get("invalid_schema_definition"), Some(&1));
+        assert!(
+            report.violations[0]
+                .detail
+                .contains("schema definition invalid")
         );
     }
 
