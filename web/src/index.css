@@ -1,0 +1,134 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: local("JetBrains Mono"), local("SF Mono"), local("ui-monospace");
+}
+
+:root {
+  --bg-0: #0b0f14;
+  --bg-1: #11161d;
+  --bg-2: #161d26;
+  --bg-3: #1b2430;
+  --border: #242f3d;
+  --border-strong: #314053;
+  --text: #d7dee8;
+  --text-muted: #8b98a8;
+  --text-faint: #5f6b7a;
+  --accent: #2d72d2;
+  --accent-soft: rgba(45, 114, 210, 0.16);
+  --col: #238551;
+  --ext: #2d72d2;
+  --anl: #c87619;
+  --ai: #7157d9;
+  --danger: #cd4246;
+  --warn: #c87619;
+  --ok: #238551;
+  --marking: #a66321;
+  --rail-width: 168px;
+  --topbar-height: 44px;
+  --inspector-width: 360px;
+  --font-ui: "IBM Plex Sans", "Segoe UI", "Helvetica Neue", sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: var(--bg-0);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background:
+    radial-gradient(1200px 600px at 10% -10%, rgba(45, 114, 210, 0.08), transparent 55%),
+    radial-gradient(900px 500px at 100% 0%, rgba(35, 133, 81, 0.05), transparent 50%),
+    linear-gradient(180deg, #0d1218 0%, var(--bg-0) 40%, #0a0e13 100%);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  background: rgba(45, 114, 210, 0.35);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hairline {
+  border: 1px solid var(--border);
+}
+
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+@keyframes fade-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-fade-rise {
+  animation: fade-rise 220ms ease-out;
+}
+
+.animate-drawer-in {
+  animation: drawer-in 180ms ease-out;
+}
+
+.animate-pulse-dot {
+  animation: pulse-dot 1.6s ease-in-out infinite;
+}

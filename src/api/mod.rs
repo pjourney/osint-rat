@@ -58,6 +58,10 @@ pub struct ServeOptions {
     pub token: String,
     pub ephemeral_token: bool,
     pub allow_non_loopback: bool,
+    /// Optional case id/name opened by the embedded UI (`os-int ui --case`).
+    pub default_case: Option<String>,
+    /// When true, print the browser URL for the embedded UI (and optionally open it).
+    pub ui_mode: bool,
 }
 
 impl ServeOptions {
@@ -93,11 +97,13 @@ impl ServeOptions {
             token,
             ephemeral_token,
             allow_non_loopback: false,
+            default_case: None,
+            ui_mode: false,
         })
     }
 }
 
-/// Serves the ontology HTTP API until cancelled.
+/// Serves the ontology HTTP API (and embedded UI) until cancelled.
 pub async fn serve(store: Store, options: ServeOptions) -> Result<()> {
     if !options.allow_non_loopback {
         require_loopback(options.bind)?;
@@ -113,26 +119,54 @@ pub async fn serve(store: Store, options: ServeOptions) -> Result<()> {
     let bound = listener
         .local_addr()
         .wrap_err("could not read bound address")?;
+    let url = format!("http://{bound}");
+    if options.ui_mode {
+        eprintln!("os-int UI listening on {url}");
+        if let Some(case) = options.default_case.as_deref() {
+            eprintln!("Active case: {case}");
+        }
+    } else {
+        eprintln!("os-int API listening on {url}");
+    }
     if options.ephemeral_token {
-        eprintln!("os-int API listening on http://{bound}");
         eprintln!("Authorization: Bearer {}", options.token);
         eprintln!("(ephemeral token for this process; set [api].token to pin it)");
-    } else {
-        eprintln!("os-int API listening on http://{bound}");
     }
-    let router = router(store, options.token);
+    // Disclose the Bearer token via `/ui/bootstrap` only on strict loopback binds.
+    let allow_bootstrap_token = bound.ip().is_loopback() && !options.allow_non_loopback;
+    let router = router_with_ui(
+        store,
+        options.token.clone(),
+        bound.to_string(),
+        options.default_case.clone(),
+        allow_bootstrap_token,
+    );
     axum::serve(listener, router)
         .await
         .wrap_err("API server failed")?;
     Ok(())
 }
 
+/// Builds the API + embedded UI router (default empty UI case).
+///
+/// Test and default loopback routers disclose the bootstrap token (`allow_bootstrap_token = true`).
 pub fn router(store: Store, token: impl Into<String>) -> Router {
+    router_with_ui(store, token, "127.0.0.1".into(), None, true)
+}
+
+pub fn router_with_ui(
+    store: Store,
+    token: impl Into<String>,
+    bind: String,
+    default_case: Option<String>,
+    allow_bootstrap_token: bool,
+) -> Router {
+    let token = token.into();
     let state = ApiState {
         store: Arc::new(Mutex::new(store)),
-        token: Arc::new(token.into()),
+        token: Arc::new(token.clone()),
     };
-    Router::new()
+    let api = Router::new()
         .route("/health", get(health))
         .route("/openapi.json", get(openapi))
         .route("/v1/investigations", get(list_investigations))
@@ -147,6 +181,21 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
             "/v1/investigations/{id}/objects/{reference}",
             get(get_object),
         )
+        .route(
+            "/v1/investigations/{id}/entities",
+            get(list_entities_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/relationships",
+            get(list_relationships_handler),
+        )
+        .route("/v1/investigations/{id}/sources", get(list_sources_handler))
+        .route(
+            "/v1/investigations/{id}/findings",
+            get(list_findings_handler),
+        )
+        .route("/v1/investigations/{id}/events", get(list_events_handler))
+        .route("/v1/investigations/{id}/audit", get(list_audit_handler))
         .route(
             "/v1/investigations/{id}/entities/{entity_id}/assertions",
             get(list_entity_assertions),
@@ -284,7 +333,14 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
             get(report_investigation_handler),
         )
         .layer(DefaultBodyLimit::max(API_MAX_BODY_BYTES))
-        .with_state(state)
+        .with_state(state);
+    let ui = crate::ui::ui_router(crate::ui::UiState {
+        token,
+        bind,
+        default_case,
+        allow_bootstrap_token,
+    });
+    api.merge(ui)
 }
 
 async fn health() -> Json<serde_json::Value> {
@@ -444,6 +500,84 @@ async fn audit_verify_handler(
         "first_broken_index": report.first_broken_index,
         "error": report.error,
     })))
+}
+
+async fn load_case_data(
+    state: &ApiState,
+    headers: &HeaderMap,
+    id: &str,
+) -> ApiResult<crate::model::InvestigationData> {
+    authorize(headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(id)
+        .map_err(ApiError::not_found)?;
+    store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)
+}
+
+async fn list_entities_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let data = load_case_data(&state, &headers, &id).await?;
+    Ok(Json(serde_json::json!({ "entities": data.entities })))
+}
+
+async fn list_relationships_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let data = load_case_data(&state, &headers, &id).await?;
+    Ok(Json(
+        serde_json::json!({ "relationships": data.relationships }),
+    ))
+}
+
+async fn list_sources_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let data = load_case_data(&state, &headers, &id).await?;
+    Ok(Json(serde_json::json!({ "sources": data.sources })))
+}
+
+async fn list_findings_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let data = load_case_data(&state, &headers, &id).await?;
+    Ok(Json(serde_json::json!({ "findings": data.findings })))
+}
+
+async fn list_events_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let data = load_case_data(&state, &headers, &id).await?;
+    Ok(Json(serde_json::json!({ "events": data.events })))
+}
+
+async fn list_audit_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let audit = store
+        .list_audit(investigation.id)
+        .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::json!({ "audit": audit })))
 }
 
 #[derive(Debug, Deserialize)]
@@ -2310,6 +2444,8 @@ mod tests {
             token: "secret".into(),
             ephemeral_token: false,
             allow_non_loopback: false,
+            default_case: None,
+            ui_mode: false,
         };
         let error = serve(store, options).await.expect_err("must refuse");
         assert!(error.to_string().contains("loopback"));
@@ -3228,6 +3364,169 @@ mod tests {
         assert_eq!(body["valid"], true);
         assert!(body["entry_count"].as_u64().expect("count") >= 1);
         assert!(!body["head_hash"].as_str().expect("head").is_empty());
+    }
+
+    #[tokio::test]
+    async fn embedded_ui_serves_html_with_strict_security_headers() {
+        let store = seeded_store();
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let response = client.get(format!("{base}/")).send().await.expect("ui");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        assert!(
+            content_type.starts_with("text/html"),
+            "content-type={content_type}"
+        );
+        let csp = response
+            .headers()
+            .get(reqwest::header::CONTENT_SECURITY_POLICY)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        assert!(csp.contains("default-src 'self'"), "csp={csp}");
+        assert!(csp.contains("frame-ancestors 'none'"), "csp={csp}");
+        let nosniff = response
+            .headers()
+            .get(reqwest::header::X_CONTENT_TYPE_OPTIONS)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        assert_eq!(nosniff, "nosniff");
+        let frame = response
+            .headers()
+            .get(reqwest::header::X_FRAME_OPTIONS)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        assert_eq!(frame, "DENY");
+        let body = response.text().await.expect("body");
+        assert!(
+            body.contains("<html") || body.contains("<!doctype html") || body.contains("os-int")
+        );
+    }
+
+    #[tokio::test]
+    async fn ui_bootstrap_and_case_list_endpoints_coexist() {
+        let store = seeded_store();
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let bootstrap = client
+            .get(format!("{base}/ui/bootstrap"))
+            .header("Host", "127.0.0.1:8787")
+            .send()
+            .await
+            .expect("bootstrap");
+        assert_eq!(bootstrap.status(), reqwest::StatusCode::OK);
+        let cache = bootstrap
+            .headers()
+            .get(reqwest::header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        assert_eq!(cache, "no-store");
+        let nosniff = bootstrap
+            .headers()
+            .get(reqwest::header::X_CONTENT_TYPE_OPTIONS)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        assert_eq!(nosniff, "nosniff");
+        let boot: serde_json::Value =
+            serde_json::from_slice(&bootstrap.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(boot["token"], "secret-token");
+        let list = client
+            .get(format!("{base}/v1/investigations"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("list");
+        assert_eq!(list.status(), reqwest::StatusCode::OK);
+        let content_type = list
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        assert!(content_type.contains("application/json"));
+        let entities = client
+            .get(format!("{base}/v1/investigations/API%20Case/entities"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("entities");
+        assert_eq!(entities.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&entities.bytes().await.expect("bytes")).expect("json");
+        assert!(!body["entities"].as_array().expect("entities").is_empty());
+        let audit = client
+            .get(format!("{base}/v1/investigations/API%20Case/audit"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("audit");
+        assert_eq!(audit.status(), reqwest::StatusCode::OK);
+    }
+
+    async fn spawn_ui_router(store: Store, token: &str, allow_bootstrap_token: bool) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let router = router_with_ui(store, token, addr.to_string(), None, allow_bootstrap_token);
+        tokio::spawn(async move {
+            axum::serve(listener, router).await.expect("serve");
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn ui_bootstrap_rejects_dns_rebinding_host() {
+        let store = seeded_store();
+        let base = spawn_ui_router(store, "secret-token", true).await;
+        let client = reqwest::Client::new();
+        let response = client
+            .get(format!("{base}/ui/bootstrap"))
+            .header("Host", "attacker.example:8787")
+            .send()
+            .await
+            .expect("bootstrap");
+        assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn ui_bootstrap_rejects_cross_site_fetch() {
+        let store = seeded_store();
+        let base = spawn_ui_router(store, "secret-token", true).await;
+        let client = reqwest::Client::new();
+        let response = client
+            .get(format!("{base}/ui/bootstrap"))
+            .header("Host", "127.0.0.1:8787")
+            .header("Sec-Fetch-Site", "cross-site")
+            .send()
+            .await
+            .expect("bootstrap");
+        assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn ui_bootstrap_omits_token_when_disallowed() {
+        let store = seeded_store();
+        let base = spawn_ui_router(store, "secret-token", false).await;
+        let client = reqwest::Client::new();
+        let response = client
+            .get(format!("{base}/ui/bootstrap"))
+            .header("Host", "127.0.0.1:8787")
+            .header("Sec-Fetch-Site", "same-origin")
+            .send()
+            .await
+            .expect("bootstrap");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let cache = response
+            .headers()
+            .get(reqwest::header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        assert_eq!(cache, "no-store");
+        let body: serde_json::Value =
+            serde_json::from_slice(&response.bytes().await.expect("bytes")).expect("json");
+        assert!(body["token"].is_null(), "token={:?}", body["token"]);
     }
 
     #[tokio::test]

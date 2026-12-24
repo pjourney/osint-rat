@@ -26,7 +26,8 @@
 //! | [`app`] | State and [`app::Action`]s. Testable without a terminal. |
 //! | [`tui`] | Event loop and rendering. Drawing is a function of [`app::App`]. |
 //! | [`cli`] | Clap commands. No subcommand launches the workbench. |
-//! | [`api`] | Localhost ontology HTTP API (`os-int serve`). Read + Action propose. |
+//! | [`api`] | Localhost ontology HTTP API (`os-int serve` / `os-int ui`). Read + Action propose. |
+//! | [`ui`] | Embedded Gotham-grade web UI assets served with the API. |
 //! | [`query`] | Scriptable list/get/search-around/resolve helpers for CLI and API. |
 //! | [`report`] | Markdown and JSON reports. |
 //! | [`export`] | STIX 2.1, GraphML, CSV graph, and offline HTML dossier serializers. |
@@ -66,3 +67,4 @@ pub mod sanitize;
 pub mod storage;
 pub mod tools;
 pub mod tui;
+pub mod ui;

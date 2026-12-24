@@ -32,7 +32,7 @@ Fuse public sources into objects and links, resolve identities, Search Around th
 | --- | --- |
 | **New here** | [Install](#install), then [import the demo](#import-the-demo-case-first) |
 | **Day to day** | [How a case is organized](#how-a-case-is-organized), [keyboard](#keyboard), [command line](#command-line) |
-| **Going further** | [Vision](VISION.md) · [Roadmap](PHASED_ROADMAP.md) · [User guide](docs/guide.md) · [Install](docs/install.md) · [Examples](docs/examples.md) · [FAQ](docs/faq.md) · [Plugins](docs/plugins.md) · [Connectors](docs/connectors.md) · [Playbooks](docs/playbooks.md) · [Metrics](docs/metrics.md) · [Collaboration](docs/collaboration.md) · [HTTP API](docs/api.md) · [Scale](docs/scale.md) · [Ontology exchange](docs/ontology-exchange.md) |
+| **Going further** | [Vision](VISION.md) · [Roadmap](PHASED_ROADMAP.md) · [User guide](docs/guide.md) · [Install](docs/install.md) · [Examples](docs/examples.md) · [FAQ](docs/faq.md) · [Plugins](docs/plugins.md) · [Connectors](docs/connectors.md) · [Playbooks](docs/playbooks.md) · [Metrics](docs/metrics.md) · [Collaboration](docs/collaboration.md) · [HTTP API](docs/api.md) · [Scale](docs/scale.md) · [Ontology exchange](docs/ontology-exchange.md) · Web UI (`os-int ui`) |
 | **Contributing** | [Architecture](docs/ARCHITECTURE.md) · [Ontology](docs/ontology.md) · [Database tables](docs/schema.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) |
 
 ---
@@ -233,6 +233,7 @@ os-int export "Example Corp" --format stix -o ./bundle.json
 os-int get "Example Corp" E-1
 os-int search-around "Example Corp" E-1 --hops 2
 os-int serve --token "$OS_INT_API_TOKEN"
+os-int ui --case "Example Corp"             # embedded Gotham-grade web UI (loopback)
 os-int import examples/demo-case            # first-run fixture (Graph + Search Around)
 os-int import ./export --rename             # --rename only if the id already exists
 os-int marking set "Example Corp" TLP:AMBER

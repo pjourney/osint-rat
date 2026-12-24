@@ -1,0 +1,407 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ApiClient, loadBootstrap } from "./api/client";
+import type {
+  AppView,
+  AuditEntry,
+  AuditVerifyReport,
+  CaseEvent,
+  Entity,
+  Finding,
+  InvestigationSummary,
+  PropertyAssertion,
+  Relationship,
+  SearchAroundView,
+  SearchHit,
+  Source,
+} from "./api/types";
+import { CommandPalette } from "./components/CommandPalette";
+import { InspectorDrawer } from "./components/InspectorDrawer";
+import { LeftRail } from "./components/LeftRail";
+import { TokenGate } from "./components/TokenGate";
+import { TopBar } from "./components/TopBar";
+import { AuditView } from "./views/AuditView";
+import { OntologyView } from "./views/OntologyView";
+import { OverviewView } from "./views/OverviewView";
+import { PlaceholderView } from "./views/PlaceholderView";
+
+type CaseBundle = {
+  entities: Entity[];
+  relationships: Relationship[];
+  sources: Source[];
+  findings: Finding[];
+  events: CaseEvent[];
+  audit: AuditEntry[];
+  hypothesesCount: number;
+};
+
+const EMPTY_BUNDLE: CaseBundle = {
+  entities: [],
+  relationships: [],
+  sources: [],
+  findings: [],
+  events: [],
+  audit: [],
+  hypothesesCount: 0,
+};
+
+export default function App() {
+  const [client, setClient] = useState<ApiClient | null>(null);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [needsToken, setNeedsToken] = useState(false);
+  const [bindLabel, setBindLabel] = useState("127.0.0.1");
+  const [defaultCase, setDefaultCase] = useState<string | null>(null);
+  const [cases, setCases] = useState<InvestigationSummary[]>([]);
+  const [activeCaseId, setActiveCaseId] = useState<string | null>(null);
+  const [view, setView] = useState<AppView>("workspace");
+  const [bundle, setBundle] = useState<CaseBundle>(EMPTY_BUNDLE);
+  const [verify, setVerify] = useState<AuditVerifyReport | null>(null);
+  const [apiOk, setApiOk] = useState<boolean | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteHits, setPaletteHits] = useState<SearchHit[]>([]);
+  const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null);
+  const [assertions, setAssertions] = useState<PropertyAssertion[]>([]);
+  const [neighborhood, setNeighborhood] = useState<SearchAroundView | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const connectWithToken = useCallback(async (token: string, preferredCase: string | null) => {
+    const next = new ApiClient({ token });
+    setClient(next);
+    setNeedsToken(false);
+    const health = await next.health();
+    setApiOk(health.status === "ok");
+    const listed = await next.listInvestigations();
+    setCases(listed.investigations);
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = params.get("case");
+    const preferred =
+      fromQuery || preferredCase || listed.investigations[0]?.investigation.id || null;
+    setActiveCaseId(preferred);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const bootstrap = await loadBootstrap();
+        if (cancelled) {
+          return;
+        }
+        setBindLabel(bootstrap.bind);
+        setDefaultCase(bootstrap.default_case);
+        if (!bootstrap.token) {
+          setNeedsToken(true);
+          return;
+        }
+        await connectWithToken(bootstrap.token, bootstrap.default_case);
+      } catch (err) {
+        if (!cancelled) {
+          setBootError(err instanceof Error ? err.message : "bootstrap failed");
+          setApiOk(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [connectWithToken]);
+
+  useEffect(() => {
+    if (!client || !activeCaseId) {
+      setBundle(EMPTY_BUNDLE);
+      setVerify(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      setLoadError(null);
+      try {
+        const [
+          entities,
+          relationships,
+          sources,
+          findings,
+          events,
+          audit,
+          hypotheses,
+          verifyReport,
+        ] = await Promise.all([
+          client.listEntities(activeCaseId),
+          client.listRelationships(activeCaseId),
+          client.listSources(activeCaseId),
+          client.listFindings(activeCaseId),
+          client.listEvents(activeCaseId),
+          client.listAudit(activeCaseId),
+          client.listHypotheses(activeCaseId),
+          client.verifyAudit(activeCaseId),
+        ]);
+        if (cancelled) {
+          return;
+        }
+        setBundle({
+          entities: entities.entities,
+          relationships: relationships.relationships,
+          sources: sources.sources,
+          findings: findings.findings,
+          events: events.events,
+          audit: audit.audit,
+          hypothesesCount: hypotheses.hypotheses.length,
+        });
+        setVerify(verifyReport);
+      } catch (err) {
+        if (!cancelled) {
+          setLoadError(err instanceof Error ? err.message : "failed to load case");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCaseId, client]);
+
+  useEffect(() => {
+    if (!client || !activeCaseId || !selectedEntityId) {
+      setAssertions([]);
+      setNeighborhood(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const entity = bundle.entities.find((item) => item.id === selectedEntityId);
+        const seed = entity ? `E-${entity.seq}` : selectedEntityId;
+        const [assertionPage, around] = await Promise.all([
+          client.listAssertions(activeCaseId, selectedEntityId),
+          client.searchAround(activeCaseId, seed, 1),
+        ]);
+        if (cancelled) {
+          return;
+        }
+        setAssertions(assertionPage.assertions.filter((item) => !item.superseded_at));
+        setNeighborhood(around);
+      } catch {
+        if (!cancelled) {
+          setAssertions([]);
+          setNeighborhood(null);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCaseId, bundle.entities, client, selectedEntityId]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const activeInvestigation = useMemo(
+    () => cases.find((item) => item.investigation.id === activeCaseId)?.investigation ?? null,
+    [activeCaseId, cases],
+  );
+
+  const selectedEntity = useMemo(
+    () => bundle.entities.find((entity) => entity.id === selectedEntityId) ?? null,
+    [bundle.entities, selectedEntityId],
+  );
+
+  const inspectorOpen =
+    selectedEntityId !== null && (view === "ontology" || view === "workspace");
+
+  const onPaletteSearch = useCallback(
+    (query: string) => {
+      if (!client || !activeCaseId || !query.trim()) {
+        setPaletteHits([]);
+        return;
+      }
+      void client
+        .search(activeCaseId, query, { limit: 20 })
+        .then((page) => setPaletteHits(page.hits))
+        .catch(() => setPaletteHits([]));
+    },
+    [activeCaseId, client],
+  );
+
+  if (bootError) {
+    return (
+      <div className="flex h-full items-center justify-center p-8">
+        <div className="max-w-md text-center">
+          <h1 className="text-[18px] font-semibold">UI bootstrap failed</h1>
+          <p className="mt-2 text-[12px]" style={{ color: "var(--text-muted)" }}>
+            {bootError}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (needsToken) {
+    return (
+      <TokenGate
+        bind={bindLabel}
+        onSubmit={(token) => {
+          void connectWithToken(token, defaultCase).catch((err: unknown) => {
+            setBootError(err instanceof Error ? err.message : "authentication failed");
+            setNeedsToken(true);
+            setClient(null);
+          });
+        }}
+      />
+    );
+  }
+
+  if (!client) {
+    return (
+      <div className="flex h-full items-center justify-center text-[12px]" style={{ color: "var(--text-muted)" }}>
+        Loading workbench…
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0">
+      <LeftRail active={view} onSelect={setView} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar
+          cases={cases}
+          activeCaseId={activeCaseId}
+          onCaseChange={(id) => {
+            setActiveCaseId(id);
+            setSelectedEntityId(null);
+          }}
+          audit={verify}
+          apiOk={apiOk}
+          onOpenPalette={() => setPaletteOpen(true)}
+        />
+        <div className="flex min-h-0 flex-1">
+          <main className="min-w-0 flex-1" style={{ background: "transparent" }}>
+            {loadError && (
+              <div className="border-b px-4 py-2 text-[12px]" style={{ borderColor: "var(--border)", color: "var(--danger)" }}>
+                {loadError}
+              </div>
+            )}
+            {!activeInvestigation && (
+              <div className="flex h-full items-center justify-center text-[12px]" style={{ color: "var(--text-muted)" }}>
+                No investigations found. Import the demo case or create one from the CLI.
+              </div>
+            )}
+            {activeInvestigation && view === "workspace" && (
+              <OverviewView
+                client={client}
+                investigation={activeInvestigation}
+                entities={bundle.entities}
+                relationships={bundle.relationships}
+                sourcesCount={bundle.sources.length}
+                findings={bundle.findings}
+                eventsCount={bundle.events.length}
+                hypothesesCount={bundle.hypothesesCount}
+                audit={bundle.audit}
+                verify={verify}
+                onVerified={setVerify}
+                onOpenOntology={() => setView("ontology")}
+                onOpenAudit={() => setView("audit")}
+              />
+            )}
+            {activeInvestigation && view === "ontology" && (
+              <OntologyView
+                client={client}
+                caseId={activeInvestigation.id}
+                entities={bundle.entities}
+                relationships={bundle.relationships}
+                sources={bundle.sources}
+                findings={bundle.findings}
+                events={bundle.events}
+                selectedEntityId={selectedEntityId}
+                onSelectEntity={setSelectedEntityId}
+              />
+            )}
+            {activeInvestigation && view === "audit" && (
+              <AuditView
+                entries={bundle.audit}
+                verify={verify}
+                onVerify={async () => {
+                  const report = await client.verifyAudit(activeInvestigation.id);
+                  setVerify(report);
+                }}
+              />
+            )}
+            {view === "graph" && (
+              <PlaceholderView
+                title="Graph Explorer"
+                pr="UI PR 2"
+                summary="Interactive neighborhood, pathfinding, and centrality views will land here."
+              />
+            )}
+            {view === "ach" && (
+              <PlaceholderView
+                title="ACH Matrix"
+                pr="UI PR 3"
+                summary="Competing hypotheses and diagnostic evidence scoring will land here."
+              />
+            )}
+            {view === "oql" && (
+              <PlaceholderView
+                title="Ontology Query Language"
+                pr="UI PR 3"
+                summary="Live OQL editor with saved views will land here."
+              />
+            )}
+            {view === "intel" && (
+              <PlaceholderView
+                title="Graph Intelligence"
+                pr="UI PR 2"
+                summary="Motifs, bridges, communities, and ego diffs will land here."
+              />
+            )}
+            {view === "governance" && (
+              <PlaceholderView
+                title="Governance & Release"
+                pr="UI PR 4"
+                summary="Markings, team roles, and signed release custody will land here."
+              />
+            )}
+          </main>
+          <InspectorDrawer
+            open={inspectorOpen}
+            entity={selectedEntity}
+            assertions={assertions}
+            neighborhood={neighborhood}
+            findings={bundle.findings}
+            onClose={() => setSelectedEntityId(null)}
+            onSelectNeighbor={(entityId) => {
+              setSelectedEntityId(entityId);
+              setView("ontology");
+            }}
+          />
+        </div>
+      </div>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        cases={cases}
+        onNavigate={setView}
+        onSelectCase={(id) => {
+          setActiveCaseId(id);
+          setSelectedEntityId(null);
+        }}
+        searchHits={paletteHits}
+        onSearch={onPaletteSearch}
+        onSelectHit={(hit) => {
+          if (hit.kind === "entity") {
+            setSelectedEntityId(hit.item_id);
+            setView("ontology");
+          } else {
+            setView("ontology");
+          }
+        }}
+      />
+    </div>
+  );
+}
