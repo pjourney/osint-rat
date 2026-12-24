@@ -180,7 +180,7 @@ fn list_active_ids_for_key(
     rows.collect()
 }
 
-fn project_field(
+pub(crate) fn project_field(
     connection: &Connection,
     entity_id: Uuid,
     key: &str,

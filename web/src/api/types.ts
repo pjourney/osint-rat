@@ -976,6 +976,7 @@ export type AppView =
   | "bulkTriage"
   | "relationships"
   | "evidenceVault"
+  | "assertionConflicts"
   | "blueprints"
   | "auditChain";
 
@@ -4171,5 +4172,137 @@ export interface BulkTriageView {
   items: BulkTriageItemDiff[];
   marking_ceiling: Marking | null;
   provenance_preserved: boolean;
+  tlp_enforced: boolean;
+}
+
+export interface AssertionConflictCandidate {
+  assertion_id: string;
+  entity_id: string;
+  key: string;
+  value: string;
+  normalized_value: string;
+  provenance: string;
+  provenance_badge: string;
+  confidence: string;
+  nato_grade?: string | null;
+  evidence_count: number;
+  source_id?: string | null;
+  asserted_by: string;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  recorded_at: string;
+  active: boolean;
+}
+
+export interface AssertionConflictRecommendedWinner {
+  assertion_id: string;
+  value: string;
+  provenance: string;
+  provenance_badge: string;
+  advisory: boolean;
+  reason: string;
+}
+
+export interface AssertionConflictGroup {
+  group_id: string;
+  entity_id: string;
+  entity_kind: string;
+  entity_label: string;
+  key: string;
+  conflict_kind: string;
+  severity: string;
+  resolved: boolean;
+  distinct_value_count: number;
+  recommended_winner: AssertionConflictRecommendedWinner;
+  candidates: AssertionConflictCandidate[];
+}
+
+export interface AssertionConflictSummary {
+  total_assertions: number;
+  active_conflicts: number;
+  high_severity_conflicts: number;
+  ai_vs_collected_conflicts: number;
+  affected_entities: number;
+  resolved_conflicts: number;
+  top_conflicting_keys: Array<{ key: string; count: number }>;
+  by_provenance: Array<{ provenance: string; badge: string; count: number }>;
+  by_nato: Array<{ grade: string; count: number }>;
+}
+
+export interface AssertionConflictStudioView {
+  investigation_id: string;
+  marking_ceiling?: Marking | null;
+  as_of?: string | null;
+  known_at?: string | null;
+  include_resolved: boolean;
+  total_visible_assertions: number;
+  filtered_count: number;
+  truncated: boolean;
+  summary: AssertionConflictSummary;
+  conflicts: AssertionConflictGroup[];
+  recommended_winner_advisory_only: boolean;
+  never_auto_applied: boolean;
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
+}
+
+export interface AssertionConflictStudioQuery {
+  as_of?: string;
+  known_at?: string;
+  severity?: string;
+  conflict_kind?: string;
+  entity_kind?: string;
+  key?: string;
+  provenance?: string;
+  q?: string;
+  include_resolved?: boolean;
+  limit?: number;
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
+}
+
+export type AssertionConflictResolveOperation =
+  | {
+      type: "confirm_winner";
+      entity_id: string;
+      key: string;
+      winning_assertion_id: string;
+      supersede_competing: boolean;
+      rationale: string;
+    }
+  | {
+      type: "retire_assertion";
+      entity_id: string;
+      assertion_id: string;
+      rationale: string;
+    };
+
+export interface AssertionConflictResolveRequest {
+  dry_run: boolean;
+  operation: AssertionConflictResolveOperation;
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
+}
+
+export interface AssertionConflictResolveView {
+  investigation_id: string;
+  dry_run: boolean;
+  applied: boolean;
+  operation: string;
+  rationale: string;
+  entity_id: string;
+  key?: string | null;
+  winning_assertion_id?: string | null;
+  retired_assertion_id?: string | null;
+  inserted_analyst_assertion?: AssertionConflictCandidate | null;
+  superseded_assertion_ids: string[];
+  preserved_original_assertion_ids: string[];
+  projected_value?: string | null;
+  audit_event_id?: string | null;
+  marking_ceiling?: Marking | null;
+  original_assertions_preserved: boolean;
+  ai_never_relabelled_collected: boolean;
+  recommended_winner_advisory_only: boolean;
   tlp_enforced: boolean;
 }

@@ -111,6 +111,7 @@ const INSPECTOR_VIEWS: ReadonlySet<AppView> = new Set([
   "bulkTriage",
   "relationships",
   "evidenceVault",
+  "assertionConflicts",
   "snapshots",
   "playbooks",
   "proposals",

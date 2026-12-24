@@ -24,12 +24,14 @@ use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
     AchMatrix, AgentAction, Alert, AlertStatus, ArchiveExportPreview, ArchiveImportCommitReport,
-    ArchiveImportPreview, AuditKind, AuditStudioOptions, AuditStudioView, BlueprintApplyReport,
-    BlueprintApplyRequest, BlueprintStudioView, BulkTriageRequest, BulkTriageView, CaseStudioView,
-    CaseTimelineAxis, CaseTimelineOptions, CoOccurrenceOptions, CollectorSnapshotFilter,
-    CollectorStudioOptions, CollectorStudioView, CompareEntitiesRequest, CompareEntitiesView,
-    Confidence, CorroborationReport, CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions,
-    DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
+    ArchiveImportPreview, AssertionConflictResolveRequest, AssertionConflictResolveView,
+    AssertionConflictStudioRequest, AssertionConflictStudioView, AuditKind, AuditStudioOptions,
+    AuditStudioView, BlueprintApplyReport, BlueprintApplyRequest, BlueprintStudioView,
+    BulkTriageRequest, BulkTriageView, CaseStudioView, CaseTimelineAxis, CaseTimelineOptions,
+    CoOccurrenceOptions, CollectorSnapshotFilter, CollectorStudioOptions, CollectorStudioView,
+    CompareEntitiesRequest, CompareEntitiesView, Confidence, CorroborationReport,
+    CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions, DEFAULT_BUCKET_SECS,
+    DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
     DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES,
     DEFAULT_MIN_COMMON_NEIGHBORS, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
     DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, Dossier360Options,
@@ -60,24 +62,26 @@ use crate::model::{
     WatchEvaluationReport, WatchRule, WatchSeverity, WorkbenchAxis, WorkbenchLayoutsOptions,
     WorkbenchLayoutsView, WorkbenchRedactionSummary, Workspace, ach_matrix,
     analyze_corroboration_as_of, build_ingest_batch, build_stix_import_batch, build_stix_preview,
-    bundle_payload_text, enforce_blueprint_payload_cap, enforce_bulk_triage_payload_cap,
-    enforce_compare_payload_cap, enforce_notebook_payload_cap, enforce_pathfinding_payload_cap,
-    lock_stix_import_provenance, materialize_geo_studio_as_of, parse_audit_studio_limit,
-    parse_collector_studio_kind, parse_geo_studio_radius_km, parse_ingest_provenance,
-    parse_min_confidence, parse_provenance_csv, parse_resolution_studio_entity_kind,
-    parse_resolution_studio_min_score, parse_timeline_limit, parse_tracks_csv,
-    parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
+    bundle_payload_text, enforce_assertion_conflict_payload_cap, enforce_blueprint_payload_cap,
+    enforce_bulk_triage_payload_cap, enforce_compare_payload_cap, enforce_notebook_payload_cap,
+    enforce_pathfinding_payload_cap, lock_stix_import_provenance, materialize_geo_studio_as_of,
+    parse_audit_studio_limit, parse_collector_studio_kind, parse_geo_studio_radius_km,
+    parse_ingest_provenance, parse_min_confidence, parse_provenance_csv,
+    parse_resolution_studio_entity_kind, parse_resolution_studio_min_score, parse_timeline_limit,
+    parse_tracks_csv, parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
     parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
     plan_stix_import, plan_structured_ingest, redact_investigation, snapshot_as_of,
+    validate_assertion_conflict_resolve_request, validate_assertion_conflict_studio_spec,
     validate_blueprint_apply_request, validate_bulk_triage_request, validate_compare_spec,
     validate_evidence_vault_spec, validate_health_studio_spec, validate_investigation_schema,
     validate_pathfinding_spec, validate_relationship_studio_spec, validate_schema_definition,
     validate_stix21_bundle, validate_temporal_replay_spec, validate_visual_query_spec,
 };
 use crate::query::{
-    GraphAsOfView, GraphTemporalDiffView, SearchAroundView, apply_bulk_triage,
-    apply_investigation_blueprint, archive_export_preview_view, archive_import_commit_view,
-    archive_import_preview_view, archive_studio_error_is_bad_request,
+    GraphAsOfView, GraphTemporalDiffView, SearchAroundView, apply_assertion_conflict_resolve,
+    apply_bulk_triage, apply_investigation_blueprint, archive_export_preview_view,
+    archive_import_commit_view, archive_import_preview_view, archive_studio_error_is_bad_request,
+    assertion_conflict_error_is_not_found, assertion_conflict_studio_view,
     audit_studio_error_is_not_found, audit_studio_view, batch_decide_proposals,
     blueprint_studio_view, bridges_view, build_custody_release_payload, build_dossier_export,
     build_notebook_export, case_studio_view, case_timeline_view, centrality_view,
@@ -382,6 +386,10 @@ pub fn router_with_ui_and_config(
             get(evidence_vault_handler),
         )
         .route(
+            "/v1/investigations/{id}/assertions/studio",
+            get(assertion_conflict_studio_handler),
+        )
+        .route(
             "/v1/investigations/{id}/graph/as-of",
             get(graph_as_of_handler),
         )
@@ -646,6 +654,10 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/triage/batch",
             post(bulk_triage_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/assertions/resolve",
+            post(assertion_conflict_resolve_handler),
         )
         .route("/v1/collectors/studio", get(collector_studio_handler))
         .route(
@@ -2590,6 +2602,118 @@ async fn evidence_vault_handler(
             Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
         }
         Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct AssertionConflictStudioQuery {
+    as_of: Option<String>,
+    known_at: Option<String>,
+    severity: Option<String>,
+    conflict_kind: Option<String>,
+    entity_kind: Option<String>,
+    key: Option<String>,
+    provenance: Option<String>,
+    q: Option<String>,
+    include_resolved: Option<String>,
+    limit: Option<String>,
+    marking_ceiling: Option<String>,
+    max_marking: Option<String>,
+}
+
+async fn assertion_conflict_studio_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<AssertionConflictStudioQuery>,
+) -> ApiResult<Json<AssertionConflictStudioView>> {
+    authorize(&headers, &state.token)?;
+    let as_of = query
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    let request = AssertionConflictStudioRequest {
+        as_of: query.as_of,
+        known_at: query.known_at,
+        severity: query.severity,
+        conflict_kind: query.conflict_kind,
+        entity_kind: query.entity_kind,
+        key: query.key,
+        provenance: query.provenance,
+        q: query.q,
+        include_resolved: query.include_resolved,
+        limit: query.limit,
+        marking_ceiling: query.marking_ceiling,
+        max_marking: query.max_marking,
+    };
+    let spec =
+        validate_assertion_conflict_studio_spec(&request, as_of, known_at).map_err(|error| {
+            if error.is_not_found() {
+                ApiError::not_found(color_eyre::eyre::eyre!(error))
+            } else {
+                ApiError::bad_request(color_eyre::eyre::eyre!(error))
+            }
+        })?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(|_| ApiError::not_found(color_eyre::eyre::eyre!("investigation not found")))?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let reference_time = as_of.unwrap_or_else(Utc::now);
+    match assertion_conflict_studio_view(&data, &spec, reference_time) {
+        Ok(view) => Ok(Json(view)),
+        Err(error) if assertion_conflict_error_is_not_found(&error) => {
+            Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
+        }
+        Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
+}
+
+async fn assertion_conflict_resolve_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> ApiResult<Json<AssertionConflictResolveView>> {
+    authorize(&headers, &state.token)?;
+    enforce_assertion_conflict_payload_cap(body.len())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let request: AssertionConflictResolveRequest =
+        serde_json::from_slice(&body).map_err(|error| {
+            ApiError::bad_request(color_eyre::eyre::eyre!(
+                "malformed assertion conflict JSON: {error}"
+            ))
+        })?;
+    let spec = validate_assertion_conflict_resolve_request(&request).map_err(|error| {
+        if error.is_not_found() {
+            ApiError::not_found(color_eyre::eyre::eyre!(error))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!(error))
+        }
+    })?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(|_| ApiError::not_found(color_eyre::eyre::eyre!("investigation not found")))?;
+    match apply_assertion_conflict_resolve(&mut store, investigation.id, &spec, Utc::now()) {
+        Ok(view) => Ok(Json(view)),
+        Err(crate::query::AssertionConflictApplyError::Plan(error)) if error.is_not_found() => {
+            Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
+        }
+        Err(crate::query::AssertionConflictApplyError::Plan(error)) => {
+            Err(ApiError::bad_request(color_eyre::eyre::eyre!(error)))
+        }
+        Err(crate::query::AssertionConflictApplyError::Store(error)) => {
+            Err(ApiError::internal(error))
+        }
     }
 }
 
@@ -14843,6 +14967,263 @@ mod tests {
         let oversized = "x".repeat(crate::model::MAX_BULK_TRIAGE_PAYLOAD_BYTES + 8);
         let too_big = client
             .post(format!("{base}/v1/investigations/{id}/triage/batch"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(oversized)
+            .send()
+            .await
+            .expect("oversize");
+        assert_eq!(too_big.status(), reqwest::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn assertion_conflict_studio_redacts_resolves_and_404s_hidden() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store.create_investigation("Conflicts", "").expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark green");
+        let visible = store
+            .add_entity(
+                investigation.id,
+                EntityKind::Domain,
+                "hub.example",
+                Provenance::Collected,
+                None,
+            )
+            .expect("visible");
+        let absorbed = store
+            .add_entity(
+                investigation.id,
+                EntityKind::Domain,
+                "alias.example",
+                Provenance::Collected,
+                None,
+            )
+            .expect("absorbed");
+        let hidden = store
+            .add_entity(
+                investigation.id,
+                EntityKind::Domain,
+                "secret-red.example",
+                Provenance::Collected,
+                None,
+            )
+            .expect("hidden");
+        store
+            .set_entity_marking(hidden, Marking::TlpRed)
+            .expect("hide red");
+        store
+            .assert_property(
+                investigation.id,
+                crate::model::NewPropertyAssertion::new(
+                    visible,
+                    "registrar",
+                    "Alpha Registrar",
+                    Provenance::Collected,
+                ),
+            )
+            .expect("visible assertion");
+        store
+            .assert_property(
+                investigation.id,
+                crate::model::NewPropertyAssertion::new(
+                    absorbed,
+                    "registrar",
+                    "Beta Registrar",
+                    Provenance::Agent,
+                ),
+            )
+            .expect("ai assertion");
+        store
+            .assert_property(
+                investigation.id,
+                crate::model::NewPropertyAssertion::new(
+                    hidden,
+                    "registrar",
+                    "Hidden Registrar",
+                    Provenance::Collected,
+                ),
+            )
+            .expect("hidden collected");
+        store
+            .assert_property(
+                investigation.id,
+                crate::model::NewPropertyAssertion::new(
+                    hidden,
+                    "org",
+                    "Secret Org",
+                    Provenance::Agent,
+                ),
+            )
+            .expect("hidden ai");
+        store
+            .resolve_entities(
+                investigation.id,
+                &[visible, absorbed],
+                visible,
+                "merge competing registrars",
+                "tester",
+            )
+            .expect("merge");
+        let loaded = store.load_investigation(investigation.id).expect("load");
+        let winner = loaded
+            .property_assertions
+            .iter()
+            .find(|assertion| assertion.value == "Alpha Registrar")
+            .expect("winner")
+            .id;
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/assertions/studio"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let ok = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/assertions/studio?marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("ok");
+        assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let ok_bytes = ok.bytes().await.expect("bytes");
+        let ok_text = String::from_utf8_lossy(&ok_bytes);
+        assert!(!ok_text.contains("secret-red.example"));
+        assert!(!ok_text.contains("Hidden Registrar"));
+        let ok_body: serde_json::Value = serde_json::from_slice(&ok_bytes).expect("json");
+        assert_eq!(ok_body["passive_only"], true);
+        assert_eq!(ok_body["recommended_winner_advisory_only"], true);
+        assert_eq!(ok_body["never_auto_applied"], true);
+        assert!(ok_body["summary"]["active_conflicts"].as_u64().unwrap_or(0) >= 1);
+
+        let hidden_search = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/assertions/studio?marking_ceiling=tlp:green&q=secret-red"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hidden search");
+        assert_eq!(hidden_search.status(), reqwest::StatusCode::OK);
+        let hidden_body: serde_json::Value =
+            serde_json::from_slice(&hidden_search.bytes().await.expect("hidden bytes"))
+                .expect("json");
+        assert_eq!(hidden_body["filtered_count"], 0);
+
+        let bad_kind = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/assertions/studio?conflict_kind=rumour"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad kind");
+        assert_eq!(bad_kind.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let missing = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/assertions/studio"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing");
+        assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let preview = client
+            .post(format!("{base}/v1/investigations/{id}/assertions/resolve"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "dry_run": true,
+                    "operation": {
+                        "type": "confirm_winner",
+                        "entity_id": visible,
+                        "key": "registrar",
+                        "winning_assertion_id": winner,
+                        "supersede_competing": true,
+                        "rationale": "analyst confirmed collected registrar"
+                    },
+                    "marking_ceiling": "tlp:green"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("preview");
+        assert_eq!(preview.status(), reqwest::StatusCode::OK);
+        let preview_body: serde_json::Value =
+            serde_json::from_slice(&preview.bytes().await.expect("preview bytes")).expect("json");
+        assert_eq!(preview_body["dry_run"], true);
+        assert_eq!(preview_body["applied"], false);
+        assert_eq!(preview_body["original_assertions_preserved"], true);
+        assert_eq!(preview_body["ai_never_relabelled_collected"], true);
+
+        let apply = client
+            .post(format!("{base}/v1/investigations/{id}/assertions/resolve"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "dry_run": false,
+                    "operation": {
+                        "type": "confirm_winner",
+                        "entity_id": visible,
+                        "key": "registrar",
+                        "winning_assertion_id": winner,
+                        "supersede_competing": true,
+                        "rationale": "analyst confirmed collected registrar"
+                    },
+                    "marking_ceiling": "tlp:green"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("apply");
+        assert_eq!(apply.status(), reqwest::StatusCode::OK);
+        let apply_body: serde_json::Value =
+            serde_json::from_slice(&apply.bytes().await.expect("apply bytes")).expect("json");
+        assert_eq!(apply_body["applied"], true);
+        assert!(apply_body["audit_event_id"].as_str().is_some());
+        assert_eq!(
+            apply_body["inserted_analyst_assertion"]["provenance_badge"],
+            "ANL"
+        );
+
+        let hidden_resolve = client
+            .post(format!("{base}/v1/investigations/{id}/assertions/resolve"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "dry_run": true,
+                    "operation": {
+                        "type": "retire_assertion",
+                        "entity_id": hidden,
+                        "assertion_id": winner,
+                        "rationale": "should 404"
+                    },
+                    "marking_ceiling": "tlp:green"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("hidden resolve");
+        assert_eq!(hidden_resolve.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let oversized = "x".repeat(crate::model::MAX_ASSERTION_CONFLICT_PAYLOAD_BYTES + 8);
+        let too_big = client
+            .post(format!("{base}/v1/investigations/{id}/assertions/resolve"))
             .header("Authorization", "Bearer secret-token")
             .header("content-type", "application/json")
             .body(oversized)

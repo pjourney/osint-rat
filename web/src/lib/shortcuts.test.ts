@@ -100,6 +100,7 @@ describe("reduceChord", () => {
       "7": "bulkTriage",
       "8": "relationships",
       "9": "evidenceVault",
+      "0": "assertionConflicts",
     };
     for (const [second, view] of Object.entries(expected)) {
       const pending = reduceChord(createChordState(), key("g"), {
@@ -161,7 +162,7 @@ describe("reduceChord", () => {
       helpOpen: false,
       now: 10,
     });
-    const reset = reduceChord(pending.state, key("0"), {
+    const reset = reduceChord(pending.state, key("-"), {
       editable: false,
       helpOpen: false,
       now: 20,

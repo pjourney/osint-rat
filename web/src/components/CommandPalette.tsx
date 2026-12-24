@@ -54,6 +54,7 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "bulkTriage", label: "Open Bulk Triage Studio", hint: "multi-entity · dry-run · audited apply" },
   { id: "relationships", label: "Open Relationship Matrix Studio", hint: "heatmap · corroboration · link risk" },
   { id: "evidenceVault", label: "Open Evidence Vault Studio", hint: "SHA-256 · NATO · forensic flags" },
+  { id: "assertionConflicts", label: "Open Assertion Conflict Studio", hint: "property conflicts · dry-run · audited resolve" },
   { id: "blueprints", label: "Open Investigation Blueprints Studio", hint: "templates · dry-run · idempotent apply" },
   { id: "snapshots", label: "Open Snapshot Delta-Diffing Studio", hint: "passive collector runs" },
   {
