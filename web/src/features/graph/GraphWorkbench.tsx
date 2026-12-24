@@ -18,7 +18,9 @@ import type {
   CyclesReport,
   EgoDiffReport,
   Entity,
+  LinkPredictionReport,
   MotifsReport,
+  PredictedLink,
   Relationship,
   SearchAroundView,
   ShortestPathsReport,
@@ -39,10 +41,17 @@ import {
   motifHighlight,
   pathHighlight,
   predicateChain,
+  suggestedLinkHighlight,
   toggleOverlay,
   type MotifHighlightItem,
   type OverlayFlags,
 } from "./state";
+
+export type SuggestedLinkAuthorRequest = {
+  fromId: string;
+  toId: string;
+  provenance: "analytical";
+};
 
 type Props = {
   client: ApiClient;
@@ -67,9 +76,11 @@ type Props = {
   onInitialAsOfConsumed?: () => void;
   onAddEntity?: () => void;
   onAddRelationship?: () => void;
+  /** Human-in-the-loop authoring handoff for a suggested ANL link (never auto-creates). */
+  onAuthorSuggestedLink?: (request: SuggestedLinkAuthorRequest) => void;
 };
 
-type RailTab = "controls" | "centrality" | "motifs" | "ego";
+type RailTab = "controls" | "centrality" | "motifs" | "ego" | "suggested";
 
 export function GraphWorkbench({
   client,
@@ -93,6 +104,7 @@ export function GraphWorkbench({
   onInitialAsOfConsumed,
   onAddEntity,
   onAddRelationship,
+  onAuthorSuggestedLink,
 }: Props) {
   const [layoutKind, setLayoutKind] = useState<LayoutKind>("force");
   const [overlays, setOverlays] = useState<OverlayFlags>({
@@ -100,6 +112,7 @@ export function GraphWorkbench({
     communities: false,
     bridges: false,
     motifs: false,
+    suggestedLinks: false,
   });
   const [railTab, setRailTab] = useState<RailTab>("controls");
   const [anchorId, setAnchorId] = useState<string | null>(null);
@@ -144,6 +157,10 @@ export function GraphWorkbench({
   const [egoBusy, setEgoBusy] = useState(false);
   const [egoError, setEgoError] = useState<string | null>(null);
   const [egoActive, setEgoActive] = useState(false);
+  const [predictReport, setPredictReport] = useState<LinkPredictionReport | null>(null);
+  const [predictBusy, setPredictBusy] = useState(false);
+  const [predictError, setPredictError] = useState<string | null>(null);
+  const [selectedSuggestedKey, setSelectedSuggestedKey] = useState<string | null>(null);
 
   const entityById = useMemo(() => {
     const map = new Map<string, Entity>();
@@ -232,7 +249,21 @@ export function GraphWorkbench({
       .map((relationship) => ({ relationship }));
   }, [canvasNodes, focusMode, neighborhood, relationships]);
 
+  const selectedSuggestedLead = useMemo((): PredictedLink | null => {
+    if (!selectedSuggestedKey || !predictReport) {
+      return null;
+    }
+    return (
+      predictReport.predictions.find(
+        (lead) => `${lead.from_id}:${lead.to_id}` === selectedSuggestedKey,
+      ) ?? null
+    );
+  }, [predictReport, selectedSuggestedKey]);
+
   const highlight = useMemo(() => {
+    if (selectedSuggestedLead) {
+      return suggestedLinkHighlight(selectedSuggestedLead);
+    }
     if (selectedMotif) {
       return motifHighlight(selectedMotif);
     }
@@ -240,7 +271,25 @@ export function GraphWorkbench({
       return pathHighlight(pathReport.paths, 0);
     }
     return emptyHighlight();
-  }, [pathReport, selectedMotif]);
+  }, [pathReport, selectedMotif, selectedSuggestedLead]);
+
+  const suggestedCanvasEdges = useMemo(() => {
+    if (!overlays.suggestedLinks || !predictReport) {
+      return [];
+    }
+    const visible = new Set(canvasNodes.map((node) => node.entity.id));
+    return predictReport.predictions
+      .filter((lead) => visible.has(lead.from_id) && visible.has(lead.to_id))
+      .map((lead) => {
+        const key = `${lead.from_id}:${lead.to_id}`;
+        return {
+          key,
+          fromId: lead.from_id,
+          toId: lead.to_id,
+          active: selectedSuggestedKey === key,
+        };
+      });
+  }, [canvasNodes, overlays.suggestedLinks, predictReport, selectedSuggestedKey]);
 
   const runSearchAround = useCallback(
     async (entityId: string | null) => {
@@ -423,6 +472,40 @@ export function GraphWorkbench({
   }, [caseId, client, overlays.motifs]);
 
   useEffect(() => {
+    if (!overlays.suggestedLinks) {
+      setPredictReport(null);
+      setPredictError(null);
+      setSelectedSuggestedKey(null);
+      return;
+    }
+    let cancelled = false;
+    setPredictBusy(true);
+    setPredictError(null);
+    void client
+      .graphPredict(caseId, { limit: 20 })
+      .then((report) => {
+        if (!cancelled) {
+          setPredictReport(report);
+          setRailTab("suggested");
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setPredictReport(null);
+          setPredictError(err instanceof Error ? err.message : "Link prediction failed");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setPredictBusy(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [caseId, client, overlays.suggestedLinks]);
+
+  useEffect(() => {
     if (!searchAroundRequest) {
       return;
     }
@@ -552,6 +635,7 @@ export function GraphWorkbench({
               ["communities", "Communities"],
               ["bridges", "Bridges"],
               ["motifs", "Motifs"],
+              ["suggestedLinks", "Suggested Links"],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -563,8 +647,13 @@ export function GraphWorkbench({
                 background: overlays[key] ? "var(--accent-soft)" : "var(--bg-2)",
                 color: overlays[key] ? "var(--text)" : "var(--text-muted)",
               }}
-              onClick={() => setOverlays((flags) => toggleOverlay(flags, key))}
-              data-testid={`overlay-${key}`}
+              onClick={() => {
+                setOverlays((flags) => toggleOverlay(flags, key));
+                if (key === "suggestedLinks" && !overlays.suggestedLinks) {
+                  setRailTab("suggested");
+                }
+              }}
+              data-testid={`overlay-${key === "suggestedLinks" ? "suggested-links" : key}`}
             >
               {label}
             </button>
@@ -610,6 +699,7 @@ export function GraphWorkbench({
           <GraphCanvas
             nodes={canvasNodes}
             edges={canvasEdges}
+            suggestedEdges={suggestedCanvasEdges}
             layoutKind={layoutKind}
             anchorId={anchorId}
             selectedNodeId={selectedEntityId}
@@ -630,6 +720,13 @@ export function GraphWorkbench({
             pinnedPositions={pinnedPositions}
             onSelectNode={onSelectEntity}
             onSelectEdge={setSelectedEdgeId}
+            onSelectSuggestedEdge={(key) => {
+              setSelectedSuggestedKey(key);
+              setSelectedMotif(null);
+              if (key) {
+                setRailTab("suggested");
+              }
+            }}
             onHoverNode={setHoverNodeId}
             onPinNode={(id, point) => {
               setPinnedPositions((prev) => {
@@ -666,6 +763,7 @@ export function GraphWorkbench({
               ["centrality", "Rank"],
               ["motifs", "Motifs"],
               ["ego", "Ego Diff"],
+              ["suggested", "Suggested"],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -1072,6 +1170,96 @@ export function GraphWorkbench({
                   >
                     Clear overlay
                   </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {railTab === "suggested" && (
+            <div className="space-y-3" data-testid="suggested-links-panel">
+              <RailHeading icon={<GitBranch size={12} />} title="Suggested Links" />
+              <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                ANL analytical leads from shared-neighbor link prediction. Never auto-creates
+                relationships — use Author Link to open the audited authoring flow.
+              </p>
+              {predictBusy && (
+                <p className="text-[11px]" style={{ color: "var(--text-faint)" }}>
+                  Loading predictions…
+                </p>
+              )}
+              {predictError && (
+                <p className="text-[11px]" style={{ color: "var(--danger)" }}>
+                  {predictError}
+                </p>
+              )}
+              {!overlays.suggestedLinks && (
+                <p className="text-[11px]" style={{ color: "var(--text-faint)" }}>
+                  Toggle Suggested Links in the toolbar to fetch leads.
+                </p>
+              )}
+              {predictReport && (
+                <div className="space-y-2" data-testid="suggested-links-list">
+                  {predictReport.predictions.length === 0 && (
+                    <p className="text-[11px]" style={{ color: "var(--text-faint)" }}>
+                      No missing-edge leads above the common-neighbor floor.
+                    </p>
+                  )}
+                  {predictReport.predictions.map((lead) => {
+                    const key = `${lead.from_id}:${lead.to_id}`;
+                    const active = selectedSuggestedKey === key;
+                    return (
+                      <div
+                        key={key}
+                        className="rounded-[3px] border p-2"
+                        style={{
+                          borderColor: active ? "var(--accent)" : "var(--border)",
+                          background: active ? "var(--accent-soft)" : "var(--bg-2)",
+                        }}
+                        data-testid={`suggested-lead-${key}`}
+                      >
+                        <button
+                          type="button"
+                          className="w-full text-left"
+                          onClick={() => {
+                            setSelectedSuggestedKey(key);
+                            setSelectedMotif(null);
+                            onSelectEntity(lead.from_id);
+                          }}
+                        >
+                          <div className="flex items-center gap-1 text-[11px]">
+                            <span className="truncate font-medium">
+                              {lead.from_label} ↔ {lead.to_label}
+                            </span>
+                            <ProvenanceBadge provenance="analytical" />
+                          </div>
+                          <div className="mt-1 mono text-[10px]" style={{ color: "var(--text-faint)" }}>
+                            aa={lead.adamic_adar.toFixed(4)} · jaccard={lead.jaccard.toFixed(4)} ·
+                            common={lead.common_neighbors}
+                          </div>
+                          <div className="mt-1 text-[10px]" style={{ color: "var(--text-muted)" }}>
+                            {lead.rationale}
+                          </div>
+                        </button>
+                        {onAuthorSuggestedLink && (
+                          <button
+                            type="button"
+                            className="mt-2 w-full rounded-[3px] border px-2 py-1 text-[11px]"
+                            style={{ borderColor: "var(--accent)", background: "var(--bg-1)" }}
+                            onClick={() =>
+                              onAuthorSuggestedLink({
+                                fromId: lead.from_id,
+                                toId: lead.to_id,
+                                provenance: "analytical",
+                              })
+                            }
+                            data-testid={`author-suggested-${key}`}
+                          >
+                            Author Link…
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

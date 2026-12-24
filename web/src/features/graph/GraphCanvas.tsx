@@ -28,9 +28,17 @@ export type CanvasEdge = {
   relationship: Relationship;
 };
 
+export type SuggestedCanvasEdge = {
+  key: string;
+  fromId: string;
+  toId: string;
+  active?: boolean;
+};
+
 type Props = {
   nodes: CanvasNode[];
   edges: CanvasEdge[];
+  suggestedEdges?: SuggestedCanvasEdge[];
   layoutKind: LayoutKind;
   anchorId: string | null;
   selectedNodeId: string | null;
@@ -51,6 +59,7 @@ type Props = {
   pinnedPositions: Map<string, LayoutPoint>;
   onSelectNode: (id: string | null) => void;
   onSelectEdge: (id: string | null) => void;
+  onSelectSuggestedEdge?: (key: string | null) => void;
   onHoverNode: (id: string | null) => void;
   onPinNode: (id: string, point: LayoutPoint) => void;
   onUnpinNode: (id: string) => void;
@@ -78,6 +87,7 @@ const MAX_ZOOM = 4;
 export function GraphCanvas({
   nodes,
   edges,
+  suggestedEdges = [],
   layoutKind,
   anchorId,
   selectedNodeId,
@@ -98,6 +108,7 @@ export function GraphCanvas({
   pinnedPositions,
   onSelectNode,
   onSelectEdge,
+  onSelectSuggestedEdge,
   onHoverNode,
   onPinNode,
   onUnpinNode,
@@ -351,6 +362,47 @@ export function GraphCanvas({
           onPointerDown={onPointerDownBackground}
         />
         <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}>
+          {suggestedEdges.map((edge) => {
+            const from = positions.get(edge.fromId);
+            const to = positions.get(edge.toId);
+            if (!from || !to) {
+              return null;
+            }
+            const stroke = edge.active ? GRAPH_COLORS.suggestedActive : GRAPH_COLORS.suggested;
+            return (
+              <g key={`suggested-${edge.key}`}>
+                <line
+                  x1={from.x}
+                  y1={from.y}
+                  x2={to.x}
+                  y2={to.y}
+                  stroke={stroke}
+                  strokeWidth={edge.active ? 1.8 : 1.2}
+                  strokeDasharray="4 3"
+                  opacity={0.85}
+                  style={{ cursor: "pointer" }}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onSelectSuggestedEdge?.(edge.key);
+                    onSelectEdge(null);
+                    onSelectNode(null);
+                  }}
+                  data-testid={`suggested-edge-${edge.key}`}
+                />
+                <text
+                  x={(from.x + to.x) / 2}
+                  y={(from.y + to.y) / 2 - 4}
+                  textAnchor="middle"
+                  fontSize={8}
+                  fill={GRAPH_COLORS.suggested}
+                  className="mono"
+                  style={{ pointerEvents: "none", userSelect: "none" }}
+                >
+                  ANL
+                </text>
+              </g>
+            );
+          })}
           {edges.map((edge) => {
             const rel = edge.relationship;
             const from = positions.get(rel.from_id);

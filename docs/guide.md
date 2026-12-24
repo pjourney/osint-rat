@@ -271,6 +271,7 @@ Beyond Search Around, os-int can answer path and structure questions on the same
 
 - **Shortest paths** — `os-int graph path CASE FROM TO [--directed] [--max-hops 8] [--max-paths 3] [--as-of RFC3339] [--known-at RFC3339]` (or palette **Shortest path…** from a selected entity). Exact shortest hop length; deterministic UUID tie-breaking; undirected by default.
 - **Common neighbors** — `os-int graph common CASE LEFT RIGHT [--as-of …] [--known-at …]` (palette **Common neighbors…**). Jaccard and Adamic–Adar over undirected neighbors.
+- **Link prediction** — `os-int graph predict CASE [--entity E-n|value] [--min-common 1] [--limit 20] [--as-of …] [--json]`. Deterministic missing-edge leads ranked by Adamic–Adar (then Jaccard, common neighbors, canonical pair id). Enumerates 2-hop candidates via shared neighbors — never a naïve all-pairs scan. Self-loops, existing relationships, and absorbed entities are excluded. Leads are `ANL` analytical only and **never** auto-create relationships; the Graph Workbench **Suggested Links** overlay renders them as dashed edges with a human-in-the-loop **Author Link…** handoff.
 - **Connected components** — `os-int graph components CASE [--min-size N] [--as-of …]` (palette **Graph components**). Weakly connected clusters, density, and top hubs.
 - **Bridges & articulations** — `os-int graph bridges CASE [--as-of …]` (palette **Graph bridges**). Iterative Tarjan; parallel edges between the same pair are never bridges.
 - **Centrality** — `os-int graph centrality CASE [--top N] [--directed] [--as-of …] [--known-at …] [--max-marking MARKING] [--json]`. PageRank (default undirected co-linkage), Brandes betweenness, and k-core; deterministic UUID tie-breaking. In the workbench, press `i` (or palette **Graph intelligence**) for the same metrics plus communities, bridges, pattern-of-life cadence, and co-occurrence leads. Sub-panes: `u` centrality, `w` pattern-of-life, `d` co-occurrence; `[` / `]` cycle. Enter focuses Graph on a highlighted entity. Co-occurrence rows are labelled **ANL** analytical leads and never auto-link.
@@ -283,7 +284,7 @@ Beyond Search Around, os-int can answer path and structure questions on the same
 - **Ego-network diff** — `os-int graph ego-diff CASE ENTITY --from RFC3339 --to RFC3339 [--depth 2] [--as-of-axis valid_time|transaction_time] [--known-at …] [--max-marking …] [--json]`. Depth-hop neighborhood delta (entities / relationships / property assertion value sets). Rejects `from > to` and out-of-range depth (1..=6).
 - **Time-bounded links** — `os-int graph link CASE FROM KIND TO [--valid-from RFC3339] [--valid-to RFC3339]` and `os-int graph set-validity CASE R-n [--valid-from …] [--valid-to …]`. Open ends are unbounded; inverted ranges are refused.
 
-`--as-of` filters edges (and assertions) by their valid-time window; optional `--known-at` is the transaction-time ceiling (`created_at` / `asserted_at`). Motifs, cycles, and ego-diff apply `--max-marking` before analysis so above-ceiling records never appear. All of the above accept `--json` where listed. The HTTP API mirrors graph intel under `/v1/investigations/{id}/graph/…` (including `/graph/motifs`, `/graph/cycles`, `/graph/ego-diff`) and pattern-of-life / co-occurrence under `/v1/investigations/{id}/analytics/…`.
+`--as-of` filters edges (and assertions) by their valid-time window; optional `--known-at` is the transaction-time ceiling (`created_at` / `asserted_at`). Motifs, cycles, and ego-diff apply `--max-marking` before analysis so above-ceiling records never appear. All of the above accept `--json` where listed. The HTTP API mirrors graph intel under `/v1/investigations/{id}/graph/…` (including `/graph/predict`, `/graph/motifs`, `/graph/cycles`, `/graph/ego-diff`) and pattern-of-life / co-occurrence under `/v1/investigations/{id}/analytics/…`.
 
 ### Collector snapshot delta
 
@@ -751,6 +752,7 @@ os-int [OPTIONS] [COMMAND]
 | `search-around <name> <seed> [--hops 2]` | Search Around JSON. `<seed>` is `E-n`, a UUID, or a unique entity value |
 | `graph path <name> <from> <to> [--directed] [--max-hops N] [--max-paths N]` | Shortest simple paths (`--json` supported) |
 | `graph common <name> <left> <right>` | Common neighbors with Jaccard / Adamic–Adar (`--json` supported) |
+| `graph predict <name> [--entity …] [--min-common N] [--limit N]` | Missing-edge link prediction leads (`--json` supported; never auto-links) |
 | `graph components <name> [--min-size N]` | Weakly connected components (`--json` supported) |
 | `graph bridges <name>` | Bridges and articulation points (`--json` supported) |
 | `graph centrality <name> [--top N] [--directed] [--max-marking …]` | PageRank / betweenness / k-core (`--json` supported) |

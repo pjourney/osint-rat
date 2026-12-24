@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { ApiClient } from "../../api/client";
 import type {
   Confidence,
@@ -10,11 +10,18 @@ import { ModalShell } from "./ModalShell";
 
 export type AuthoringKind = "case" | "entity" | "relationship" | "finding" | null;
 
+export type RelationshipPrefill = {
+  fromId: string;
+  toId: string;
+  provenance?: Provenance;
+};
+
 type Props = {
   client: ApiClient;
   caseId: string | null;
   entities: Entity[];
   kind: AuthoringKind;
+  relationshipPrefill?: RelationshipPrefill | null;
   onClose: () => void;
   onCreatedCase: (id: string) => void;
   onRefreshCase: () => void;
@@ -47,6 +54,7 @@ export function AuthoringModals({
   caseId,
   entities,
   kind,
+  relationshipPrefill = null,
   onClose,
   onCreatedCase,
   onRefreshCase,
@@ -74,6 +82,16 @@ export function AuthoringModals({
   const [findingBody, setFindingBody] = useState("");
   const [findingProvenance, setFindingProvenance] = useState<Provenance>("analyst");
   const [findingMarking, setFindingMarking] = useState<Marking>("unmarked");
+
+  useEffect(() => {
+    if (kind !== "relationship" || !relationshipPrefill) {
+      return;
+    }
+    setFromId(relationshipPrefill.fromId);
+    setToId(relationshipPrefill.toId);
+    setRelProvenance(relationshipPrefill.provenance ?? "analytical");
+    setError(null);
+  }, [kind, relationshipPrefill]);
 
   function resetTransient() {
     setError(null);

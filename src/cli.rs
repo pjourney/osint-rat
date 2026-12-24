@@ -576,6 +576,26 @@ pub enum GraphCommand {
         #[arg(long)]
         known_at: Option<String>,
     },
+    /// Deterministic missing-edge link prediction (analytical lead only; never auto-links).
+    Predict {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Restrict to pairs involving one entity (`E-n`, UUID, value, or label).
+        #[arg(long)]
+        entity: Option<String>,
+        /// Minimum shared neighbors (default 1).
+        #[arg(long = "min-common")]
+        min_common: Option<usize>,
+        /// Maximum predicted links to list (default 20, clamp 1..=200).
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Valid-time as-of (RFC3339).
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339).
+        #[arg(long)]
+        known_at: Option<String>,
+    },
     /// Weakly connected components.
     Components {
         /// Investigation name, UUID, or unique UUID prefix.
@@ -5221,6 +5241,22 @@ fn graph_command(cli: &Cli, command: &GraphCommand) -> Result<()> {
             as_of.as_deref(),
             known_at.as_deref(),
         ),
+        GraphCommand::Predict {
+            investigation,
+            entity,
+            min_common,
+            limit,
+            as_of,
+            known_at,
+        } => graph_predict_command(
+            cli,
+            investigation,
+            entity.as_deref(),
+            *min_common,
+            *limit,
+            as_of.as_deref(),
+            known_at.as_deref(),
+        ),
         GraphCommand::Components {
             investigation,
             min_size,
@@ -5545,6 +5581,59 @@ fn graph_common_command(
         println!(
             "  {:<6} {:<10} {:<24} degree={}",
             reference, neighbor.kind, neighbor.value, neighbor.degree
+        );
+    }
+    Ok(())
+}
+
+fn graph_predict_command(
+    cli: &Cli,
+    query: &str,
+    entity: Option<&str>,
+    min_common: Option<usize>,
+    limit: Option<usize>,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let workspace = load_workspace_as_of(&runtime.store, investigation.id, as_of, known_at)?;
+    let options = crate::model::LinkPredictOptions {
+        entity_id: None,
+        min_common_neighbors: min_common.unwrap_or(crate::model::DEFAULT_MIN_COMMON_NEIGHBORS),
+        limit: limit.unwrap_or(crate::model::DEFAULT_PREDICT_LIMIT),
+        rank_by: crate::model::LinkPredictRankBy::AdamicAdar,
+    };
+    let report = crate::query::link_predict_view(&workspace, options, entity).map_err(user_err)?;
+    if cli.json {
+        return print_json(&report);
+    }
+    println!(
+        "PREDICT  candidates={}  listed={}  min_common={}  limit={}  ANL analytical leads (never auto-link)",
+        report.candidate_count,
+        report.predictions.len(),
+        report.min_common_neighbors,
+        report.limit
+    );
+    for lead in &report.predictions {
+        let from_ref = workspace
+            .ref_of(lead.from_id)
+            .map(|reference| reference.to_string())
+            .unwrap_or_else(|| lead.from_id.to_string());
+        let to_ref = workspace
+            .ref_of(lead.to_id)
+            .map(|reference| reference.to_string())
+            .unwrap_or_else(|| lead.to_id.to_string());
+        println!(
+            "  {} ({}) ↔ {} ({})  aa={:.4}  jaccard={:.4}  common={}  {}",
+            from_ref,
+            lead.from_label,
+            to_ref,
+            lead.to_label,
+            lead.adamic_adar,
+            lead.jaccard,
+            lead.common_neighbors,
+            lead.rationale
         );
     }
     Ok(())
@@ -7078,6 +7167,30 @@ mod tests {
             Some(Command::Graph {
                 command: GraphCommand::Bridges { .. }
             })
+        ));
+        let graph_predict = Cli::try_parse_from([
+            "os-int",
+            "graph",
+            "predict",
+            "Case",
+            "--entity",
+            "E-1",
+            "--min-common",
+            "2",
+            "--limit",
+            "10",
+        ])
+        .expect("graph predict");
+        assert!(matches!(
+            graph_predict.command,
+            Some(Command::Graph {
+                command: GraphCommand::Predict {
+                    entity: Some(ref entity),
+                    min_common: Some(2),
+                    limit: Some(10),
+                    ..
+                }
+            }) if entity == "E-1"
         ));
         let graph_centrality = Cli::try_parse_from([
             "os-int",

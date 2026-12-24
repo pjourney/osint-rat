@@ -26,25 +26,28 @@ use crate::model::{
     CollectorSnapshotFilter, Confidence, CorroborationReport, CyclesOptions, DEFAULT_BUCKET_SECS,
     DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
     DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES,
-    DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD,
-    EgoDiffOptions, Entity, EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields,
-    Finding, GeoView, Hypothesis, HypothesisEvidence, HypothesisStatus, InvestigationData,
-    MAX_BUCKET_SECS, MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS, MIN_TZ_OFFSET_MINUTES, Marking,
-    MotifsOptions, ObjectView, OntologySchema, PatternOfLifeOptions, Proposal, ProposalStatus,
-    Provenance, Relationship, ResolutionRejection, SavedView, SchemaValidationOptions,
-    SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery, Timestamp, WatchCondition,
-    WatchEvaluationReport, WatchRule, WatchSeverity, Workspace, ach_matrix,
-    analyze_corroboration_as_of, diff_graph_as_of, redact_investigation, snapshot_as_of,
-    validate_investigation_schema, validate_schema_definition,
+    DEFAULT_MIN_COMMON_NEIGHBORS, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
+    DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, EgoDiffOptions, Entity,
+    EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields, Finding, GeoView, Hypothesis,
+    HypothesisEvidence, HypothesisStatus, InvestigationData, LinkPredictOptions, LinkPredictRankBy,
+    MAX_BUCKET_SECS, MAX_MIN_COMMON_NEIGHBORS, MAX_PREDICT_LIMIT, MAX_TZ_OFFSET_MINUTES,
+    MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions, ObjectView,
+    OntologySchema, PatternOfLifeOptions, Proposal, ProposalStatus, Provenance, Relationship,
+    ResolutionRejection, SavedView, SchemaValidationOptions, SnapshotDelta, SnapshotDeltaOptions,
+    TemporalAxis, TemporalQuery, Timestamp, WatchCondition, WatchEvaluationReport, WatchRule,
+    WatchSeverity, Workspace, ach_matrix, analyze_corroboration_as_of, diff_graph_as_of,
+    redact_investigation, snapshot_as_of, validate_investigation_schema,
+    validate_schema_definition,
 };
 use crate::query::{
     SearchAroundView, bridges_view, centrality_view, co_occurrence_view, common_neighbors_view,
     communities_view, components_view, cycles_view, decide_proposal, delta_error_is_not_found,
     effective_view_marking, ego_diff_view, evaluate_watches_view, geo_view,
-    list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
-    object_view_for_ref, parse_entity_seed, pattern_of_life_view, pivot_lookup_view,
-    pivot_overlaps_view, propose_actions, resolution_suggestion_views, run_oql_view,
-    search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
+    link_predict_error_is_not_found, list_collector_snapshots_view, list_objects,
+    motif_error_is_not_found, motifs_view, object_view_for_ref, parse_entity_seed,
+    pattern_of_life_view, pivot_lookup_view, pivot_overlaps_view, propose_actions,
+    resolution_suggestion_views, run_oql_view, search_around_view, search_case_view,
+    shortest_paths_view, snapshot_delta_view,
 };
 use crate::storage::{LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -224,6 +227,10 @@ pub fn router_with_ui(
         .route(
             "/v1/investigations/{id}/graph/common",
             get(graph_common_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/graph/predict",
+            get(graph_predict_handler),
         )
         .route(
             "/v1/investigations/{id}/graph/components",
@@ -973,6 +980,15 @@ struct GraphCommonQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct GraphPredictQuery {
+    entity_id: Option<String>,
+    min_common: Option<usize>,
+    limit: Option<usize>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct GraphComponentsQuery {
     min_size: Option<usize>,
     as_of: Option<String>,
@@ -1160,6 +1176,57 @@ async fn graph_common_handler(
     let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
     let report = common_neighbors_view(&workspace, &query.left, &query.right)
         .map_err(ApiError::not_found)?;
+    Ok(Json(report))
+}
+
+fn parse_link_predict_options(query: &GraphPredictQuery) -> ApiResult<LinkPredictOptions> {
+    let limit = query.limit.unwrap_or(DEFAULT_PREDICT_LIMIT);
+    if !(MIN_PREDICT_LIMIT..=MAX_PREDICT_LIMIT).contains(&limit) {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "limit must be in {MIN_PREDICT_LIMIT}..={MAX_PREDICT_LIMIT}"
+        )));
+    }
+    let min_common = query.min_common.unwrap_or(DEFAULT_MIN_COMMON_NEIGHBORS);
+    if min_common == 0 || min_common > MAX_MIN_COMMON_NEIGHBORS {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "min_common must be in 1..={MAX_MIN_COMMON_NEIGHBORS}"
+        )));
+    }
+    Ok(LinkPredictOptions {
+        entity_id: None,
+        min_common_neighbors: min_common,
+        limit,
+        rank_by: LinkPredictRankBy::AdamicAdar,
+    })
+}
+
+async fn graph_predict_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<GraphPredictQuery>,
+) -> ApiResult<Json<crate::model::LinkPredictionReport>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let workspace = workspace_as_of(data, query.as_of.as_deref(), query.known_at.as_deref())?;
+    let mut options = parse_link_predict_options(&query)?;
+    if let Some(raw) = query.entity_id.as_deref() {
+        options.entity_id = Some(parse_entity_seed(&workspace, raw).map_err(ApiError::not_found)?);
+    }
+    let report =
+        crate::model::predict_missing_links(&workspace.data, options).map_err(|error| {
+            if link_predict_error_is_not_found(&error) {
+                ApiError::not_found(color_eyre::eyre::eyre!("{error}"))
+            } else {
+                ApiError::bad_request(color_eyre::eyre::eyre!("{error}"))
+            }
+        })?;
     Ok(Json(report))
 }
 
@@ -3843,6 +3910,53 @@ mod tests {
             .await
             .expect("missing");
         assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
+        let predict = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/predict?limit=10&min_common=1"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("predict");
+        assert_eq!(predict.status(), reqwest::StatusCode::OK);
+        let predict_body: serde_json::Value =
+            serde_json::from_slice(&predict.bytes().await.expect("bytes")).expect("json");
+        assert!(predict_body["predictions"].is_array(), "{predict_body}");
+        assert_eq!(predict_body["analytical_lead_only"], true);
+        assert_eq!(predict_body["never_auto_link"], true);
+        let predict_bad = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/predict?limit=0"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("predict bad");
+        assert_eq!(predict_bad.status(), reqwest::StatusCode::BAD_REQUEST);
+        let predict_missing_entity = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/predict?entity_id=missing"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("predict missing entity");
+        assert_eq!(
+            predict_missing_entity.status(),
+            reqwest::StatusCode::NOT_FOUND
+        );
+        let predict_unknown_case = client
+            .get(format!(
+                "{base}/v1/investigations/does-not-exist/graph/predict"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("predict unknown case");
+        assert_eq!(
+            predict_unknown_case.status(),
+            reqwest::StatusCode::NOT_FOUND
+        );
         let centrality = client
             .get(format!(
                 "{base}/v1/investigations/{id}/graph/centrality?top=5"

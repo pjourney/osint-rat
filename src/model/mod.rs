@@ -31,6 +31,7 @@ pub mod identity;
 pub mod ids;
 pub mod investigation;
 pub mod job;
+pub mod link_predict;
 pub mod marking;
 pub mod motifs;
 pub mod note;
@@ -132,6 +133,11 @@ pub use identity::Identity;
 pub use ids::{RefKind, ShortRef, find_refs, parse_ref_list};
 pub use investigation::{Investigation, InvestigationSummary};
 pub use job::{JobRecord, JobStatus};
+pub use link_predict::{
+    DEFAULT_MIN_COMMON_NEIGHBORS, DEFAULT_PREDICT_LIMIT, LinkPredictError, LinkPredictOptions,
+    LinkPredictRankBy, LinkPredictionReport, MAX_MIN_COMMON_NEIGHBORS, MAX_PREDICT_LIMIT,
+    MIN_PREDICT_LIMIT, PREDICT_PROVENANCE, PredictedLink, predict_missing_links,
+};
 pub use marking::{Marking, MarkingError, OBJECT_MARKING_FIELD};
 pub use motifs::{
     CycleMatch, CyclesOptions, CyclesReport, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,

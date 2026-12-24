@@ -56,6 +56,7 @@ token = ""
 | `GET` | `/v1/investigations/{id}/search?q=example.com&kind=entity&limit=50&cursor=…` | Full-text search (FTS5) across entities, sources, findings, notes, events |
 | `GET` | `/v1/investigations/{id}/graph/path?from=E-1&to=E-2&directed=false&max_hops=8&max_paths=3&as_of=…` | Shortest simple paths |
 | `GET` | `/v1/investigations/{id}/graph/common?left=E-1&right=E-2&as_of=…` | Common neighbors (Jaccard, Adamic–Adar) |
+| `GET` | `/v1/investigations/{id}/graph/predict?entity_id=&min_common=&limit=` | Deterministic missing-edge link prediction (Adamic–Adar / Jaccard). Analytical lead only (`provenance: ANL`); never auto-links. Invalid `limit` / `min_common` → **400**; unknown entity or investigation → **404** |
 | `GET` | `/v1/investigations/{id}/graph/components?as_of=…` | Weakly connected components |
 | `GET` | `/v1/investigations/{id}/graph/bridges?as_of=…` | Bridges and articulation points |
 | `GET` | `/v1/investigations/{id}/graph/centrality?top=&directed=&as_of=&known_at=&max_marking=` | PageRank, betweenness, k-core (optional marking ceiling) |
