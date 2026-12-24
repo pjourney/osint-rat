@@ -21,14 +21,16 @@ use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
     AchMatrix, AgentAction, CorroborationReport, InvestigationData, Marking, ObjectView, Proposal,
-    SavedView, TemporalQuery, Timestamp, Workspace, ach_matrix, analyze_corroboration_as_of,
-    diff_graph_as_of, redact_investigation, snapshot_as_of,
+    SavedView, SnapshotDelta, SnapshotDeltaOptions, TemporalQuery, Timestamp, Workspace,
+    ach_matrix, analyze_corroboration_as_of, diff_graph_as_of, redact_investigation,
+    snapshot_as_of,
 };
 use crate::query::{
     SearchAroundView, bridges_view, centrality_view, common_neighbors_view, communities_view,
-    components_view, effective_view_marking, list_objects, object_view_for_ref, pivot_lookup_view,
-    pivot_overlaps_view, propose_actions, resolution_suggestion_views, run_oql_view,
-    search_around_view, search_case_view, shortest_paths_view,
+    components_view, delta_error_is_not_found, effective_view_marking, list_objects,
+    object_view_for_ref, pivot_lookup_view, pivot_overlaps_view, propose_actions,
+    resolution_suggestion_views, run_oql_view, search_around_view, search_case_view,
+    shortest_paths_view, snapshot_delta_view,
 };
 use crate::storage::{SearchPage, Store};
 
@@ -177,6 +179,7 @@ pub fn router(store: Store, token: impl Into<String>) -> Router {
             "/v1/investigations/{id}/graph/diff",
             get(graph_diff_handler),
         )
+        .route("/v1/investigations/{id}/diff", get(snapshot_diff_handler))
         .route(
             "/v1/investigations/{id}/hypotheses",
             get(list_hypotheses_handler),
@@ -893,6 +896,79 @@ async fn graph_diff_handler(
     let from = TemporalQuery::new(parse_rfc3339_query(&query.from, "from")?, known_at);
     let to = TemporalQuery::new(parse_rfc3339_query(&query.to, "to")?, known_at);
     Ok(Json(diff_graph_as_of(&data, from, to)))
+}
+
+#[derive(Debug, Deserialize)]
+struct SnapshotDiffQuery {
+    from: Option<String>,
+    to: Option<String>,
+    base_source: Option<String>,
+    head_source: Option<String>,
+    collector: Option<String>,
+    latest: Option<bool>,
+    max_marking: Option<String>,
+}
+
+fn parse_optional_source_id(raw: Option<&str>, name: &str) -> ApiResult<Option<Uuid>> {
+    match raw {
+        None => Ok(None),
+        Some(value) if value.trim().is_empty() => Ok(None),
+        Some(value) => Uuid::parse_str(value.trim()).map(Some).map_err(|_| {
+            ApiError::bad_request(color_eyre::eyre::eyre!(
+                "invalid UUID for {name}: {value:?}"
+            ))
+        }),
+    }
+}
+
+async fn snapshot_diff_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<SnapshotDiffQuery>,
+) -> ApiResult<Json<SnapshotDelta>> {
+    authorize(&headers, &state.token)?;
+    let ceiling = match query.max_marking.as_deref() {
+        None => None,
+        Some(raw) => Some(
+            Marking::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
+    let from = match query.from.as_deref() {
+        Some(raw) => Some(TemporalQuery::new(parse_rfc3339_query(raw, "from")?, None)),
+        None => None,
+    };
+    let to = match query.to.as_deref() {
+        Some(raw) => Some(TemporalQuery::new(parse_rfc3339_query(raw, "to")?, None)),
+        None => None,
+    };
+    let base_source = parse_optional_source_id(query.base_source.as_deref(), "base_source")?;
+    let head_source = parse_optional_source_id(query.head_source.as_deref(), "head_source")?;
+    let options = SnapshotDeltaOptions {
+        from,
+        to,
+        base_source,
+        head_source,
+        collector: query.collector.clone(),
+        latest: query.latest.unwrap_or(false),
+        max_marking: ceiling,
+    };
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let delta = snapshot_delta_view(&data, options).map_err(|error| {
+        if delta_error_is_not_found(&error) {
+            ApiError::not_found(color_eyre::eyre::eyre!(error))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!(error))
+        }
+    })?;
+    Ok(Json(delta))
 }
 
 async fn list_hypotheses_handler(
@@ -2741,5 +2817,132 @@ mod tests {
             serde_json::from_slice(&scoped.bytes().await.expect("bytes")).expect("json");
         // Without max_marking, shared.example appears in both cases.
         assert_eq!(scoped_body["shared_keys"], 1);
+    }
+
+    fn snapshot_diff_seeded_store() -> (Store, Uuid, Uuid, Uuid) {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store.create_investigation("Diff Case", "").expect("case");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut first = EvidenceBatch::new();
+        let mut source = NewSource::collected(SourceKind::Dns, "dns", "DNS run 1");
+        source.content_hash = Some("hash-base".into());
+        let base_key = first.add_source(source);
+        let domain = first.entity(EntityKind::Domain, "example.com", Some(base_key));
+        let old_host = first.entity(EntityKind::Hostname, "old.example.com", Some(base_key));
+        first.relate(&domain, relation::ALIAS_OF, &old_host, Some(base_key));
+        store.apply_batch(context, &first).expect("base apply");
+        let mut second = EvidenceBatch::new();
+        let mut source = NewSource::collected(SourceKind::Dns, "dns", "DNS run 2");
+        source.content_hash = Some("hash-head".into());
+        let head_key = second.add_source(source);
+        let domain = second.entity(EntityKind::Domain, "example.com", Some(head_key));
+        let new_host = second.entity(EntityKind::Hostname, "new.example.com", Some(head_key));
+        second.relate(&domain, relation::ALIAS_OF, &new_host, Some(head_key));
+        store.apply_batch(context, &second).expect("head apply");
+        let data = store.load_investigation(investigation.id).expect("load");
+        let mut dns_sources: Vec<_> = data
+            .sources
+            .iter()
+            .filter(|source| source.collector.as_deref() == Some("dns"))
+            .collect();
+        dns_sources.sort_by_key(|source| source.retrieved_at);
+        assert!(dns_sources.len() >= 2);
+        let base_id = dns_sources[0].id;
+        let head_id = dns_sources[dns_sources.len() - 1].id;
+        (store, investigation.id, base_id, head_id)
+    }
+
+    #[tokio::test]
+    async fn snapshot_diff_auth_validation_and_source_run() {
+        let (store, id, base_id, head_id) = snapshot_diff_seeded_store();
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/diff?base_source={base_id}&head_source={head_id}"
+            ))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let mixed = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/diff?from=2024-01-01T00:00:00Z&to=2024-06-01T00:00:00Z&base_source={base_id}&head_source={head_id}"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("mixed");
+        assert_eq!(mixed.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let missing_case = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/diff?collector=dns&latest=true"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing case");
+        assert_eq!(missing_case.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let unknown_source = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/diff?base_source=00000000-0000-0000-0000-000000000099&head_source={head_id}"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("unknown source");
+        assert_eq!(unknown_source.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let ok = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/diff?base_source={base_id}&head_source={head_id}"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("ok");
+        assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&ok.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body["mode"], "source_run");
+        assert!(body["counts"]["appeared_entities"].as_u64().expect("count") >= 1);
+        assert!(
+            body["appeared_entities"]
+                .as_array()
+                .expect("array")
+                .iter()
+                .any(|item| item["normalized_value"] == "new.example.com")
+        );
+
+        let latest = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/diff?collector=dns&latest=true"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("latest");
+        assert_eq!(latest.status(), reqwest::StatusCode::OK);
+
+        let window = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/diff?from=2020-01-01T00:00:00Z&to=2099-01-01T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("window");
+        assert_eq!(window.status(), reqwest::StatusCode::OK);
+        let window_body: serde_json::Value =
+            serde_json::from_slice(&window.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(window_body["mode"], "time_window");
     }
 }

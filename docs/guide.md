@@ -280,6 +280,16 @@ Beyond Search Around, os-int can answer path and structure questions on the same
 
 `--as-of` filters edges (and assertions) by their valid-time window; optional `--known-at` is the transaction-time ceiling (`created_at` / `asserted_at`). All of the above accept `--json` where listed. The HTTP API mirrors them under `/v1/investigations/{id}/graph/…` (`?as_of=` / `?known_at=` / `/graph/diff`).
 
+### Collector snapshot delta
+
+Re-running passive collectors (DNS, CT, RDAP, HTTP headers, …) over time surfaces infrastructure drift. `os-int diff` compares two snapshots of the same case without active probing:
+
+- **Time-window** — `os-int diff CASE --from RFC3339 --to RFC3339 [--collector dns] [--max-marking tlp:green]`. Bi-temporal `as_of` snapshots; optional collector scope.
+- **Source/run** — `os-int diff CASE --base-source S-1 --head-source S-2` (UUID also accepted).
+- **Latest two runs** — `os-int diff CASE --collector dns --latest`.
+
+Output lists appeared / disappeared / changed entities, relationships, and property assertions with provenance preserved (`COL` / `EXT` / `ANL` / `AI`). Absorbed (merged-away) entities are skipped. `--max-marking` redacts **before** diffing so above-ceiling records never appear in counts or items. `--json` and `--markdown` select machine-readable forms. Do not mix `--from`/`--to` with `--base-source`/`--head-source`. The HTTP API mirrors this under `GET /v1/investigations/{id}/diff`.
+
 ## Timeline and geospatial
 
 Time and place are first-class. The time lens overlays **collection log rows** (`T-n`) and **Event objects** (`C-n`) on Evidence and Graph. An Event is an instant when `ended_at` is absent, otherwise an interval. STIX `first_observed` / `last_observed` and Evidence Batch `events` import as Events. Observation-hash changes and diagnostic flips also promote Events (`change_intelligence` on the field bag). Agent-suggested findings still require accept.
@@ -676,6 +686,7 @@ os-int [OPTIONS] [COMMAND]
 | `cooccur <name> [--window <hours>]` | Print pairs that share an Event, source, or time window (`--json` supported) |
 | `pivot lookup <value> [--kind …] [--max-marking …]` | Find a normalized entity value across all cases (`--json` supported). Marking ceiling never leaks above-ceiling cases or entities |
 | `pivot overlaps [--case …] [--kind …] [--min-cases N] [--limit N] [--max-marking …]` | Shared entity keys across cases (default `min_cases=2`; `--json` supported) |
+| `diff <name> (--from/--to \| --base-source/--head-source \| --collector --latest) [--max-marking …] [--json] [--markdown]` | Passive collector snapshot delta (appeared/disappeared/changed; marking-ceiling safe) |
 | `get <name> <ref>` | Object View JSON for `E-n` / `P-n` |
 | `objects <name> [--kind domain]` | Visible entities as JSON. Unknown `--kind` values are errors, not an empty list |
 | `entity assertions <name> <entity> [--history] [--json]` | Per-property assertions (provenance, confidence, history) |

@@ -48,6 +48,7 @@ token = ""
 | `GET` | `/v1/investigations/{id}/graph/centrality?top=&directed=&as_of=&known_at=&max_marking=` | PageRank, betweenness, k-core (optional marking ceiling) |
 | `GET` | `/v1/investigations/{id}/graph/communities?min_size=&as_of=&known_at=&max_marking=` | Deterministic Label Propagation communities + modularity |
 | `GET` | `/v1/investigations/{id}/graph/diff?from=…&to=…&known_at=…` | Bi-temporal graph/property diff |
+| `GET` | `/v1/investigations/{id}/diff?from=…&to=…` or `?base_source=…&head_source=…` or `?collector=dns&latest=true` (+ optional `max_marking`) | Passive collector snapshot delta (`SnapshotDelta`). Invalid mode mix → **400**; unknown case/source → **404** |
 | `GET` | `/v1/investigations/{id}/hypotheses` | Competing hypotheses |
 | `GET` | `/v1/investigations/{id}/hypotheses/matrix` | ACH matrix (ranked hypotheses + diagnostic evidence) |
 | `POST` | `/v1/investigations/{id}/oql` | Evaluate OQL (`query`, optional `as_of` / `known_at` / `max_marking`). **400** on parse/validation errors |
@@ -94,6 +95,9 @@ os-int entity conflicts CASE E-1
 os-int search-around CASE E-1 --hops 2 --as-of 2024-06-01T00:00:00Z
 os-int graph path CASE E-1 E-2 --as-of 2024-06-01T00:00:00Z
 os-int graph diff CASE --from 2024-01-01T00:00:00Z --to 2024-12-31T00:00:00Z --json
+os-int diff CASE --collector dns --latest --json
+os-int diff CASE --from 2024-01-01T00:00:00Z --to 2024-12-31T00:00:00Z --markdown
+os-int diff CASE --base-source S-1 --head-source S-2 --max-marking tlp:green
 os-int graph link CASE E-1 resolves_to E-2 --valid-from 2024-01-01T00:00:00Z --valid-to 2024-06-01T00:00:00Z
 os-int search CASE "example.com" --kind entity --limit 20
 os-int graph path CASE E-1 E-2

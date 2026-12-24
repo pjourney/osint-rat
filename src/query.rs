@@ -10,13 +10,14 @@ use uuid::Uuid;
 use crate::model::{
     AgentAction, BridgesReport, CentralityReport, CentralitySort, CommonNeighborsReport,
     CommunityReport, ComponentsReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
-    EntityKind, InvestigationData, Marking, MatchEvidence, ObjectView, OqlEvalContext, OqlMatch,
-    PageRankParams, PathDirection, PivotLookupReport, PivotOptions, PivotReport, PropertyConflict,
-    Proposal, RefKind, SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
-    TemporalQuery, Timestamp, Workspace, case_overlaps, centrality_report, common_neighbors,
-    connected_components, cross_case_overlaps, detect_communities, detect_property_conflicts,
-    evaluate_oql, find_bridges_and_articulations, parse_oql, pivot_lookup, redact_investigation,
-    search_around, shortest_paths, snapshot_as_of, stricter_marking, suggest_resolutions,
+    DeltaError, EntityKind, InvestigationData, Marking, MatchEvidence, ObjectView, OqlEvalContext,
+    OqlMatch, PageRankParams, PathDirection, PivotLookupReport, PivotOptions, PivotReport,
+    PropertyConflict, Proposal, RefKind, SearchAroundQuery, SearchAroundResult, SearchItemKind,
+    ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalQuery, Timestamp, Workspace,
+    case_overlaps, centrality_report, common_neighbors, connected_components, cross_case_overlaps,
+    detect_communities, detect_property_conflicts, diff_snapshot, evaluate_oql,
+    find_bridges_and_articulations, parse_oql, pivot_lookup, redact_investigation, search_around,
+    shortest_paths, snapshot_as_of, stricter_marking, suggest_resolutions,
 };
 use crate::storage::{SearchOptions, SearchPage, Store};
 
@@ -594,6 +595,19 @@ pub fn pivot_lookup_view(
     };
     let cases = load_all_investigations(store)?;
     pivot_lookup(&cases, value, kind, max_marking).map_err(|error| eyre!("{error}"))
+}
+
+/// Passive collector / bi-temporal snapshot delta (`os-int diff` / `GET …/diff`).
+pub fn snapshot_delta_view(
+    data: &InvestigationData,
+    options: SnapshotDeltaOptions,
+) -> Result<SnapshotDelta, DeltaError> {
+    diff_snapshot(data, &options)
+}
+
+/// Maps a [`DeltaError`] to HTTP-ish status: unknown sources → not found; else bad request.
+pub fn delta_error_is_not_found(error: &DeltaError) -> bool {
+    error.is_not_found()
 }
 
 fn object_summary(

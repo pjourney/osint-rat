@@ -16,6 +16,7 @@ pub mod batch;
 pub mod collaboration;
 pub mod common;
 pub mod cooccur;
+pub mod delta;
 pub mod entity;
 pub mod event;
 pub mod finding;
@@ -72,6 +73,11 @@ pub use common::{
 pub use cooccur::{
     CoOccurrence, CoOccurrenceKind, CoOccurrenceQuery, DEFAULT_WINDOW, MAX_WINDOW_HOURS, co_occur,
     event_involves, intervals_overlap,
+};
+pub use delta::{
+    DeltaAssertion, DeltaAssertionChange, DeltaEntity, DeltaEntityChange, DeltaError,
+    DeltaRelationship, SnapshotDelta, SnapshotDeltaCounts, SnapshotDeltaMode, SnapshotDeltaOptions,
+    diff_snapshot, render_snapshot_delta_markdown, resolve_latest_collector_runs,
 };
 pub use entity::{Entity, EntityKind};
 pub use event::{Event, NewEvent};

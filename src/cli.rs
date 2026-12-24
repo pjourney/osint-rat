@@ -317,6 +317,40 @@ pub enum Command {
         #[command(subcommand)]
         command: PivotCommand,
     },
+    /// Diff two passive collector snapshots (time-window or source/run).
+    ///
+    /// Time-window: `--from` / `--to` (RFC3339), optional `--collector`.
+    /// Source/run: `--base-source` / `--head-source` (`S-n` or UUID), or
+    /// `--collector dns --latest` for the two most recent runs of that collector.
+    /// Optional `--max-marking` redacts before diffing. `--json` / `--markdown` select output.
+    Diff {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Start valid-time (RFC3339) for a time-window diff.
+        #[arg(long)]
+        from: Option<String>,
+        /// End valid-time (RFC3339) for a time-window diff.
+        #[arg(long)]
+        to: Option<String>,
+        /// Base collector run (`S-n` or UUID).
+        #[arg(long)]
+        base_source: Option<String>,
+        /// Head collector run (`S-n` or UUID).
+        #[arg(long)]
+        head_source: Option<String>,
+        /// Optional collector id scope (`dns`, `rdap`, …). Required with `--latest`.
+        #[arg(long)]
+        collector: Option<String>,
+        /// Diff the two most recent runs of `--collector`.
+        #[arg(long)]
+        latest: bool,
+        /// Strip records above this TLP ceiling before diffing (`tlp-green`, `TLP:AMBER`, …).
+        #[arg(long)]
+        max_marking: Option<String>,
+        /// Print a Markdown report instead of the compact text summary.
+        #[arg(long)]
+        markdown: bool,
+    },
     /// Print Object View JSON for an entity (`E-n`) or page (`P-n`).
     Get {
         /// Investigation name, UUID, or unique UUID prefix.
@@ -1192,6 +1226,28 @@ pub async fn run_with(mut cli: Cli) -> Result<()> {
         ),
         Some(Command::View { ref command }) => view_command(&cli, command),
         Some(Command::Pivot { ref command }) => pivot_command(&cli, command),
+        Some(Command::Diff {
+            ref investigation,
+            ref from,
+            ref to,
+            ref base_source,
+            ref head_source,
+            ref collector,
+            latest,
+            ref max_marking,
+            markdown,
+        }) => diff_command(
+            &cli,
+            investigation,
+            from.as_deref(),
+            to.as_deref(),
+            base_source.as_deref(),
+            head_source.as_deref(),
+            collector.as_deref(),
+            latest,
+            max_marking.as_deref(),
+            markdown,
+        ),
         Some(Command::Get {
             ref investigation,
             ref reference,
@@ -3265,6 +3321,126 @@ fn pivot_command(cli: &Cli, command: &PivotCommand) -> Result<()> {
             max_marking.as_deref(),
         ),
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn diff_command(
+    cli: &Cli,
+    investigation_query: &str,
+    from: Option<&str>,
+    to: Option<&str>,
+    base_source: Option<&str>,
+    head_source: Option<&str>,
+    collector: Option<&str>,
+    latest: bool,
+    max_marking: Option<&str>,
+    markdown: bool,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(investigation_query)?;
+    let data = runtime.store.load_investigation(investigation.id)?;
+    let workspace = Workspace::new(data.clone());
+    let ceiling = parse_max_marking(max_marking)?;
+    let from_query = match from {
+        Some(raw) => Some(TemporalQuery::new(parse_rfc3339_arg(raw, "--from")?, None)),
+        None => None,
+    };
+    let to_query = match to {
+        Some(raw) => Some(TemporalQuery::new(parse_rfc3339_arg(raw, "--to")?, None)),
+        None => None,
+    };
+    let base_source_id = match base_source {
+        Some(raw) => Some(resolve_kind_ref(&workspace, raw, RefKind::Source)?),
+        None => None,
+    };
+    let head_source_id = match head_source {
+        Some(raw) => Some(resolve_kind_ref(&workspace, raw, RefKind::Source)?),
+        None => None,
+    };
+    let options = crate::model::SnapshotDeltaOptions {
+        from: from_query,
+        to: to_query,
+        base_source: base_source_id,
+        head_source: head_source_id,
+        collector: collector.map(|value| value.to_string()),
+        latest,
+        max_marking: ceiling,
+    };
+    let delta = crate::query::snapshot_delta_view(&data, options).map_err(user_err)?;
+    if cli.json {
+        return print_json(&delta);
+    }
+    if markdown {
+        print!("{}", crate::model::render_snapshot_delta_markdown(&delta));
+        return Ok(());
+    }
+    println!(
+        "DIFF  mode={:?}  +entities={}  -entities={}  ~entities={}  +rels={}  -rels={}  +assertions={}  -assertions={}  ~assertions={}",
+        delta.mode,
+        delta.counts.appeared_entities,
+        delta.counts.disappeared_entities,
+        delta.counts.changed_entities,
+        delta.counts.appeared_relationships,
+        delta.counts.disappeared_relationships,
+        delta.counts.added_assertions,
+        delta.counts.removed_assertions,
+        delta.counts.changed_assertions
+    );
+    for entity in &delta.appeared_entities {
+        println!(
+            "  + entity {} {} {}",
+            entity.kind.as_str(),
+            entity.normalized_value,
+            entity.id
+        );
+    }
+    for entity in &delta.disappeared_entities {
+        println!(
+            "  - entity {} {} {}",
+            entity.kind.as_str(),
+            entity.normalized_value,
+            entity.id
+        );
+    }
+    for entity in &delta.changed_entities {
+        println!(
+            "  ~ entity {} {} keys={}",
+            entity.kind.as_str(),
+            entity.normalized_value,
+            entity.changed_keys.join(",")
+        );
+    }
+    for relationship in &delta.appeared_relationships {
+        println!(
+            "  + relationship {} {} → {}",
+            relationship.kind, relationship.from_id, relationship.to_id
+        );
+    }
+    for relationship in &delta.disappeared_relationships {
+        println!(
+            "  - relationship {} {} → {}",
+            relationship.kind, relationship.from_id, relationship.to_id
+        );
+    }
+    for assertion in &delta.added_assertions {
+        println!(
+            "  + assertion {}={} on {}",
+            assertion.key, assertion.value, assertion.entity_id
+        );
+    }
+    for assertion in &delta.removed_assertions {
+        println!(
+            "  - assertion {}={} on {}",
+            assertion.key, assertion.value, assertion.entity_id
+        );
+    }
+    for change in &delta.changed_assertions {
+        println!(
+            "  ~ assertion {} on {}  {:?} → {:?}",
+            change.key, change.entity_id, change.base_values, change.head_values
+        );
+    }
+    Ok(())
 }
 
 fn pivot_lookup_command(
