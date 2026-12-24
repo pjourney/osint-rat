@@ -46,7 +46,7 @@ import { GraphWorkbench } from "./features/graph";
 import type { OverlayFlags } from "./features/graph";
 import { IntelWorkbench } from "./features/intel";
 import { OqlStudio } from "./features/oql";
-import { pendingCount, ProposalQueue } from "./features/proposals";
+import { pendingCount, ProposalStudio } from "./features/proposals";
 import { CaseTimelineStudio } from "./features/timeline";
 import { StixInteropStudio } from "./features/stix";
 import {
@@ -841,11 +841,18 @@ export default function App() {
               />
             )}
             {activeInvestigation && view === "proposals" && (
-              <ProposalQueue
+              <ProposalStudio
                 client={client}
                 caseId={activeInvestigation.id}
+                caseMarking={activeInvestigation.marking}
                 refreshToken={proposalReloadToken}
                 onChanged={refreshActiveCase}
+                onSelectEntity={setSelectedEntityId}
+                onOpenInGraph={(entityId) => {
+                  setSelectedEntityId(entityId);
+                  setView("graph");
+                  setSearchAroundRequest({ entityId });
+                }}
               />
             )}
             {activeInvestigation && view === "stix" && (

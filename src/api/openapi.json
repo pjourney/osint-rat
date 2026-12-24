@@ -1392,6 +1392,34 @@
         "responses": { "200": { "description": "Proposals" } }
       }
     },
+    "/v1/investigations/{id}/proposals/studio": {
+      "get": {
+        "summary": "AI Proposal Review Queue Studio (read-only KPIs, diffs, TLP redaction)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } },
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["pending", "approved", "rejected", "all"] } },
+          { "name": "kind", "in": "query", "schema": { "type": "string" } },
+          { "name": "min_confidence", "in": "query", "schema": { "type": "number", "minimum": 0, "maximum": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "Studio view" },
+          "400": { "description": "Invalid filter" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/proposals/batch-decide": {
+      "post": {
+        "summary": "Guarded batch approve/reject (confirm: true required)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "Per-proposal outcomes" },
+          "400": { "description": "Unconfirmed, empty, or invalid request" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
     "/v1/investigations/{id}/proposals/{pid}/approve": {
       "post": {
         "summary": "Approve & apply a pending proposal (explicit HITL; never auto)",

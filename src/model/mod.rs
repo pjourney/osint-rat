@@ -49,6 +49,7 @@ pub mod pattern_of_life;
 pub mod pivot;
 pub mod playbook;
 pub mod playbook_studio;
+pub mod proposal_studio;
 pub mod redaction;
 pub mod relationship;
 pub mod resolution;
@@ -245,6 +246,13 @@ pub use playbook_studio::{
     PlaybookCatalogStep, PlaybookCollectionHistory, PlaybookPassiveSafety, PlaybookPlanEntity,
     PlaybookPlanOptions, PlaybookPlanReport, PlaybookPlanStep, PlaybookRunHistoryItem,
     PlaybookRunReport, PlaybookSkipReason, group_skip_reasons, playbook_run_history_item,
+};
+pub use proposal_studio::{
+    BatchDecideOutcome, BatchDecideOutcomeStatus, BatchDecideReport, MAX_BATCH_DECIDE,
+    ProposalDiffField, ProposalDiffPreview, ProposalEvidenceRef, ProposalStudioAuditRow,
+    ProposalStudioCard, ProposalStudioKind, ProposalStudioKpis, ProposalStudioOptions,
+    ProposalStudioStatusFilter, ProposalStudioView, build_proposal_studio, parse_min_confidence,
+    validate_batch_decide,
 };
 pub use redaction::{
     RedactionCounts, RedactionManifest, effective_marking, marking_from_fields,

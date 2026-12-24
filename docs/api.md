@@ -116,6 +116,8 @@ token = ""
 | `POST` | `/v1/investigations/{id}/resolutions/reject` | Persist not-same (`entity_a`, `entity_b`, optional `reason`) so the pair never resurfaces. Idempotent either order |
 | `POST` | `/v1/investigations/{id}/actions` | Propose Actions; **202** with `status: pending` |
 | `GET` | `/v1/investigations/{id}/proposals` | List proposals |
+| `GET` | `/v1/investigations/{id}/proposals/studio?max_marking=&status=&kind=&min_confidence=` | **AI Proposal & Analyst Review Queue Studio**: KPI strip, enriched cards with structured before/after diff preview, TLP-filtered evidence refs, and decided-proposal audit rows. Optional `status` (`pending`\|`approved`\|`rejected`\|`all`), `kind`, and `min_confidence` in `[0.0, 1.0]`. Above-ceiling proposals are withheld (counts only). Read-only; never writes SQLite. Invalid filters → **400**; unknown case → **404** |
+| `POST` | `/v1/investigations/{id}/proposals/batch-decide` | Guarded batch approve/reject (`confirm: true`, `decision`: `approve`\|`reject`, `proposal_ids` max 100, optional `rationale`). Each id goes through the existing `decide_proposal` invariants and hash-chained audit. Returns per-id `succeeded` / `skipped` / `failed`. Unconfirmed, empty, or invalid → **400**; unknown case → **404** |
 | `POST` | `/v1/investigations/{id}/proposals/{pid}/approve` | **Human-confirmed** approve & apply. Audited; AI never auto-applies. Job-backed Actions (`RUN_COLLECTOR` / `GENERATE_REPORT` / `RUN_PLAYBOOK`) → **400** |
 | `POST` | `/v1/investigations/{id}/proposals/{pid}/reject` | Reject a pending proposal without applying it. Audited |
 | `GET` | `/v1/investigations/{id}/audit/verify` | Verify the SHA-256 audit hash chain (`valid`, `entry_count`, `head_hash`, `first_broken_index`, `error`) |

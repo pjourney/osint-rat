@@ -42,7 +42,7 @@ const ITEMS: NavItem[] = [
   { id: "briefing", label: "Briefing", icon: Newspaper, ready: true },
   { id: "snapshots", label: "Snapshot Δ", icon: Camera, ready: true },
   { id: "playbooks", label: "Playbooks", icon: ListTree, ready: true },
-  { id: "proposals", label: "Proposals", icon: Inbox, ready: true },
+  { id: "proposals", label: "AI Review", icon: Inbox, ready: true },
   { id: "audit", label: "Audit", icon: BookOpenCheck, ready: true },
   { id: "stix", label: "STIX Studio", icon: Waypoints, ready: true },
   { id: "governance", label: "Governance", icon: Shield, ready: true },

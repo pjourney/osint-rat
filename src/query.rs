@@ -22,24 +22,26 @@ use crate::model::{
     ObjectExplorerView, ObjectView, OntologySchema, OperationsKpis, OperationsOverviewView,
     OqlEvalContext, OqlMatch, PageKind, PageRankParams, PathDirection, PatternOfLifeOptions,
     PatternOfLifeReport, PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport,
-    PropertyConflict, Proposal, ProposalStatus, Provenance, RecentAuditActivityItem,
-    RedactionCounts, RedactionManifest, RefKind, Relationship, ReleaseExportView,
-    ReleasePreviewView, SchemaConformanceReport, SchemaValidationOptions, SearchAroundQuery,
-    SearchAroundResult, SearchItemKind, ShortestPathsReport, SignatureVerifyView, SnapshotDelta,
-    SnapshotDeltaOptions, TemporalAxis, TemporalQuery, Timestamp, UnmergeResult, WatchCondition,
-    WatchEvaluationReport, Workspace, build_case_timeline, build_dossier_export_payload,
-    build_intelligence_dossier, build_match_query, build_object_explorer_for_entity,
-    build_schema_conformance_report, case_exceeds_release_ceiling, case_overlaps,
-    centrality_report, co_occurrence_report, common_neighbors, connected_components,
-    cross_case_matrix, cross_case_overlaps, custody_audit_report_view, detect_communities,
-    detect_cycles, detect_motifs, detect_property_conflicts, diff_graph_as_of, diff_snapshot,
-    dossier_filename, ego_diff, evaluate_oql, find_bridges_and_articulations,
-    list_collector_snapshots, marking_from_fields, parse_oql, pattern_of_life_report,
-    payload_sha256_hex, pivot_lookup, predict_missing_links, redact_investigation,
-    release_filename, release_preview_view, search_around, shortest_paths, signature_verify_view,
-    snapshot_as_of, stricter_marking, suggest_resolutions, summarize_pivot_for_case,
-    validate_investigation_schema, verify_audit_chain,
+    PropertyConflict, Proposal, ProposalStatus, ProposalStudioOptions, ProposalStudioView,
+    Provenance, RecentAuditActivityItem, RedactionCounts, RedactionManifest, RefKind, Relationship,
+    ReleaseExportView, ReleasePreviewView, SchemaConformanceReport, SchemaValidationOptions,
+    SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
+    SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery,
+    Timestamp, UnmergeResult, WatchCondition, WatchEvaluationReport, Workspace,
+    build_case_timeline, build_dossier_export_payload, build_intelligence_dossier,
+    build_match_query, build_object_explorer_for_entity, build_schema_conformance_report,
+    case_exceeds_release_ceiling, case_overlaps, centrality_report, co_occurrence_report,
+    common_neighbors, connected_components, cross_case_matrix, cross_case_overlaps,
+    custody_audit_report_view, detect_communities, detect_cycles, detect_motifs,
+    detect_property_conflicts, diff_graph_as_of, diff_snapshot, dossier_filename, ego_diff,
+    evaluate_oql, find_bridges_and_articulations, list_collector_snapshots, marking_from_fields,
+    parse_oql, pattern_of_life_report, payload_sha256_hex, pivot_lookup, predict_missing_links,
+    redact_investigation, release_filename, release_preview_view, search_around, shortest_paths,
+    signature_verify_view, snapshot_as_of, stricter_marking, suggest_resolutions,
+    summarize_pivot_for_case, validate_batch_decide, validate_investigation_schema,
+    verify_audit_chain,
 };
+use crate::model::{BatchDecideOutcome, BatchDecideOutcomeStatus, BatchDecideReport};
 use crate::storage::{
     DEFAULT_GLOBAL_SEARCH_LIMIT, MAX_GLOBAL_SEARCH_LIMIT, NewFinding, NewPage, PLAYBOOK_AGENT_NAME,
     SearchOptions, SearchPage, Store,
@@ -649,6 +651,17 @@ pub fn decide_proposal(
     proposal_id: Uuid,
     status: ProposalStatus,
 ) -> Result<Proposal> {
+    decide_proposal_with_rationale(store, investigation_id, proposal_id, status, None)
+}
+
+/// Same as [`decide_proposal`], recording optional analyst rationale on the audit row.
+pub fn decide_proposal_with_rationale(
+    store: &mut Store,
+    investigation_id: Uuid,
+    proposal_id: Uuid,
+    status: ProposalStatus,
+    rationale: Option<&str>,
+) -> Result<Proposal> {
     if !matches!(status, ProposalStatus::Accepted | ProposalStatus::Rejected) {
         bail!("proposal decision must be accepted or rejected");
     }
@@ -680,13 +693,98 @@ pub fn decide_proposal(
             bail!("{error}");
         }
     }
-    store.update_proposal(proposal_id, status, None)?;
+    store.update_proposal_with_rationale(proposal_id, status, None, rationale)?;
     let refreshed = store.load_investigation(investigation_id)?;
     refreshed
         .proposals
         .into_iter()
         .find(|item| item.id == proposal_id)
         .ok_or_else(|| eyre!("proposal missing after decision"))
+}
+
+/// Read-only studio view. Never writes SQLite.
+pub fn proposal_studio_view(
+    data: &InvestigationData,
+    options: &ProposalStudioOptions,
+) -> ProposalStudioView {
+    crate::model::build_proposal_studio(data, options)
+}
+
+/// Guarded batch decision. Each proposal is processed through [`decide_proposal_with_rationale`].
+pub fn batch_decide_proposals(
+    store: &mut Store,
+    investigation_id: Uuid,
+    confirm: bool,
+    decision: &str,
+    proposal_ids: &[String],
+    rationale: Option<&str>,
+) -> Result<BatchDecideReport> {
+    let status =
+        validate_batch_decide(confirm, decision, proposal_ids).map_err(|error| eyre!(error))?;
+    store.assert_can_mutate(investigation_id)?;
+    store.load_investigation(investigation_id)?;
+    let mut outcomes = Vec::with_capacity(proposal_ids.len());
+    let mut succeeded = 0_u64;
+    let mut skipped = 0_u64;
+    let mut failed = 0_u64;
+    for raw_id in proposal_ids {
+        let trimmed = raw_id.trim();
+        let Ok(proposal_id) = Uuid::parse_str(trimmed) else {
+            failed += 1;
+            outcomes.push(BatchDecideOutcome {
+                proposal_id: raw_id.clone(),
+                status: BatchDecideOutcomeStatus::Failed,
+                proposal_status: None,
+                error: Some("invalid proposal id".into()),
+            });
+            continue;
+        };
+        match decide_proposal_with_rationale(
+            store,
+            investigation_id,
+            proposal_id,
+            status,
+            rationale,
+        ) {
+            Ok(proposal) => {
+                succeeded += 1;
+                outcomes.push(BatchDecideOutcome {
+                    proposal_id: proposal.id.to_string(),
+                    status: BatchDecideOutcomeStatus::Succeeded,
+                    proposal_status: Some(proposal.status),
+                    error: None,
+                });
+            }
+            Err(error) => {
+                let message = error.to_string();
+                if message.contains("already") {
+                    skipped += 1;
+                    outcomes.push(BatchDecideOutcome {
+                        proposal_id: proposal_id.to_string(),
+                        status: BatchDecideOutcomeStatus::Skipped,
+                        proposal_status: None,
+                        error: Some(message),
+                    });
+                } else {
+                    failed += 1;
+                    outcomes.push(BatchDecideOutcome {
+                        proposal_id: proposal_id.to_string(),
+                        status: BatchDecideOutcomeStatus::Failed,
+                        proposal_status: None,
+                        error: Some(message),
+                    });
+                }
+            }
+        }
+    }
+    Ok(BatchDecideReport {
+        decision: decision.trim().to_ascii_lowercase(),
+        confirm: true,
+        succeeded,
+        skipped,
+        failed,
+        outcomes,
+    })
 }
 
 fn apply_proposal_actions(

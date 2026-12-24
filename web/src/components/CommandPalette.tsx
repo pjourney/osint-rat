@@ -42,7 +42,7 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
     label: "Open Playbook Orchestration Studio",
     hint: "passive dry-run · collection history",
   },
-  { id: "proposals", label: "Open Proposal Review Queue", hint: "HITL approve" },
+  { id: "proposals", label: "Open AI Proposal Review Studio", hint: "HITL queue · diff · audit" },
   { id: "stix", label: "Open STIX 2.1 Indicator Studio", hint: "export · import · TLP" },
   { id: "governance", label: "Open Governance Studio", hint: "watches · release" },
 ];

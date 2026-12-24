@@ -355,6 +355,17 @@ impl Store {
         status: ProposalStatus,
         error: Option<&str>,
     ) -> Result<()> {
+        self.update_proposal_with_rationale(proposal_id, status, error, None)
+    }
+
+    /// Same as [`Self::update_proposal`], recording optional analyst rationale on the audit row.
+    pub fn update_proposal_with_rationale(
+        &mut self,
+        proposal_id: Uuid,
+        status: ProposalStatus,
+        error: Option<&str>,
+        rationale: Option<&str>,
+    ) -> Result<()> {
         let (investigation_id, action_name): (Uuid, String) = self.connection().query_row(
             "SELECT investigation_id, action FROM proposals WHERE id = ?1",
             params![id(&proposal_id)],
@@ -382,6 +393,9 @@ impl Store {
                 .unwrap_or_else(|_| "ACTION".into());
             let mut details = crate::model::Fields::new();
             details.push("action", action_label.as_str());
+            if let Some(rationale) = rationale.map(str::trim).filter(|value| !value.is_empty()) {
+                details.push("rationale", rationale);
+            }
             let (kind, summary) = if status == ProposalStatus::Accepted {
                 (
                     crate::model::AuditKind::ActionAccepted,
