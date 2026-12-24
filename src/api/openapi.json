@@ -2005,6 +2005,50 @@
         }
       }
     },
+    "/v1/collectors/studio": {
+      "get": {
+        "summary": "Passive Collector & Sidecar Registry Studio",
+        "description": "Read-only catalog of built-in passive collectors and configured custom sidecars. Locked safety posture (passive_only, active_tools_refused, no_shell_execution, zero_writeback, provenance_enforced=collected). Optional investigation_id attaches TLP-redacted snapshot counts. Never executes a program or writes SQLite.",
+        "parameters": [
+          { "name": "investigation_id", "in": "query", "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } },
+          { "name": "kind", "in": "query", "schema": { "type": "string" } },
+          { "name": "q", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "CollectorStudioView" },
+          "400": { "description": "Invalid max_marking or kind" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/collectors/validate-manifest": {
+      "post": {
+        "summary": "Dry-run sidecar / custom-tool manifest validation",
+        "description": "Parses a TOML or JSON manifest with the real sidecar/tool rules. Payload cap 64 KiB. Always zero_execution and zero_writeback. Active tools, shell programs, and shell syntax are refused.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["format", "manifest_text"],
+                "properties": {
+                  "format": { "type": "string", "enum": ["toml", "json"] },
+                  "manifest_text": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "SidecarManifestValidationReport" },
+          "400": { "description": "Malformed JSON or payload over 64 KiB" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
     "/v1/playbooks": {
       "get": {
         "summary": "List registered passive playbooks (catalog)",

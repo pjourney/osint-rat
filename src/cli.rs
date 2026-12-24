@@ -6799,6 +6799,7 @@ async fn serve_command(
     let mut options = crate::api::ServeOptions::from_config(&runtime.config.api, bind, token)
         .map_err(user_err)?;
     options.allow_non_loopback = allow_non_loopback;
+    options.config = runtime.config;
     crate::api::serve(runtime.store, options).await
 }
 
@@ -6816,6 +6817,7 @@ async fn ui_command(
     options.allow_non_loopback = allow_non_loopback;
     options.ui_mode = true;
     options.default_case = case.map(str::to_string);
+    options.config = runtime.config;
     let url = format!("http://{}", options.bind);
     let open_url = match case {
         Some(name) => format!("{url}/?case={}", urlencoding_lite(name)),

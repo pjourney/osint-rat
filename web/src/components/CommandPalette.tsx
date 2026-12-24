@@ -42,6 +42,11 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
     label: "Open Playbook Orchestration Studio",
     hint: "passive dry-run · collection history",
   },
+  {
+    id: "collectors",
+    label: "Open Collector & Sidecar Registry Studio",
+    hint: "collectors · passive catalog · dry-run manifests",
+  },
   { id: "proposals", label: "Open AI Proposal Review Studio", hint: "HITL queue · diff · audit" },
   {
     id: "resolution",
@@ -116,12 +121,7 @@ export function CommandPalette({
     if (!q) {
       return base;
     }
-    return base.filter(
-      (item) =>
-        item.label.toLowerCase().includes(q) ||
-        item.hint.toLowerCase().includes(q) ||
-        item.group.toLowerCase().includes(q),
-    );
+    return filterPaletteItems(base, q);
   }, [
     cases,
     governanceActions,
@@ -380,20 +380,36 @@ export function CommandPalette({
   );
 }
 
-export function filterPaletteItems(
-  items: Array<{ label: string; hint: string; group: string }>,
+export function filterPaletteItems<T extends { label: string; hint: string; group: string }>(
+  items: T[],
   query: string,
-): Array<{ label: string; hint: string; group: string }> {
+): T[] {
   const q = query.trim().toLowerCase();
   if (!q) {
     return items;
   }
-  return items.filter(
-    (item) =>
-      item.label.toLowerCase().includes(q) ||
-      item.hint.toLowerCase().includes(q) ||
-      item.group.toLowerCase().includes(q),
-  );
+  return items
+    .filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.hint.toLowerCase().includes(q) ||
+        item.group.toLowerCase().includes(q),
+    )
+    .slice()
+    .sort((left, right) => paletteMatchRank(left, q) - paletteMatchRank(right, q));
+}
+
+function paletteMatchRank(
+  item: { label: string; hint: string; group: string },
+  query: string,
+): number {
+  if (item.label.toLowerCase().includes(query)) {
+    return 0;
+  }
+  if (item.group.toLowerCase().includes(query)) {
+    return 1;
+  }
+  return 2;
 }
 
 export function resolveGlobalHitNavigation(hit: GlobalSearchHit): {

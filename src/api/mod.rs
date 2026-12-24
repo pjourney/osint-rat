@@ -18,15 +18,15 @@ use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use crate::config::{ApiConfig, DEFAULT_API_BIND};
+use crate::config::{ApiConfig, Config, DEFAULT_API_BIND};
 use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
     AchMatrix, AgentAction, Alert, AlertStatus, ArchiveExportPreview, ArchiveImportCommitReport,
     ArchiveImportPreview, AuditKind, CaseStudioView, CaseTimelineAxis, CaseTimelineOptions,
-    CoOccurrenceOptions, CollectorSnapshotFilter, Confidence, CorroborationReport,
-    CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions, DEFAULT_BUCKET_SECS,
-    DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
+    CoOccurrenceOptions, CollectorSnapshotFilter, CollectorStudioOptions, CollectorStudioView,
+    Confidence, CorroborationReport, CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions,
+    DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
     DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES,
     DEFAULT_MIN_COMMON_NEIGHBORS, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
     DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, DossierComposeResult,
@@ -44,39 +44,40 @@ use crate::model::{
     ProposalStudioKind, ProposalStudioOptions, ProposalStudioStatusFilter, Provenance,
     Relationship, ReleaseExportView, ReleasePreviewView, ResolutionRejection,
     ResolutionStudioOptions, ResolutionStudioView, SavedView, SchemaConformanceReport,
-    SchemaValidationOptions, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
-    StixImportCommitReport, StixImportPreviewReport, StixPreviewOptions, StixPreviewReport,
-    StructuredIngestFormat, StructuredIngestOptions, TemporalAxis, TemporalQuery, TimelineOrder,
-    Timestamp, ViewsStudioOptions, ViewsStudioPreview, ViewsStudioView, WatchCondition,
-    WatchEvaluationReport, WatchRule, WatchSeverity, WorkbenchAxis, WorkbenchRedactionSummary,
-    Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
-    build_stix_import_batch, build_stix_preview, bundle_payload_text, lock_stix_import_provenance,
-    materialize_geo_studio_as_of, parse_geo_studio_radius_km, parse_ingest_provenance,
-    parse_min_confidence, parse_provenance_csv, parse_resolution_studio_entity_kind,
-    parse_resolution_studio_min_score, parse_timeline_limit, parse_tracks_csv,
-    parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
-    parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
-    plan_stix_import, plan_structured_ingest, redact_investigation, snapshot_as_of,
-    validate_investigation_schema, validate_schema_definition, validate_stix21_bundle,
+    SchemaValidationOptions, SidecarManifestValidationReport, SignatureVerifyView, SnapshotDelta,
+    SnapshotDeltaOptions, StixImportCommitReport, StixImportPreviewReport, StixPreviewOptions,
+    StixPreviewReport, StructuredIngestFormat, StructuredIngestOptions, TemporalAxis,
+    TemporalQuery, TimelineOrder, Timestamp, ViewsStudioOptions, ViewsStudioPreview,
+    ViewsStudioView, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity,
+    WorkbenchAxis, WorkbenchRedactionSummary, Workspace, ach_matrix, analyze_corroboration_as_of,
+    build_ingest_batch, build_stix_import_batch, build_stix_preview, bundle_payload_text,
+    lock_stix_import_provenance, materialize_geo_studio_as_of, parse_collector_studio_kind,
+    parse_geo_studio_radius_km, parse_ingest_provenance, parse_min_confidence,
+    parse_provenance_csv, parse_resolution_studio_entity_kind, parse_resolution_studio_min_score,
+    parse_timeline_limit, parse_tracks_csv, parse_views_studio_kind, parse_workbench_hops,
+    parse_workbench_kinds, parse_workbench_path_pair, parse_workbench_predicates,
+    parse_workbench_provenances, plan_stix_import, plan_structured_ingest, redact_investigation,
+    snapshot_as_of, validate_investigation_schema, validate_schema_definition,
+    validate_stix21_bundle,
 };
 use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, archive_export_preview_view,
     archive_import_commit_view, archive_import_preview_view, archive_studio_error_is_bad_request,
     batch_decide_proposals, bridges_view, build_custody_release_payload, build_dossier_export,
     case_studio_view, case_timeline_view, centrality_view, co_occurrence_view,
-    common_neighbors_view, communities_view, components_view, custody_audit_view,
-    custody_release_preview_view, custody_signature_verify_view, cycles_view, decide_proposal,
-    delta_error_is_not_found, dossier_preview_view, effective_view_marking, ego_diff_view,
-    entity_merge_view, entity_merge_views, evaluate_watches_view, geo_studio_view, geo_view,
-    graph_as_of_view, graph_temporal_diff_view, graph_workbench_view,
+    collector_studio_view, common_neighbors_view, communities_view, components_view,
+    custody_audit_view, custody_release_preview_view, custody_signature_verify_view, cycles_view,
+    decide_proposal, delta_error_is_not_found, dossier_preview_view, effective_view_marking,
+    ego_diff_view, entity_merge_view, entity_merge_views, evaluate_watches_view, geo_studio_view,
+    geo_view, graph_as_of_view, graph_temporal_diff_view, graph_workbench_view,
     link_predict_error_is_not_found, list_collector_snapshots_view, list_objects,
     motif_error_is_not_found, motifs_view, object_explorer_view_for_ref, operations_overview_view,
     parse_entity_seed, pattern_of_life_view, pivot_lookup_view, pivot_matrix_view,
     pivot_overlaps_view, proposal_studio_view, propose_actions, resolution_studio_view,
     resolution_suggestion_views, run_oql_view, schema_conformance_view, search_all_cases_view,
     search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
-    unmerge_entities_result, views_studio_error_is_not_found, views_studio_preview,
-    views_studio_view,
+    unmerge_entities_result, validate_sidecar_manifest_view, views_studio_error_is_not_found,
+    views_studio_preview, views_studio_view,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -88,6 +89,7 @@ const API_MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 struct ApiState {
     store: Arc<Mutex<Store>>,
     token: Arc<String>,
+    config: Arc<Config>,
 }
 
 #[derive(Clone, Debug)]
@@ -100,6 +102,8 @@ pub struct ServeOptions {
     pub default_case: Option<String>,
     /// When true, print the browser URL for the embedded UI (and optionally open it).
     pub ui_mode: bool,
+    /// Loaded `config.toml` used by the collector studio catalog. Defaults when omitted.
+    pub config: Config,
 }
 
 impl ServeOptions {
@@ -137,6 +141,7 @@ impl ServeOptions {
             allow_non_loopback: false,
             default_case: None,
             ui_mode: false,
+            config: Config::default(),
         })
     }
 }
@@ -172,12 +177,13 @@ pub async fn serve(store: Store, options: ServeOptions) -> Result<()> {
     }
     // Disclose the Bearer token via `/ui/bootstrap` only on strict loopback binds.
     let allow_bootstrap_token = bound.ip().is_loopback() && !options.allow_non_loopback;
-    let router = router_with_ui(
+    let router = router_with_ui_and_config(
         store,
         options.token.clone(),
         bound.to_string(),
         options.default_case.clone(),
         allow_bootstrap_token,
+        options.config.clone(),
     );
     axum::serve(listener, router)
         .await
@@ -199,10 +205,30 @@ pub fn router_with_ui(
     default_case: Option<String>,
     allow_bootstrap_token: bool,
 ) -> Router {
+    router_with_ui_and_config(
+        store,
+        token,
+        bind,
+        default_case,
+        allow_bootstrap_token,
+        Config::default(),
+    )
+}
+
+/// Same as [`router_with_ui`], with the loaded config for collector-studio catalog rows.
+pub fn router_with_ui_and_config(
+    store: Store,
+    token: impl Into<String>,
+    bind: String,
+    default_case: Option<String>,
+    allow_bootstrap_token: bool,
+    config: Config,
+) -> Router {
     let token = token.into();
     let state = ApiState {
         store: Arc::new(Mutex::new(store)),
         token: Arc::new(token.clone()),
+        config: Arc::new(config),
     };
     let api = Router::new()
         .route("/health", get(health))
@@ -534,6 +560,11 @@ pub fn router_with_ui(
         .route(
             "/v1/investigations/{id}/dossier/export",
             post(dossier_export_handler),
+        )
+        .route("/v1/collectors/studio", get(collector_studio_handler))
+        .route(
+            "/v1/collectors/validate-manifest",
+            post(validate_collector_manifest_handler),
         )
         .route("/v1/playbooks", get(list_playbooks_handler))
         .route(
@@ -5081,6 +5112,78 @@ struct PlaybookRunBody {
     dry_run: Option<bool>,
 }
 
+#[derive(Debug, Deserialize)]
+struct CollectorStudioQuery {
+    investigation_id: Option<String>,
+    max_marking: Option<String>,
+    kind: Option<String>,
+    q: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ValidateManifestBody {
+    format: String,
+    manifest_text: String,
+}
+
+async fn collector_studio_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Query(query): Query<CollectorStudioQuery>,
+) -> ApiResult<Json<CollectorStudioView>> {
+    authorize(&headers, &state.token)?;
+    let max_marking = parse_optional_ceiling_marking(query.max_marking.as_deref())?;
+    let kind = parse_collector_studio_kind(query.kind.as_deref())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let options = CollectorStudioOptions {
+        kind,
+        q: query.q,
+        max_marking,
+    };
+    let investigation_id = query
+        .investigation_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let data = if let Some(id) = investigation_id {
+        let store = state.store.lock().await;
+        let investigation = store
+            .require_investigation(id)
+            .map_err(ApiError::not_found)?;
+        Some(
+            store
+                .load_investigation(investigation.id)
+                .map_err(ApiError::internal)?,
+        )
+    } else {
+        None
+    };
+    Ok(Json(collector_studio_view(
+        &state.config,
+        data.as_ref(),
+        &options,
+    )))
+}
+
+async fn validate_collector_manifest_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    body: Result<Json<ValidateManifestBody>, JsonRejection>,
+) -> ApiResult<Json<SidecarManifestValidationReport>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    if body.manifest_text.len() > crate::model::MAX_SIDECAR_MANIFEST_BYTES {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "manifest exceeds the {} byte (64 KiB) cap",
+            crate::model::MAX_SIDECAR_MANIFEST_BYTES
+        )));
+    }
+    Ok(Json(validate_sidecar_manifest_view(
+        &body.format,
+        &body.manifest_text,
+    )))
+}
+
 async fn list_playbooks_handler(
     headers: HeaderMap,
     State(state): State<ApiState>,
@@ -5782,6 +5885,7 @@ mod tests {
             allow_non_loopback: false,
             default_case: None,
             ui_mode: false,
+            config: Config::default(),
         };
         let error = serve(store, options).await.expect_err("must refuse");
         assert!(error.to_string().contains("loopback"));
@@ -11109,5 +11213,172 @@ mod tests {
                 .any(|entry| entry["kind"] == "dossier_export"),
             "expected dossier_export audit: {audit_body}"
         );
+    }
+
+    #[tokio::test]
+    async fn collector_studio_lists_passive_builtins_and_refuses_active_manifests() {
+        let store = seeded_store();
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let studio = client
+            .get(format!("{base}/v1/collectors/studio"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("studio");
+        assert_eq!(studio.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&studio.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body["safety"]["passive_only"], true);
+        assert_eq!(body["safety"]["active_tools_refused"], true);
+        assert_eq!(body["safety"]["no_shell_execution"], true);
+        assert_eq!(body["safety"]["zero_writeback"], true);
+        assert_eq!(body["safety"]["provenance_enforced"], "collected");
+        assert_eq!(body["kpis"]["builtin_passive_collector_count"], 11);
+        let collectors = body["collectors"].as_array().expect("collectors");
+        assert!(
+            collectors
+                .iter()
+                .all(|row| row["mode"] == "passive" && row["admitted"] == true)
+        );
+        let ids: Vec<&str> = collectors
+            .iter()
+            .map(|row| row["id"].as_str().expect("id"))
+            .collect();
+        let mut sorted = ids.clone();
+        sorted.sort_by_key(|id| *id);
+        assert_eq!(ids, sorted);
+
+        let passive = client
+            .post(format!("{base}/v1/collectors/validate-manifest"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "format": "toml",
+                    "manifest_text": "id = \"hello-batch\"\nprogram = \"python3\"\nargs = [\"--target\", \"{target}\", \"--kind\", \"{kind}\"]\naccepts = [\"domain\"]\nactivity = \"passive\"\n"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("validate passive");
+        assert_eq!(passive.status(), reqwest::StatusCode::OK);
+        let passive_body: serde_json::Value =
+            serde_json::from_slice(&passive.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(passive_body["admitted"], true);
+        assert_eq!(passive_body["zero_execution"], true);
+        assert_eq!(passive_body["zero_writeback"], true);
+        assert_eq!(passive_body["warnings"].as_array().map(Vec::len), Some(0));
+
+        let active = client
+            .post(format!("{base}/v1/collectors/validate-manifest"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "format": "json",
+                    "manifest_text": "{\"id\":\"probe\",\"program\":\"probe\",\"args\":[\"{target}\"],\"accepts\":[\"domain\"],\"activity\":\"active\"}"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("validate active");
+        assert_eq!(active.status(), reqwest::StatusCode::OK);
+        let active_body: serde_json::Value =
+            serde_json::from_slice(&active.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(active_body["admitted"], false);
+        assert_eq!(active_body["passive_compliant"], false);
+        assert!(
+            active_body["refusal_reasons"]
+                .as_array()
+                .expect("reasons")
+                .iter()
+                .any(|reason| reason
+                    .as_str()
+                    .unwrap_or("")
+                    .to_ascii_lowercase()
+                    .contains("active"))
+        );
+
+        let oversized = "x".repeat(crate::model::MAX_SIDECAR_MANIFEST_BYTES + 1);
+        let capped = client
+            .post(format!("{base}/v1/collectors/validate-manifest"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "format": "toml",
+                    "manifest_text": oversized
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("cap");
+        assert_eq!(capped.status(), reqwest::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn collector_studio_redacts_above_ceiling_snapshot_details() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Collector Studio", "")
+            .expect("case");
+        store
+            .set_marking(investigation.id, Marking::Unmarked)
+            .expect("mark");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut clear_batch = EvidenceBatch::new();
+        let mut clear = NewSource::collected(SourceKind::Dns, "dns", "DNS clear");
+        clear.fields.push("marking", "tlp:clear");
+        clear_batch.add_source(clear);
+        store.apply_batch(context, &clear_batch).expect("clear");
+        let mut amber_batch = EvidenceBatch::new();
+        let mut amber = NewSource::collected(SourceKind::Dns, "dns", "DNS amber secret-target");
+        amber.fields.push("marking", "tlp:amber");
+        amber.content = "secret-amber.example".into();
+        amber_batch.add_source(amber);
+        store
+            .apply_batch(
+                ApplyContext {
+                    investigation_id: investigation.id,
+                    page_id: None,
+                    job_id: None,
+                },
+                &amber_batch,
+            )
+            .expect("amber");
+
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let response = client
+            .get(format!(
+                "{base}/v1/collectors/studio?investigation_id={}&max_marking=tlp:green",
+                investigation.id
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("studio");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let bytes = response.bytes().await.expect("bytes");
+        let text = String::from_utf8(bytes.to_vec()).expect("utf8");
+        assert!(!text.contains("secret-amber.example"), "{text}");
+        assert!(!text.contains("secret-target"), "{text}");
+        let body: serde_json::Value = serde_json::from_str(&text).expect("json");
+        assert_eq!(body["kpis"]["case_snapshot_count"], 1);
+        let dns = body["collectors"]
+            .as_array()
+            .expect("collectors")
+            .iter()
+            .find(|row| row["id"] == "dns")
+            .expect("dns");
+        assert_eq!(dns["snapshot_count"], 1);
     }
 }

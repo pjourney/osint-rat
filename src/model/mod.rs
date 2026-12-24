@@ -17,6 +17,7 @@ pub mod batch;
 pub mod case_archive_studio;
 pub mod case_timeline;
 pub mod collaboration;
+pub mod collector_studio;
 pub mod common;
 pub mod cooccur;
 pub mod custody;
@@ -103,6 +104,14 @@ pub use case_timeline::{
     parse_provenance_csv, parse_timeline_limit, parse_tracks_csv,
 };
 pub use collaboration::{CONFLICT_POLICY, Member, Role, same_user};
+pub use collector_studio::{
+    COLLECTOR_MODE_ACTIVE_REFUSED, COLLECTOR_MODE_PASSIVE, COLLECTOR_PROVENANCE_BADGE,
+    COLLECTOR_PROVENANCE_ENFORCED, COLLECTOR_TIER_BUILT_IN, COLLECTOR_TIER_CUSTOM,
+    CollectorCompatibilityRow, CollectorRegistryRow, CollectorSnapshotCoverage,
+    CollectorStudioKpis, CollectorStudioOptions, CollectorStudioSafety, CollectorStudioView,
+    MAX_SIDECAR_MANIFEST_BYTES, SidecarManifestSummary, SidecarManifestValidationReport,
+    assemble_collector_studio, parse_collector_studio_kind, snapshot_coverage_for_case,
+};
 pub use common::{
     Confidence, ConfidenceError, Fields, Provenance, ProvenanceError, Timestamp, now,
 };

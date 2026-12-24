@@ -754,6 +754,71 @@ export interface PlaybookCatalog {
   passive_only: true;
 }
 
+export interface CollectorStudioSafety {
+  passive_only: true;
+  active_tools_refused: true;
+  no_shell_execution: true;
+  zero_writeback: true;
+  provenance_enforced: "collected" | string;
+}
+
+export interface CollectorStudioKpis {
+  builtin_passive_collector_count: number;
+  supported_entity_kinds_count: number;
+  custom_sidecar_count: number;
+  custom_sidecar_admitted: number;
+  custom_sidecar_refused: number;
+  case_snapshot_count?: number | null;
+}
+
+export interface CollectorRegistryRow {
+  id: string;
+  name: string;
+  source_tier: "built_in" | "custom_sidecar" | string;
+  mode: "passive" | "active_refused" | string;
+  admitted: boolean;
+  refusal_reason?: string | null;
+  supported_entity_kinds: string[];
+  provenance: "COL" | string;
+  description: string;
+  rate_limit_hint?: string | null;
+  requires_api_key: boolean;
+  offline_safe: boolean;
+  snapshot_count?: number | null;
+  latest_captured_at?: string | null;
+}
+
+export interface CollectorCompatibilityRow {
+  entity_kind: string;
+  collector_ids: string[];
+}
+
+export interface CollectorStudioView {
+  safety: CollectorStudioSafety;
+  kpis: CollectorStudioKpis;
+  collectors: CollectorRegistryRow[];
+  compatibility: CollectorCompatibilityRow[];
+  investigation_id?: string | null;
+  max_marking?: Marking | string | null;
+}
+
+export interface SidecarManifestSummary {
+  tool_name: string;
+  mode: string;
+  supported_entity_kinds: string[];
+}
+
+export interface SidecarManifestValidationReport {
+  valid: boolean;
+  admitted: boolean;
+  passive_compliant: boolean;
+  zero_execution: true;
+  zero_writeback: true;
+  refusal_reasons: string[];
+  warnings: string[];
+  parsed?: SidecarManifestSummary | null;
+}
+
 export interface PlaybookPlanEntity {
   id: string;
   short_ref: string;
@@ -861,7 +926,8 @@ export type AppView =
   | "audit"
   | "stix"
   | "cases"
-  | "views";
+  | "views"
+  | "collectors";
 
 export interface OperationsKpis {
   visible_case_count: number;

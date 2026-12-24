@@ -20,6 +20,7 @@ pub mod ip;
 pub mod net;
 pub mod rdap;
 pub mod repository;
+pub mod studio;
 pub mod subdomain;
 pub mod tls;
 pub mod tool;
