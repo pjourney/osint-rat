@@ -36,6 +36,7 @@ import {
   Share2,
   Archive,
   GitCompare,
+  ShieldCheck,
 } from "lucide-react";
 import type { AppView } from "../api/types";
 
@@ -72,6 +73,7 @@ const ITEMS: NavItem[] = [
   { id: "relationships", label: "Relationships", icon: Share2, ready: true },
   { id: "evidenceVault", label: "Evidence Vault", icon: Archive, ready: true },
   { id: "assertionConflicts", label: "Assertions", icon: GitCompare, ready: true },
+  { id: "releaseReadiness", label: "Release Gate", icon: ShieldCheck, ready: true },
   { id: "blueprints", label: "Blueprints", icon: LayoutTemplate, ready: true },
   { id: "snapshots", label: "Snapshot Δ", icon: Camera, ready: true },
   { id: "playbooks", label: "Playbooks", icon: ListTree, ready: true },

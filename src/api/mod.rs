@@ -52,13 +52,13 @@ use crate::model::{
     PlaybookPlanReport, PlaybookRunReport, Proposal, ProposalStatus, ProposalStudioKind,
     ProposalStudioOptions, ProposalStudioStatusFilter, Provenance, Relationship,
     RelationshipStudioRequest, RelationshipStudioView, ReleaseExportView, ReleasePreviewView,
-    ResolutionRejection, ResolutionStudioOptions, ResolutionStudioView, SavedView,
-    SchemaConformanceReport, SchemaValidationOptions, SidecarManifestValidationReport,
-    SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, StixImportCommitReport,
-    StixImportPreviewReport, StixPreviewOptions, StixPreviewReport, StructuredIngestFormat,
-    StructuredIngestOptions, TemporalAxis, TemporalQuery, TemporalReplayRequest,
-    TemporalReplayView, TimelineOrder, Timestamp, ViewsStudioOptions, ViewsStudioPreview,
-    ViewsStudioView, VisualQueryRequest, VisualQueryResultView, WatchCondition,
+    ReleaseReadinessRequest, ReleaseReadinessView, ResolutionRejection, ResolutionStudioOptions,
+    ResolutionStudioView, SavedView, SchemaConformanceReport, SchemaValidationOptions,
+    SidecarManifestValidationReport, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
+    StixImportCommitReport, StixImportPreviewReport, StixPreviewOptions, StixPreviewReport,
+    StructuredIngestFormat, StructuredIngestOptions, TemporalAxis, TemporalQuery,
+    TemporalReplayRequest, TemporalReplayView, TimelineOrder, Timestamp, ViewsStudioOptions,
+    ViewsStudioPreview, ViewsStudioView, VisualQueryRequest, VisualQueryResultView, WatchCondition,
     WatchEvaluationReport, WatchRule, WatchSeverity, WorkbenchAxis, WorkbenchLayoutsOptions,
     WorkbenchLayoutsView, WorkbenchRedactionSummary, Workspace, ach_matrix,
     analyze_corroboration_as_of, build_ingest_batch, build_stix_import_batch, build_stix_preview,
@@ -74,8 +74,9 @@ use crate::model::{
     validate_assertion_conflict_resolve_request, validate_assertion_conflict_studio_spec,
     validate_blueprint_apply_request, validate_bulk_triage_request, validate_compare_spec,
     validate_evidence_vault_spec, validate_health_studio_spec, validate_investigation_schema,
-    validate_pathfinding_spec, validate_relationship_studio_spec, validate_schema_definition,
-    validate_stix21_bundle, validate_temporal_replay_spec, validate_visual_query_spec,
+    validate_pathfinding_spec, validate_relationship_studio_spec, validate_release_readiness_spec,
+    validate_schema_definition, validate_stix21_bundle, validate_temporal_replay_spec,
+    validate_visual_query_spec,
 };
 use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, apply_assertion_conflict_resolve,
@@ -100,12 +101,12 @@ use crate::query::{
     pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
     portfolio_matrix_error_is_bad_request, portfolio_matrix_view, proposal_studio_view,
     propose_actions, relationship_studio_error_is_not_found, relationship_studio_view,
-    resolution_studio_view, resolution_suggestion_views, run_oql_view, run_visual_query_view,
-    schema_conformance_view, search_all_cases_view, search_around_view, search_case_view,
-    shortest_paths_view, snapshot_delta_view, temporal_replay_error_is_not_found,
-    temporal_replay_view, unmerge_entities_result, validate_sidecar_manifest_view,
-    views_studio_error_is_not_found, views_studio_preview, views_studio_view,
-    workbench_layouts_view,
+    release_readiness_error_is_not_found, release_readiness_view, resolution_studio_view,
+    resolution_suggestion_views, run_oql_view, run_visual_query_view, schema_conformance_view,
+    search_all_cases_view, search_around_view, search_case_view, shortest_paths_view,
+    snapshot_delta_view, temporal_replay_error_is_not_found, temporal_replay_view,
+    unmerge_entities_result, validate_sidecar_manifest_view, views_studio_error_is_not_found,
+    views_studio_preview, views_studio_view, workbench_layouts_view,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -388,6 +389,10 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/assertions/studio",
             get(assertion_conflict_studio_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/readiness/studio",
+            get(release_readiness_handler),
         )
         .route(
             "/v1/investigations/{id}/graph/as-of",
@@ -2671,6 +2676,67 @@ async fn assertion_conflict_studio_handler(
     match assertion_conflict_studio_view(&data, &spec, reference_time) {
         Ok(view) => Ok(Json(view)),
         Err(error) if assertion_conflict_error_is_not_found(&error) => {
+            Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
+        }
+        Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ReleaseReadinessQuery {
+    as_of: Option<String>,
+    known_at: Option<String>,
+    strict: Option<String>,
+    release_ceiling: Option<String>,
+    target_marking: Option<String>,
+    marking_ceiling: Option<String>,
+    max_marking: Option<String>,
+}
+
+async fn release_readiness_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<ReleaseReadinessQuery>,
+) -> ApiResult<Json<ReleaseReadinessView>> {
+    authorize(&headers, &state.token)?;
+    let as_of = query
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    let request = ReleaseReadinessRequest {
+        as_of: query.as_of,
+        known_at: query.known_at,
+        strict: query.strict,
+        release_ceiling: query.release_ceiling,
+        target_marking: query.target_marking,
+        marking_ceiling: query.marking_ceiling,
+        max_marking: query.max_marking,
+    };
+    let spec = validate_release_readiness_spec(&request, as_of, known_at).map_err(|error| {
+        if error.is_not_found() {
+            ApiError::not_found(color_eyre::eyre::eyre!(error))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!(error))
+        }
+    })?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(|_| ApiError::not_found(color_eyre::eyre::eyre!("investigation not found")))?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let reference_time = as_of.unwrap_or_else(Utc::now);
+    match release_readiness_view(&data, &spec, reference_time) {
+        Ok(view) => Ok(Json(view)),
+        Err(error) if release_readiness_error_is_not_found(&error) => {
             Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
         }
         Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
@@ -15231,5 +15297,120 @@ mod tests {
             .await
             .expect("oversize");
         assert_eq!(too_big.status(), reqwest::StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn release_readiness_redacts_validates_and_404s_hidden_cases() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store.create_investigation("Readiness", "").expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark green");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let key = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let left = batch.entity(EntityKind::Domain, "left.example", Some(key));
+        let right = batch.entity(EntityKind::Domain, "right.example", Some(key));
+        let red = batch.entity(EntityKind::Domain, "secret-red.example", Some(key));
+        batch.annotate(&red, "marking", "tlp:red");
+        batch.relate(&left, relation::RESOLVES_TO, &right, Some(key));
+        batch.relate(&left, relation::ALIAS_OF, &red, Some(key));
+        store.apply_batch(context, &batch).expect("apply");
+        let loaded = store.load_investigation(investigation.id).expect("load");
+        let red_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "secret-red.example")
+            .expect("red")
+            .id;
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/readiness/studio"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let ok = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/readiness/studio?marking_ceiling=tlp:green&release_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("ok");
+        assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let ok_bytes = ok.bytes().await.expect("bytes");
+        let ok_text = String::from_utf8_lossy(&ok_bytes);
+        assert!(!ok_text.contains("secret-red.example"));
+        assert!(!ok_text.contains(&red_id.to_string()));
+        let ok_body: serde_json::Value = serde_json::from_slice(&ok_bytes).expect("json");
+        assert_eq!(ok_body["passive_only"], true);
+        assert_eq!(ok_body["zero_writeback"], true);
+        assert_eq!(ok_body["tlp_enforced"], true);
+        assert_eq!(ok_body["gates"].as_array().expect("gates").len(), 8);
+        assert!(ok_body["readiness_score"].as_u64().is_some());
+        assert!(
+            ok_body["redaction_preview"]["entities"]["included"]
+                .as_u64()
+                .is_some()
+        );
+
+        let bad_tlp = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/readiness/studio?release_ceiling=tlp:purple"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad tlp");
+        assert_eq!(bad_tlp.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_time = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/readiness/studio?as_of=not-a-timestamp"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad time");
+        assert_eq!(bad_time.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_strict = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/readiness/studio?strict=maybe"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad strict");
+        assert_eq!(bad_strict.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let above = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/readiness/studio?marking_ceiling=tlp:clear"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("above");
+        assert_eq!(above.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let missing_case = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/readiness/studio"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing case");
+        assert_eq!(missing_case.status(), reqwest::StatusCode::NOT_FOUND);
     }
 }

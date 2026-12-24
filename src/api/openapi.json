@@ -559,6 +559,28 @@
         }
       }
     },
+    "/v1/investigations/{id}/readiness/studio": {
+      "get": {
+        "summary": "Case Executive Readiness & Release Gate Studio (read-only)",
+        "description": "Applies marking_ceiling (alias max_marking) redaction first, then optional as_of / known_at, and evaluates eight deterministic pre-release gates plus a target release-ceiling redaction preview strictly on post-redaction visible records. release_ceiling (alias target_marking) defaults to the caller ceiling or TLP:AMBER. strict=true escalates warnings to blockers. Invalid TLP, strict, or RFC3339 returns 400. Unknown investigation or investigation marking above the ceiling returns 404 without revealing hidden objects. Never writes SQLite.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "strict", "in": "query", "schema": { "type": "boolean" } },
+          { "name": "release_ceiling", "in": "query", "schema": { "type": "string" } },
+          { "name": "target_marking", "in": "query", "schema": { "type": "string" } },
+          { "name": "marking_ceiling", "in": "query", "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "ReleaseReadinessView with verdict, score, eight gates, redaction preview, and remediation queue" },
+          "400": { "description": "Invalid marking, strict flag, or timestamp" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or investigation above ceiling" }
+        }
+      }
+    },
     "/v1/investigations/{id}/assertions/studio": {
       "get": {
         "summary": "Property Assertions & Conflict Resolution Studio (read-only)",

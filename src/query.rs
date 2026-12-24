@@ -1952,6 +1952,23 @@ pub fn assertion_conflict_error_is_not_found(error: &AssertionConflictError) -> 
     error.is_not_found()
 }
 
+/// Read-only case executive readiness and release-gate studio. Never writes SQLite.
+///
+/// Applies marking-ceiling redaction before gate evaluation, KPI calculation,
+/// and release-ceiling simulation so hidden records cannot leak.
+pub fn release_readiness_view(
+    data: &InvestigationData,
+    spec: &crate::model::ReleaseReadinessSpec,
+    reference_time: crate::model::Timestamp,
+) -> Result<crate::model::ReleaseReadinessView, crate::model::ReleaseReadinessError> {
+    crate::model::build_release_readiness(data, spec, reference_time)
+}
+
+/// True when a release-readiness error should be mapped to HTTP 404.
+pub fn release_readiness_error_is_not_found(error: &crate::model::ReleaseReadinessError) -> bool {
+    error.is_not_found()
+}
+
 /// Dry-run or audited apply of a human-reviewed assertion conflict resolution.
 pub fn apply_assertion_conflict_resolve(
     store: &mut Store,

@@ -32,6 +32,7 @@ import { BulkTriageStudio } from "../bulkTriage";
 import { RelationshipStudio } from "../relationships";
 import { EvidenceVaultStudio } from "../evidenceVault";
 import { AssertionConflictsStudio } from "../assertionConflicts";
+import { ReleaseReadinessStudio } from "../releaseReadiness";
 import { BlueprintsStudio } from "../blueprints";
 import { AuditStudio } from "../audit";
 import { LineageStudio } from "../lineage";
@@ -589,6 +590,17 @@ export function StudioCanvas(props: StudioCanvasProps) {
           onSelectEntity={props.onSelectEntity}
           onOpenDossier360={props.onOpenDossier360}
           onOpenLineage={() => props.onChangeView("lineage")}
+        />
+      )}
+      {investigation && view === "releaseReadiness" && (
+        <ReleaseReadinessStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          asOf={props.asOf ?? ""}
+          knownAt={props.knownAt ?? ""}
+          onOpenStudio={props.onChangeView}
+          onOpenGovernanceTab={props.onOpenGovernanceTab}
         />
       )}
       {investigation && view === "assertionConflicts" && (
