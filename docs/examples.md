@@ -22,6 +22,18 @@ os-int-learn open "Example Corp"
 
 Inside the workbench: `g` Graph, `s` Search Around two hops, `Enter` to focus a node (palette **Object View** for the typed reading), `3` Evidence (cited findings), `t` time lens (playbook timeline). From the clone root the import path is `examples/demo-case`.
 
+## Gotham Showcase (full UI surface)
+
+For the embedded SPA, import the additive [`examples/gotham-showcase/`](../examples/gotham-showcase/) archive. It seeds geo arcs, multi-hop link-prediction leads, ACH hypotheses, two DNS snapshots, a passive watch, and a pending HITL proposal — still documentation-range only.
+
+```bash
+os-int-learn import ../examples/gotham-showcase
+os-int-learn graph predict "Gotham Showcase"
+os-int-learn ui --case "Gotham Showcase"
+```
+
+Press `?` in the UI for `g`+key navigation chords. Details: [`examples/gotham-showcase/README.md`](../examples/gotham-showcase/README.md).
+
 ## Collect a domain, then read it
 
 `collect` creates the investigation and the page, runs the default collectors, and returns to the shell. For a domain those collectors are DNS, RDAP, HTTP, TLS, certificate transparency, and subdomain expansion.

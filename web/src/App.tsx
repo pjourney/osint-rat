@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiClient, loadBootstrap } from "./api/client";
 import type {
   AppView,
@@ -20,8 +20,17 @@ import type { PaletteItem } from "./components/CommandPalette";
 import { CommandPalette } from "./components/CommandPalette";
 import { InspectorDrawer } from "./components/InspectorDrawer";
 import { LeftRail } from "./components/LeftRail";
+import { ShortcutHelpModal } from "./components/ShortcutHelpModal";
 import { TokenGate } from "./components/TokenGate";
 import { TopBar } from "./components/TopBar";
+import {
+  CHORD_TIMEOUT_MS,
+  createChordState,
+  isEditableTarget,
+  pendingChordLabel,
+  reduceChord,
+  type ChordState,
+} from "./lib/shortcuts";
 import { AchMatrixView } from "./features/ach";
 import {
   AuthoringModals,
@@ -98,6 +107,13 @@ export default function App() {
   const [graphAsOf, setGraphAsOf] = useState<string | null>(null);
   const [caseReloadToken, setCaseReloadToken] = useState(0);
   const [proposalReloadToken, setProposalReloadToken] = useState(0);
+  const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
+  const [chordState, setChordState] = useState<ChordState>(() => createChordState());
+  const [chordNow, setChordNow] = useState(() => Date.now());
+  const chordStateRef = useRef(chordState);
+  const shortcutHelpOpenRef = useRef(shortcutHelpOpen);
+  chordStateRef.current = chordState;
+  shortcutHelpOpenRef.current = shortcutHelpOpen;
 
   const connectWithToken = useCallback(async (token: string, preferredCase: string | null) => {
     const next = new ApiClient({ token });
@@ -242,11 +258,63 @@ export default function App() {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setPaletteOpen(true);
+        const cleared = createChordState();
+        chordStateRef.current = cleared;
+        setChordState(cleared);
+        return;
+      }
+      const now = Date.now();
+      setChordNow(now);
+      const result = reduceChord(
+        chordStateRef.current,
+        {
+          key: event.key,
+          metaKey: event.metaKey,
+          ctrlKey: event.ctrlKey,
+          altKey: event.altKey,
+          shiftKey: event.shiftKey,
+        },
+        {
+          editable: isEditableTarget(event.target),
+          helpOpen: shortcutHelpOpenRef.current,
+          now,
+          timeoutMs: CHORD_TIMEOUT_MS,
+        },
+      );
+      chordStateRef.current = result.state;
+      setChordState(result.state);
+      if (result.consumed) {
+        event.preventDefault();
+      }
+      if (result.action.type === "navigate") {
+        setView(result.action.view);
+      } else if (result.action.type === "toggleHelp") {
+        setShortcutHelpOpen((open) => !open);
+      } else if (result.action.type === "closeHelp") {
+        setShortcutHelpOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  useEffect(() => {
+    if (chordState.prefix === null || chordState.startedAt === null) {
+      return;
+    }
+    const remaining = CHORD_TIMEOUT_MS - (Date.now() - chordState.startedAt);
+    if (remaining <= 0) {
+      setChordState(createChordState());
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setChordState(createChordState());
+      setChordNow(Date.now());
+    }, remaining);
+    return () => window.clearTimeout(timer);
+  }, [chordState]);
+
+  const pendingChord = pendingChordLabel(chordState, chordNow);
 
   const activeInvestigation = useMemo(
     () => cases.find((item) => item.investigation.id === activeCaseId)?.investigation ?? null,
@@ -441,6 +509,8 @@ export default function App() {
           onNewCase={() => setAuthoringKind("case")}
           onAddEntity={() => setAuthoringKind("entity")}
           onAddFinding={() => setAuthoringKind("finding")}
+          pendingChord={pendingChord}
+          onOpenShortcutHelp={() => setShortcutHelpOpen(true)}
         />
         <div className="flex min-h-0 flex-1">
           <main className="min-w-0 flex-1" style={{ background: "transparent" }}>
@@ -738,6 +808,8 @@ export default function App() {
         }}
         onRefreshCase={refreshActiveCase}
       />
+
+      <ShortcutHelpModal open={shortcutHelpOpen} onClose={() => setShortcutHelpOpen(false)} />
     </div>
   );
 }

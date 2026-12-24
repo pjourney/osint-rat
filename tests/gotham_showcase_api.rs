@@ -1,0 +1,208 @@
+//! End-to-end UI API smoke against the Gotham showcase fixture.
+
+use std::net::SocketAddr;
+use std::path::Path;
+
+use axum::Router;
+use os_int::api::router_with_ui;
+use os_int::exchange;
+use os_int::gotham_showcase::{gotham_showcase_data, gotham_showcase_manifest};
+use os_int::paths::AppPaths;
+use os_int::storage::Store;
+use tokio::net::TcpListener;
+
+fn showcase_archive_path() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/gotham-showcase/investigation.osint.json")
+}
+
+async fn spawn_router(router: Router) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback");
+    let addr: SocketAddr = listener.local_addr().expect("local addr");
+    tokio::spawn(async move {
+        axum::serve(listener, router).await.expect("serve");
+    });
+    format!("http://{addr}")
+}
+
+fn import_showcase_store(data_dir: &Path) -> (Store, String) {
+    let mut store = Store::open_in_memory().expect("store");
+    let paths = AppPaths::new(data_dir.join("cfg"), data_dir.join("data"));
+    paths.ensure_dirs().expect("dirs");
+    let imported =
+        exchange::import_investigation(&mut store, &showcase_archive_path(), &paths, false)
+            .expect("import gotham showcase");
+    assert_eq!(imported.investigation.name, "Gotham Showcase");
+    assert_eq!(imported, gotham_showcase_data());
+    (store, imported.investigation.id.to_string())
+}
+
+async fn get_json(
+    client: &reqwest::Client,
+    base: &str,
+    token: &str,
+    path: &str,
+) -> (reqwest::StatusCode, serde_json::Value) {
+    let response = client
+        .get(format!("{base}{path}"))
+        .header("Authorization", format!("Bearer {token}"))
+        .send()
+        .await
+        .expect("request");
+    let status = response.status();
+    let bytes = response.bytes().await.expect("bytes");
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+    (status, body)
+}
+
+#[test]
+fn checked_in_gotham_showcase_archive_matches_builder() {
+    let text = std::fs::read_to_string(showcase_archive_path()).expect("showcase archive");
+    let file: exchange::ArchiveManifest = serde_json::from_str(&text).expect("parse archive");
+    let built = gotham_showcase_manifest();
+    assert_eq!(file.format, "os-int-investigation");
+    assert_eq!(file.format_version, exchange::FORMAT_VERSION);
+    assert_eq!(file.data, built.data);
+}
+
+#[tokio::test]
+async fn gotham_showcase_ui_api_smoke_suite() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let token = "gotham-showcase-token";
+    let (store, case_id) = import_showcase_store(directory.path());
+    let router = router_with_ui(
+        store,
+        token,
+        "127.0.0.1".into(),
+        Some(case_id.clone()),
+        true,
+    );
+    let base = spawn_router(router).await;
+    let client = reqwest::Client::new();
+    let case = case_id.as_str();
+
+    let (status, investigations) = get_json(&client, &base, token, "/v1/investigations").await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    let listed = investigations["investigations"]
+        .as_array()
+        .expect("investigations array");
+    assert!(!listed.is_empty());
+
+    for (path, non_empty_key) in [
+        (format!("/v1/investigations/{case}/entities"), "entities"),
+        (
+            format!("/v1/investigations/{case}/relationships"),
+            "relationships",
+        ),
+        (format!("/v1/investigations/{case}/events"), "events"),
+        (format!("/v1/investigations/{case}/findings"), "findings"),
+        (format!("/v1/investigations/{case}/sources"), "sources"),
+        (
+            format!("/v1/investigations/{case}/hypotheses"),
+            "hypotheses",
+        ),
+        (format!("/v1/investigations/{case}/snapshots"), "snapshots"),
+        (format!("/v1/investigations/{case}/watches"), "watches"),
+    ] {
+        let (status, body) = get_json(&client, &base, token, &path).await;
+        assert_eq!(status, reqwest::StatusCode::OK, "{path}");
+        let values = body[non_empty_key]
+            .as_array()
+            .unwrap_or_else(|| panic!("{path} missing {non_empty_key}"));
+        assert!(
+            !values.is_empty(),
+            "{path} expected non-empty {non_empty_key}"
+        );
+    }
+
+    let (status, proposals) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/proposals"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(
+        proposals
+            .as_array()
+            .expect("proposals array")
+            .iter()
+            .any(|item| item["status"] == "pending"),
+        "expected a pending HITL proposal"
+    );
+
+    let (status, geo) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/geo"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(
+        !geo["points"].as_array().expect("points").is_empty(),
+        "geo points"
+    );
+    assert!(
+        !geo["arcs"].as_array().expect("arcs").is_empty(),
+        "geo arcs"
+    );
+
+    let (status, predict) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/graph/predict"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(
+        !predict["predictions"]
+            .as_array()
+            .expect("predictions")
+            .is_empty(),
+        "link predictions"
+    );
+
+    let (status, matrix) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/hypotheses/matrix"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(
+        !matrix["hypotheses"]
+            .as_array()
+            .expect("ach hypotheses")
+            .is_empty(),
+        "ACH matrix"
+    );
+
+    let (status, verify) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/audit/verify"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert_eq!(verify["valid"], true, "audit hash chain must verify");
+
+    let spa = client.get(format!("{base}/")).send().await.expect("spa");
+    assert_eq!(spa.status(), reqwest::StatusCode::OK);
+    let content_type = spa
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    assert!(
+        content_type.contains("text/html"),
+        "embedded SPA should return HTML, got {content_type}"
+    );
+    let html = spa.text().await.expect("html");
+    assert!(!html.trim().is_empty());
+}

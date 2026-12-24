@@ -1,0 +1,215 @@
+import type { AppView } from "../api/types";
+
+/** Deterministic wait window for `g` + second-key navigation chords. */
+export const CHORD_TIMEOUT_MS = 1200;
+
+/** Navigation chords: press `g`, then the second key within {@link CHORD_TIMEOUT_MS}. */
+export const NAV_CHORDS: Readonly<Record<string, AppView>> = {
+  o: "workspace",
+  t: "triad",
+  g: "graph",
+  m: "map",
+  l: "timeline",
+  e: "ontology",
+  a: "ach",
+  q: "oql",
+  i: "intel",
+  p: "proposals",
+  s: "snapshots",
+  d: "dossier",
+  v: "governance",
+};
+
+export type ChordPrefix = "g";
+
+export type ChordState = {
+  prefix: ChordPrefix | null;
+  startedAt: number | null;
+};
+
+export type ShortcutAction =
+  | { type: "navigate"; view: AppView }
+  | { type: "toggleHelp" }
+  | { type: "closeHelp" }
+  | { type: "clearChord" }
+  | { type: "noop" };
+
+export type ShortcutKeyEvent = {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+};
+
+export type ReduceChordOptions = {
+  /** True when focus is inside an editable field. */
+  editable: boolean;
+  /** True when the shortcut cheatsheet modal is open. */
+  helpOpen: boolean;
+  /** Wall-clock ms used for chord timeout (injectable for tests). */
+  now: number;
+  /** Chord wait window; defaults to {@link CHORD_TIMEOUT_MS}. */
+  timeoutMs?: number;
+};
+
+export type ReduceChordResult = {
+  state: ChordState;
+  action: ShortcutAction;
+  /** When true, the caller should preventDefault / stopPropagation. */
+  consumed: boolean;
+};
+
+export const EMPTY_CHORD_STATE: ChordState = {
+  prefix: null,
+  startedAt: null,
+};
+
+export type ShortcutGroup = {
+  title: string;
+  rows: Array<{ keys: string; description: string }>;
+};
+
+/** Grouped cheatsheet rows for {@link ShortcutHelpModal}. */
+export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
+  {
+    title: "Navigation Chords",
+    rows: [
+      { keys: "g o", description: "Overview" },
+      { keys: "g t", description: "Triad (Graph · Map · Timeline)" },
+      { keys: "g g", description: "Graph Workbench" },
+      { keys: "g m", description: "Geospatial Map" },
+      { keys: "g l", description: "Timeline" },
+      { keys: "g e", description: "Ontology / Entities" },
+      { keys: "g a", description: "ACH Matrix" },
+      { keys: "g q", description: "OQL Console" },
+      { keys: "g i", description: "Graph Intel / Pattern-of-Life" },
+      { keys: "g p", description: "Proposals Queue" },
+      { keys: "g s", description: "Snapshots Studio" },
+      { keys: "g d", description: "Dossier Composer" },
+      { keys: "g v", description: "Governance / Watchlists / Audit" },
+    ],
+  },
+  {
+    title: "Command Palette",
+    rows: [
+      { keys: "⌘K / Ctrl+K", description: "Open command palette" },
+    ],
+  },
+  {
+    title: "Inspector & Modals",
+    rows: [
+      { keys: "?", description: "Toggle this keyboard shortcuts reference" },
+      { keys: "Esc", description: "Close modal, or clear a pending g-chord" },
+    ],
+  },
+];
+
+/**
+ * True when keyboard events should not drive workbench chords.
+ * Never hijacks keys inside inputs, textareas, selects, or contenteditable.
+ */
+export function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+    return true;
+  }
+  if (target.isContentEditable) {
+    return true;
+  }
+  return target.closest('[contenteditable="true"]') !== null;
+}
+
+export function createChordState(): ChordState {
+  return { ...EMPTY_CHORD_STATE };
+}
+
+function clearChord(): ChordState {
+  return { ...EMPTY_CHORD_STATE };
+}
+
+function expireIfNeeded(state: ChordState, now: number, timeoutMs: number): ChordState {
+  if (state.prefix === null || state.startedAt === null) {
+    return clearChord();
+  }
+  if (now - state.startedAt > timeoutMs) {
+    return clearChord();
+  }
+  return state;
+}
+
+/**
+ * Pure, deterministic chord reducer.
+ * Ignores Cmd/Ctrl/Alt (Command Palette keeps its own Ctrl/Cmd+K handler).
+ */
+export function reduceChord(
+  state: ChordState,
+  event: ShortcutKeyEvent,
+  options: ReduceChordOptions,
+): ReduceChordResult {
+  const timeoutMs = options.timeoutMs ?? CHORD_TIMEOUT_MS;
+  const active = expireIfNeeded(state, options.now, timeoutMs);
+
+  if (options.editable) {
+    return { state: clearChord(), action: { type: "noop" }, consumed: false };
+  }
+
+  if (event.metaKey || event.ctrlKey || event.altKey) {
+    return { state: clearChord(), action: { type: "noop" }, consumed: false };
+  }
+
+  const key = event.key;
+
+  if (key === "Escape") {
+    if (options.helpOpen) {
+      return { state: clearChord(), action: { type: "closeHelp" }, consumed: true };
+    }
+    if (active.prefix !== null) {
+      return { state: clearChord(), action: { type: "clearChord" }, consumed: true };
+    }
+    return { state: clearChord(), action: { type: "noop" }, consumed: false };
+  }
+
+  if (key === "?" || (key === "/" && event.shiftKey)) {
+    return { state: clearChord(), action: { type: "toggleHelp" }, consumed: true };
+  }
+
+  if (options.helpOpen) {
+    return { state: clearChord(), action: { type: "noop" }, consumed: false };
+  }
+
+  if (active.prefix === "g") {
+    const normalized = key.length === 1 ? key.toLowerCase() : key;
+    const view = NAV_CHORDS[normalized];
+    if (view) {
+      return {
+        state: clearChord(),
+        action: { type: "navigate", view },
+        consumed: true,
+      };
+    }
+    return { state: clearChord(), action: { type: "clearChord" }, consumed: true };
+  }
+
+  if (key === "g" || key === "G") {
+    return {
+      state: { prefix: "g", startedAt: options.now },
+      action: { type: "noop" },
+      consumed: true,
+    };
+  }
+
+  return { state: clearChord(), action: { type: "noop" }, consumed: false };
+}
+
+/** Label for the pending-chord status pill (`g …`). */
+export function pendingChordLabel(state: ChordState, now: number, timeoutMs = CHORD_TIMEOUT_MS): string | null {
+  const active = expireIfNeeded(state, now, timeoutMs);
+  if (active.prefix === null) {
+    return null;
+  }
+  return `${active.prefix} …`;
+}

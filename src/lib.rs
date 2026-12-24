@@ -33,6 +33,7 @@
 //! | [`export`] | STIX 2.1, GraphML, CSV graph, and offline HTML dossier serializers. |
 //! | [`exchange`] | Versioned import and export. |
 //! | [`demo`] | Bundled Example Corp investigation archive. |
+//! | [`gotham_showcase`] | Full-spectrum Gotham UI showcase archive. |
 //! | [`ingest`] | STIX, MISP, CSV/JSON, and Evidence Batch file ingest. |
 //! | [`geo`] | Local geo lookups (JSON or MMDB). No network. Missing files degrade. |
 //! | [`playbook`] | YAML playbooks and watch-set automations. Collectors still return batches. |
@@ -55,6 +56,7 @@ pub mod exec;
 pub mod export;
 pub mod files;
 pub mod geo;
+pub mod gotham_showcase;
 pub mod ingest;
 pub mod jobs;
 pub mod logging;
