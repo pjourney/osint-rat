@@ -14,17 +14,19 @@ use crate::model::{
     CommunityReport, ComponentsReport, Confidence, CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS,
     DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES, DeltaError, EgoDiffOptions, EgoDiffReport, EntityKind,
     InvestigationData, LinkPredictError, LinkPredictOptions, LinkPredictionReport, Marking,
-    MatchEvidence, MotifError, MotifsOptions, MotifsReport, ObjectView, OqlEvalContext, OqlMatch,
-    PageKind, PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport,
-    PivotLookupReport, PivotOptions, PivotReport, PropertyConflict, Proposal, ProposalStatus,
-    Provenance, RefKind, SearchAroundQuery, SearchAroundResult, SearchItemKind,
-    ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalQuery, Timestamp,
-    WatchCondition, WatchEvaluationReport, Workspace, case_overlaps, centrality_report,
+    MatchEvidence, MotifError, MotifsOptions, MotifsReport, ObjectExplorerPivotSummary,
+    ObjectExplorerView, ObjectView, OqlEvalContext, OqlMatch, PageKind, PageRankParams,
+    PathDirection, PatternOfLifeOptions, PatternOfLifeReport, PivotLookupReport, PivotOptions,
+    PivotReport, PropertyConflict, Proposal, ProposalStatus, Provenance, RefKind,
+    SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport, SnapshotDelta,
+    SnapshotDeltaOptions, TemporalQuery, Timestamp, WatchCondition, WatchEvaluationReport,
+    Workspace, build_object_explorer_for_entity, case_overlaps, centrality_report,
     co_occurrence_report, common_neighbors, connected_components, cross_case_overlaps,
     detect_communities, detect_cycles, detect_motifs, detect_property_conflicts, diff_snapshot,
     ego_diff, evaluate_oql, find_bridges_and_articulations, list_collector_snapshots, parse_oql,
     pattern_of_life_report, pivot_lookup, predict_missing_links, redact_investigation,
     search_around, shortest_paths, snapshot_as_of, stricter_marking, suggest_resolutions,
+    summarize_pivot_for_case,
 };
 use crate::storage::{NewFinding, NewPage, PLAYBOOK_AGENT_NAME, SearchOptions, SearchPage, Store};
 
@@ -124,6 +126,117 @@ pub fn object_view_for_ref(store: &Store, investigation_id: Uuid, raw: &str) -> 
             "{raw} is a {} reference; Object View needs an entity (E-n) or page (P-n)",
             other.prefix()
         )),
+    }
+}
+
+/// Enriched Object Explorer panel for the Gotham Entity Inspector.
+///
+/// Additive fields on top of [`ObjectView`]: property assertion history with conflict flags,
+/// entity-scoped Admiralty / corroboration, chronological events, and a TLP-isolated cross-case
+/// pivot summary. No schema or archive bump.
+pub fn object_explorer_view_for_ref(
+    store: &Store,
+    investigation_id: Uuid,
+    raw: &str,
+) -> Result<ObjectExplorerView> {
+    let data = store.load_investigation(investigation_id)?;
+    let workspace = Workspace::new(data);
+    let (kind, record_id) = store
+        .resolve_record_ref(investigation_id, raw)?
+        .ok_or_else(|| eyre!("no object {raw:?} in this investigation"))?;
+    match kind {
+        RefKind::Entity => {
+            let entity = workspace
+                .entity(record_id)
+                .ok_or_else(|| eyre!("entity {raw} is missing"))?
+                .clone();
+            let assertions = store.list_property_assertions(entity.id, true)?;
+            let kind_filter = explorer_kind_filter(&entity.kind);
+            let pivot = explorer_pivot_summary(
+                store,
+                investigation_id,
+                &entity.value,
+                kind_filter,
+                workspace.data.investigation.marking,
+            );
+            Ok(build_object_explorer_for_entity(
+                &workspace,
+                entity.id,
+                &assertions,
+                pivot,
+            ))
+        }
+        RefKind::Page => {
+            let page = workspace
+                .page(record_id)
+                .ok_or_else(|| eyre!("page {raw} is missing"))?;
+            if let Some(entity_id) = page.entity_id {
+                let assertions = store.list_property_assertions(entity_id, true)?;
+                let entity = workspace
+                    .entity(entity_id)
+                    .ok_or_else(|| eyre!("page entity {entity_id} is missing"))?;
+                let kind_filter = explorer_kind_filter(&entity.kind);
+                let pivot = explorer_pivot_summary(
+                    store,
+                    investigation_id,
+                    &entity.value,
+                    kind_filter,
+                    workspace.data.investigation.marking,
+                );
+                let mut view =
+                    build_object_explorer_for_entity(&workspace, entity_id, &assertions, pivot);
+                view.object = ObjectView::for_page(&workspace, page);
+                Ok(view)
+            } else {
+                Ok(ObjectExplorerView::from_object(ObjectView::for_page(
+                    &workspace, page,
+                )))
+            }
+        }
+        other => Err(eyre!(
+            "{raw} is a {} reference; Object Explorer needs an entity (E-n) or page (P-n)",
+            other.prefix()
+        )),
+    }
+}
+
+fn explorer_kind_filter(kind: &EntityKind) -> Option<&str> {
+    match kind {
+        EntityKind::Other(_) | EntityKind::Unknown => None,
+        other => Some(other.as_str()),
+    }
+}
+
+fn explorer_pivot_summary(
+    store: &Store,
+    investigation_id: Uuid,
+    value: &str,
+    kind_filter: Option<&str>,
+    ceiling: Marking,
+) -> ObjectExplorerPivotSummary {
+    match pivot_lookup_view(store, value, kind_filter, Some(ceiling)) {
+        Ok(report) => {
+            let occurrence_pairs: Vec<(Uuid, Uuid)> = report
+                .occurrences
+                .iter()
+                .map(|occurrence| (occurrence.investigation_id, occurrence.entity_id))
+                .collect();
+            summarize_pivot_for_case(
+                &report.value,
+                kind_filter,
+                investigation_id,
+                report.case_count,
+                &occurrence_pairs,
+            )
+        }
+        Err(_) => ObjectExplorerPivotSummary {
+            value: value.to_string(),
+            kind: kind_filter.map(str::to_string),
+            case_count: 1,
+            other_case_count: 0,
+            other_match_count: 0,
+            has_cross_case_matches: false,
+        },
     }
 }
 

@@ -35,6 +35,7 @@ import type {
   MergeResolutionResponse,
   UnmergeResult,
   MotifsReport,
+  ObjectExplorerView,
   OntologySchema,
   OqlResponse,
   PatternOfLifeReport,
@@ -901,6 +902,7 @@ export class ApiClient {
       limit?: number;
       asOf?: string;
       knownAt?: string;
+      signal?: AbortSignal;
     } = {},
   ): Promise<LinkPredictionReport> {
     const params = new URLSearchParams();
@@ -922,6 +924,18 @@ export class ApiClient {
     const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<LinkPredictionReport>(
       `/v1/investigations/${encodeURIComponent(id)}/graph/predict${suffix}`,
+      options.signal,
+    );
+  }
+
+  async getObjectExplorer(
+    id: string,
+    reference: string,
+    signal?: AbortSignal,
+  ): Promise<ObjectExplorerView> {
+    return this.getJson<ObjectExplorerView>(
+      `/v1/investigations/${encodeURIComponent(id)}/objects/${encodeURIComponent(reference)}`,
+      signal,
     );
   }
 
@@ -1084,14 +1098,15 @@ export class ApiClient {
     return (await response.json()) as { status: string };
   }
 
-  private async getJson<T>(path: string): Promise<T> {
-    return this.sendJson<T>(path, "GET");
+  private async getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+    return this.sendJson<T>(path, "GET", undefined, signal);
   }
 
   private async sendJson<T>(
     path: string,
     method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
     body?: unknown,
+    signal?: AbortSignal,
   ): Promise<T> {
     const headers: Record<string, string> = {
       Accept: "application/json",
@@ -1104,6 +1119,7 @@ export class ApiClient {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     });
     if (!response.ok) {
       let message = `request failed (${response.status})`;

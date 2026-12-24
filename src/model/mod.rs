@@ -35,6 +35,7 @@ pub mod link_predict;
 pub mod marking;
 pub mod motifs;
 pub mod note;
+pub mod object_explorer;
 pub mod ontology;
 pub mod oql;
 pub mod page;
@@ -150,6 +151,13 @@ pub use motifs::{
     TriangleMotif, detect_cycles, detect_motifs, ego_diff,
 };
 pub use note::Note;
+pub use object_explorer::{
+    EntityAdmiraltySourceGrade, EntityAdmiraltySummary, EntityCorroborationSummary,
+    ObjectExplorerEvent, ObjectExplorerPivotSummary, ObjectExplorerView,
+    PropertyAssertionExplorerEntry, PropertyAssertionGroup, build_object_explorer_for_entity,
+    entity_admiralty_summary, entity_corroboration_summary, entity_explorer_events,
+    group_property_assertion_history, summarize_pivot_for_case,
+};
 pub use ontology::{
     ACTION_TYPES, ActionType, CataloguedLink, LINK_TYPES, LinkDirection, LinkType, OBJECT_TYPES,
     ObjectType, ObjectView, action_type, inverse_of, link_group_label, link_type, local_actor,

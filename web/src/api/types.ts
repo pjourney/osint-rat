@@ -120,6 +120,7 @@ export interface CaseEvent {
   provenance: Provenance;
   /** Serde `Fields`: array of `[key, value]` pairs (includes optional `marking`). */
   fields?: Array<[string, string]> | Record<string, string>;
+  entity_ids?: string[];
   created_at: string;
 }
 
@@ -903,6 +904,119 @@ export interface ConflictingAssertion {
 export interface PropertyConflict {
   key: string;
   assertions: ConflictingAssertion[];
+}
+
+/** Additive Object Explorer fields on `GET …/objects/{reference}` (flattened with ObjectView). */
+export interface PropertyAssertionExplorerEntry {
+  id: string;
+  key: string;
+  value: string;
+  /** Compact badge: COL / EXT / ANL / AI. */
+  provenance: string;
+  provenance_key: string;
+  source_id?: string | null;
+  asserted_at: string;
+  observed_at?: string | null;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  superseded_at?: string | null;
+  is_active: boolean;
+  admiralty?: string | null;
+}
+
+export interface PropertyAssertionGroupView {
+  key: string;
+  has_conflict: boolean;
+  assertions: PropertyAssertionExplorerEntry[];
+}
+
+export interface EntityAdmiraltySourceGrade {
+  source_id: string;
+  reference: string;
+  title: string;
+  grade?: string | null;
+}
+
+export interface EntityAdmiraltySummary {
+  sources: EntityAdmiraltySourceGrade[];
+  strongest?: string | null;
+}
+
+export interface EntityCorroborationSummary {
+  corroborated: number;
+  single_origin_echo: number;
+  uncorroborated: number;
+  circular_warning_count: number;
+  claims: CorroborationClaim[];
+}
+
+export interface ObjectExplorerPivotSummary {
+  value: string;
+  kind?: string | null;
+  case_count: number;
+  other_case_count: number;
+  other_match_count: number;
+  has_cross_case_matches: boolean;
+}
+
+export interface ObjectExplorerEvent {
+  id: string;
+  reference: string;
+  title: string;
+  started_at: string;
+  provenance: string;
+}
+
+export interface ObjectSourceView {
+  reference: string;
+  title: string;
+  provenance: string;
+}
+
+export interface ObjectFindingView {
+  reference: string;
+  title: string;
+  provenance: string;
+}
+
+/** Enriched Object Explorer panel (`ObjectView` fields flattened at top level). */
+export interface ObjectExplorerView {
+  object_type: string;
+  object_label: string;
+  title: string;
+  short_ref: string;
+  groups: Array<{
+    id: string;
+    label: string;
+    properties: Array<{ key: string; label: string; value: string; required: boolean }>;
+  }>;
+  links: Array<{
+    label: string;
+    catalogued: boolean;
+    links: Array<{
+      direction: string;
+      relationship_kind: string;
+      entity_ref: string;
+      entity_label: string;
+      entity_kind: string;
+    }>;
+  }>;
+  sources: ObjectSourceView[];
+  findings: ObjectFindingView[];
+  constituents: Array<{
+    reference: string;
+    kind: string;
+    value: string;
+    label: string;
+  }>;
+  resolution_ref?: string | null;
+  entity_id?: string | null;
+  property_assertions: PropertyAssertionGroupView[];
+  conflicts: PropertyConflict[];
+  admiralty: EntityAdmiraltySummary;
+  corroboration: EntityCorroborationSummary;
+  pivot: ObjectExplorerPivotSummary;
+  events: ObjectExplorerEvent[];
 }
 
 export interface ResolutionSuggestionView {
