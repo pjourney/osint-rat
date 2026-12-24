@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{Datelike, Duration, TimeZone, Timelike, Utc};
+use chrono::{DateTime, Datelike, Duration, TimeZone, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -34,6 +34,12 @@ pub const MIN_TZ_OFFSET_MINUTES: i32 = -720;
 pub const MAX_TZ_OFFSET_MINUTES: i32 = 840;
 /// Sample co-occurrence timestamps retained per pair.
 pub const MAX_CO_OCCURRENCE_SAMPLES: usize = 5;
+/// Upper bound for burst `bucket_secs` (~100 years). Rejects values that would
+/// wrap `u64 as i64` or panic inside [`Duration::seconds`] / `DateTime` addition.
+pub const MAX_BUCKET_SECS: u64 = 366 * 86_400 * 100;
+/// Upper bound for co-occurrence `window_secs` (~100 years). Same panic floor as
+/// [`MAX_BUCKET_SECS`].
+pub const MAX_WINDOW_SECS: u64 = 366 * 86_400 * 100;
 /// Quiet-gap floor when using the adaptive inter-arrival heuristic (24 hours).
 const MIN_ADAPTIVE_GAP_SECS: i64 = 86_400;
 /// Multiplier on the median inter-arrival used by the adaptive quiet-gap threshold.
@@ -42,9 +48,9 @@ const ADAPTIVE_GAP_MEDIAN_FACTOR: i64 = 3;
 /// Why a pattern-of-life / co-occurrence query could not run.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PatternOfLifeError {
-    /// `bucket_secs` was zero.
+    /// `bucket_secs` was zero or above [`MAX_BUCKET_SECS`].
     InvalidBucketSecs,
-    /// `window_secs` was zero.
+    /// `window_secs` was zero or above [`MAX_WINDOW_SECS`].
     InvalidWindowSecs,
     /// `tz_offset_minutes` outside [`MIN_TZ_OFFSET_MINUTES`]..=[`MAX_TZ_OFFSET_MINUTES`].
     InvalidTzOffset(i32),
@@ -57,8 +63,12 @@ pub enum PatternOfLifeError {
 impl std::fmt::Display for PatternOfLifeError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InvalidBucketSecs => formatter.write_str("bucket_secs must be greater than 0"),
-            Self::InvalidWindowSecs => formatter.write_str("window_secs must be greater than 0"),
+            Self::InvalidBucketSecs => {
+                write!(formatter, "bucket_secs must be in 1..={MAX_BUCKET_SECS}")
+            }
+            Self::InvalidWindowSecs => {
+                write!(formatter, "window_secs must be in 1..={MAX_WINDOW_SECS}")
+            }
             Self::InvalidTzOffset(value) => write!(
                 formatter,
                 "tz_offset_minutes must be in [{MIN_TZ_OFFSET_MINUTES}, {MAX_TZ_OFFSET_MINUTES}]; got {value}"
@@ -366,7 +376,7 @@ pub fn co_occurrence_report(
     data: &InvestigationData,
     options: CoOccurrenceOptions,
 ) -> Result<CoOccurrenceReport, PatternOfLifeError> {
-    if options.window_secs == 0 {
+    if !is_valid_window_secs(options.window_secs) {
         return Err(PatternOfLifeError::InvalidWindowSecs);
     }
     let observations = extract_activity_observations(data);
@@ -385,13 +395,15 @@ pub fn co_occurrence_report(
         stamps.dedup();
     }
     let entity_ids: Vec<Uuid> = by_entity.keys().copied().collect();
-    let window = Duration::seconds(options.window_secs as i64);
+    // Bound-checked above; fits in i64 and chrono Duration::seconds.
+    let window_secs = options.window_secs as i64;
     let mut pairs = Vec::new();
     for (left_index, &entity_a) in entity_ids.iter().enumerate() {
         for &entity_b in &entity_ids[left_index + 1..] {
             let left = by_entity.get(&entity_a).expect("present");
             let right = by_entity.get(&entity_b).expect("present");
-            if let Some(pair) = score_co_occurrence_pair(entity_a, entity_b, left, right, window)
+            if let Some(pair) =
+                score_co_occurrence_pair(entity_a, entity_b, left, right, window_secs)
                 && pair.co_occurrence_count as usize >= options.min_co_occurrences
             {
                 pairs.push(pair);
@@ -427,7 +439,7 @@ pub fn co_occurrence_report(
 }
 
 fn validate_pattern_options(options: &PatternOfLifeOptions) -> Result<(), PatternOfLifeError> {
-    if options.bucket_secs == 0 {
+    if !is_valid_bucket_secs(options.bucket_secs) {
         return Err(PatternOfLifeError::InvalidBucketSecs);
     }
     if !(MIN_TZ_OFFSET_MINUTES..=MAX_TZ_OFFSET_MINUTES).contains(&options.tz_offset_minutes) {
@@ -439,6 +451,28 @@ fn validate_pattern_options(options: &PatternOfLifeOptions) -> Result<(), Patter
         return Err(PatternOfLifeError::InvalidZThreshold(options.z_threshold));
     }
     Ok(())
+}
+
+fn is_valid_bucket_secs(bucket_secs: u64) -> bool {
+    bucket_secs > 0 && bucket_secs <= MAX_BUCKET_SECS
+}
+
+fn is_valid_window_secs(window_secs: u64) -> bool {
+    window_secs > 0 && window_secs <= MAX_WINDOW_SECS
+}
+
+/// Inclusive lower bound for co-occurrence sweep: `stamp - secs`, saturating.
+fn stamp_minus_secs(stamp: Timestamp, secs: i64) -> Timestamp {
+    stamp
+        .checked_sub_signed(Duration::seconds(secs))
+        .unwrap_or(DateTime::<Utc>::MIN_UTC)
+}
+
+/// Inclusive upper bound for co-occurrence sweep: `stamp + secs`, saturating.
+fn stamp_plus_secs(stamp: Timestamp, secs: i64) -> Timestamp {
+    stamp
+        .checked_add_signed(Duration::seconds(secs))
+        .unwrap_or(DateTime::<Utc>::MAX_UTC)
 }
 
 fn require_visible_entity(
@@ -525,7 +559,9 @@ fn push_relationship_endpoint(
 }
 
 fn shift_timestamp(timestamp: Timestamp, tz_offset_minutes: i32) -> Timestamp {
-    timestamp + Duration::minutes(i64::from(tz_offset_minutes))
+    timestamp
+        .checked_add_signed(Duration::minutes(i64::from(tz_offset_minutes)))
+        .unwrap_or(timestamp)
 }
 
 fn monday_based_weekday(num_days_from_monday: u32) -> usize {
@@ -629,14 +665,15 @@ fn detect_bursts(
     bucket_secs: u64,
     z_threshold: f64,
 ) -> Vec<TemporalBurst> {
-    if observations.is_empty() || bucket_secs == 0 {
+    if observations.is_empty() || !is_valid_bucket_secs(bucket_secs) {
         return Vec::new();
     }
-    let bucket = Duration::seconds(bucket_secs as i64);
+    // Bound-checked above; fits in i64 without wrapping.
+    let bucket_secs_i64 = bucket_secs as i64;
     let mut buckets: BTreeMap<i64, (u64, BTreeSet<Uuid>)> = BTreeMap::new();
     for observation in observations {
-        let start_secs = floor_div_i64(observation.timestamp.timestamp(), bucket_secs as i64)
-            .saturating_mul(bucket_secs as i64);
+        let start_secs = floor_div_i64(observation.timestamp.timestamp(), bucket_secs_i64)
+            .saturating_mul(bucket_secs_i64);
         let entry = buckets
             .entry(start_secs)
             .or_insert_with(|| (0, BTreeSet::new()));
@@ -680,7 +717,7 @@ fn detect_bursts(
             .timestamp_opt(start_secs, 0)
             .single()
             .unwrap_or_else(|| observations[0].timestamp);
-        let bucket_end = bucket_start + bucket - Duration::seconds(1);
+        let bucket_end = stamp_plus_secs(bucket_start, bucket_secs_i64.saturating_sub(1));
         bursts.push(TemporalBurst {
             bucket_start,
             bucket_end,
@@ -705,14 +742,13 @@ fn score_co_occurrence_pair(
     entity_b: Uuid,
     left: &[Timestamp],
     right: &[Timestamp],
-    window: Duration,
+    window_secs: i64,
 ) -> Option<CoOccurrencePair> {
-    if left.is_empty() || right.is_empty() {
+    if left.is_empty() || right.is_empty() || window_secs <= 0 {
         return None;
     }
     // Two-pointer sweep: count distinct co-occurrence windows keyed by the earlier stamp
-    // floored to `window`, so a noisy entity cannot explode pair counts to O(N·M).
-    let window_secs = window.num_seconds().max(1);
+    // floored to `window_secs`, so a noisy entity cannot explode pair counts to O(N·M).
     let mut window_keys: BTreeSet<i64> = BTreeSet::new();
     let mut sample_timestamps = Vec::new();
     let mut first_co: Option<Timestamp> = None;
@@ -720,11 +756,13 @@ fn score_co_occurrence_pair(
     let mut min_delta_secs: Option<i64> = None;
     let mut right_lo = 0usize;
     for &left_stamp in left {
-        while right_lo < right.len() && right[right_lo] < left_stamp - window {
+        let window_lo = stamp_minus_secs(left_stamp, window_secs);
+        let window_hi = stamp_plus_secs(left_stamp, window_secs);
+        while right_lo < right.len() && right[right_lo] < window_lo {
             right_lo += 1;
         }
         let mut right_hi = right_lo;
-        while right_hi < right.len() && right[right_hi] <= left_stamp + window {
+        while right_hi < right.len() && right[right_hi] <= window_hi {
             let right_stamp = right[right_hi];
             let delta = (right_stamp - left_stamp).num_seconds().abs();
             if delta <= window_secs {
@@ -1183,6 +1221,76 @@ mod tests {
             )
             .expect_err("window"),
             PatternOfLifeError::InvalidWindowSecs
+        );
+    }
+
+    #[test]
+    fn rejects_huge_bucket_and_window_without_panic() {
+        let data = empty_data(Vec::new());
+        assert_eq!(
+            pattern_of_life_report(
+                &data,
+                PatternOfLifeOptions {
+                    bucket_secs: u64::MAX,
+                    ..PatternOfLifeOptions::default()
+                }
+            )
+            .expect_err("bucket max"),
+            PatternOfLifeError::InvalidBucketSecs
+        );
+        assert_eq!(
+            pattern_of_life_report(
+                &data,
+                PatternOfLifeOptions {
+                    bucket_secs: MAX_BUCKET_SECS + 1,
+                    ..PatternOfLifeOptions::default()
+                }
+            )
+            .expect_err("bucket over max"),
+            PatternOfLifeError::InvalidBucketSecs
+        );
+        assert_eq!(
+            co_occurrence_report(
+                &data,
+                CoOccurrenceOptions {
+                    window_secs: u64::MAX,
+                    ..CoOccurrenceOptions::default()
+                }
+            )
+            .expect_err("window max"),
+            PatternOfLifeError::InvalidWindowSecs
+        );
+        assert_eq!(
+            co_occurrence_report(
+                &data,
+                CoOccurrenceOptions {
+                    window_secs: i64::MAX as u64,
+                    ..CoOccurrenceOptions::default()
+                }
+            )
+            .expect_err("window i64::MAX"),
+            PatternOfLifeError::InvalidWindowSecs
+        );
+        // Max-legal bounds still succeed on empty data (no chrono panic).
+        assert!(
+            pattern_of_life_report(
+                &data,
+                PatternOfLifeOptions {
+                    bucket_secs: MAX_BUCKET_SECS,
+                    ..PatternOfLifeOptions::default()
+                }
+            )
+            .is_ok()
+        );
+        assert!(
+            co_occurrence_report(
+                &data,
+                CoOccurrenceOptions {
+                    window_secs: MAX_WINDOW_SECS,
+                    ..CoOccurrenceOptions::default()
+                }
+            )
+            .is_ok()
         );
     }
 

@@ -22,9 +22,10 @@ use chrono::{DateTime, SubsecRound, Utc};
 use crate::model::{
     AchMatrix, AgentAction, CoOccurrenceOptions, CorroborationReport, DEFAULT_BUCKET_SECS,
     DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_MIN_CO_OCCURRENCES, DEFAULT_WINDOW_SECS,
-    DEFAULT_Z_THRESHOLD, InvestigationData, MAX_TZ_OFFSET_MINUTES, MIN_TZ_OFFSET_MINUTES, Marking,
-    ObjectView, OntologySchema, PatternOfLifeOptions, Proposal, SavedView, SchemaValidationOptions,
-    SnapshotDelta, SnapshotDeltaOptions, TemporalQuery, Timestamp, Workspace, ach_matrix,
+    DEFAULT_Z_THRESHOLD, InvestigationData, MAX_BUCKET_SECS, MAX_TZ_OFFSET_MINUTES,
+    MAX_WINDOW_SECS, MIN_TZ_OFFSET_MINUTES, Marking, ObjectView, OntologySchema,
+    PatternOfLifeOptions, Proposal, SavedView, SchemaValidationOptions, SnapshotDelta,
+    SnapshotDeltaOptions, TemporalQuery, Timestamp, Workspace, ach_matrix,
     analyze_corroboration_as_of, diff_graph_as_of, redact_investigation, snapshot_as_of,
     validate_investigation_schema, validate_schema_definition,
 };
@@ -1004,9 +1005,9 @@ fn parse_pattern_of_life_options(
         )));
     }
     let bucket_secs = query.bucket_secs.unwrap_or(DEFAULT_BUCKET_SECS);
-    if bucket_secs == 0 {
+    if bucket_secs == 0 || bucket_secs > MAX_BUCKET_SECS {
         return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
-            "bucket_secs must be greater than 0"
+            "bucket_secs must be in 1..={MAX_BUCKET_SECS}"
         )));
     }
     let z_threshold = query.z_threshold.unwrap_or(DEFAULT_Z_THRESHOLD);
@@ -1032,9 +1033,9 @@ fn parse_co_occurrence_options(
     query: &CoOccurrenceAnalyticsQuery,
 ) -> ApiResult<CoOccurrenceOptions> {
     let window_secs = query.window_secs.unwrap_or(DEFAULT_WINDOW_SECS);
-    if window_secs == 0 {
+    if window_secs == 0 || window_secs > MAX_WINDOW_SECS {
         return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
-            "window_secs must be greater than 0"
+            "window_secs must be in 1..={MAX_WINDOW_SECS}"
         )));
     }
     Ok(CoOccurrenceOptions {
@@ -2425,6 +2426,16 @@ mod tests {
             .await
             .expect("bad bucket");
         assert_eq!(bad_bucket.status(), reqwest::StatusCode::BAD_REQUEST);
+        let huge_bucket = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/analytics/pattern-of-life?bucket_secs={}",
+                u64::MAX
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("huge bucket");
+        assert_eq!(huge_bucket.status(), reqwest::StatusCode::BAD_REQUEST);
         let bad_tz = client
             .get(format!(
                 "{base}/v1/investigations/{id}/analytics/pattern-of-life?tz_offset_minutes=900"
@@ -2465,6 +2476,16 @@ mod tests {
             .await
             .expect("bad window");
         assert_eq!(bad_window.status(), reqwest::StatusCode::BAD_REQUEST);
+        let huge_window = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/analytics/co-occurrence?window_secs={}",
+                u64::MAX
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("huge window");
+        assert_eq!(huge_window.status(), reqwest::StatusCode::BAD_REQUEST);
         let pattern_unauthorized = client
             .get(format!(
                 "{base}/v1/investigations/{id}/analytics/pattern-of-life"

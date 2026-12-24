@@ -640,7 +640,7 @@ pub enum GraphCommand {
         /// Local timezone offset in minutes from UTC (`-720`..=`840`; default 0).
         #[arg(long)]
         tz_offset: Option<i32>,
-        /// Burst bucket width in seconds (default 86400; reject 0).
+        /// Burst bucket width in seconds (default 86400; reject 0 or values above ~100y).
         #[arg(long)]
         bucket_secs: Option<u64>,
         /// Burst z-score threshold (default 2.0; must be finite and > 0).
@@ -661,7 +661,7 @@ pub enum GraphCommand {
     CoOccurrence {
         /// Investigation name, UUID, or unique UUID prefix.
         investigation: String,
-        /// Co-occurrence window in seconds (default 3600; reject 0).
+        /// Co-occurrence window in seconds (default 3600; reject 0 or values above ~100y).
         #[arg(long)]
         window_secs: Option<u64>,
         /// Minimum co-occurrence count to include a pair (default 2).

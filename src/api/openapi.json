@@ -270,7 +270,7 @@
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
           { "name": "entity_id", "in": "query", "schema": { "type": "string" }, "description": "Optional entity UUID, short ref, or unique value/label" },
           { "name": "tz_offset_minutes", "in": "query", "schema": { "type": "integer" }, "description": "UTC offset minutes (−720‥840); default 0" },
-          { "name": "bucket_secs", "in": "query", "schema": { "type": "integer" }, "description": "Burst bucket width; default 86400; 0 → 400" },
+          { "name": "bucket_secs", "in": "query", "schema": { "type": "integer" }, "description": "Burst bucket width; default 86400; 0 or > ~100y → 400" },
           { "name": "z_threshold", "in": "query", "schema": { "type": "number" }, "description": "Burst z-score threshold; default 2.0; ≤0 / NaN → 400" },
           { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
           { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
@@ -289,7 +289,7 @@
         "summary": "Temporal co-occurrence pairs (analytical lead; never auto-links)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
-          { "name": "window_secs", "in": "query", "schema": { "type": "integer" }, "description": "Co-occurrence window; default 3600; 0 → 400" },
+          { "name": "window_secs", "in": "query", "schema": { "type": "integer" }, "description": "Co-occurrence window; default 3600; 0 or > ~100y → 400" },
           { "name": "min_count", "in": "query", "schema": { "type": "integer" }, "description": "Minimum co-occurrence count; default 2" },
           { "name": "limit", "in": "query", "schema": { "type": "integer" }, "description": "Maximum pairs; default 25" },
           { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
