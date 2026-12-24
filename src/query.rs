@@ -69,6 +69,10 @@ pub use crate::model::{
     validate_bulk_triage_request,
 };
 pub use crate::model::{
+    EvidenceVaultError, EvidenceVaultSpec, EvidenceVaultView, build_evidence_vault,
+    validate_evidence_vault_spec,
+};
+pub use crate::model::{
     RelationshipStudioError, RelationshipStudioSpec, RelationshipStudioView,
     build_relationship_studio, validate_relationship_studio_spec,
 };
@@ -1905,6 +1909,23 @@ pub fn relationship_studio_view(
 
 /// True when a relationship-studio error should be mapped to HTTP 404.
 pub fn relationship_studio_error_is_not_found(error: &RelationshipStudioError) -> bool {
+    error.is_not_found()
+}
+
+/// Read-only evidence vault and forensic artifact explorer. Never writes SQLite.
+///
+/// Applies marking-ceiling redaction before bi-temporal filtering so hidden
+/// evidence or linked entity labels cannot leak into counts, hashes, or search.
+pub fn evidence_vault_view(
+    data: &InvestigationData,
+    spec: &EvidenceVaultSpec,
+    reference_time: crate::model::Timestamp,
+) -> Result<EvidenceVaultView, EvidenceVaultError> {
+    crate::model::build_evidence_vault(data, spec, reference_time)
+}
+
+/// True when an evidence-vault error should be mapped to HTTP 404.
+pub fn evidence_vault_error_is_not_found(error: &EvidenceVaultError) -> bool {
     error.is_not_found()
 }
 

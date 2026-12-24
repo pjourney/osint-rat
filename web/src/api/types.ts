@@ -975,6 +975,7 @@ export type AppView =
   | "health"
   | "bulkTriage"
   | "relationships"
+  | "evidenceVault"
   | "blueprints"
   | "auditChain";
 
@@ -4022,6 +4023,102 @@ export interface RelationshipStudioQuery {
   min_confidence?: string;
   uncorroborated_only?: boolean;
   risk?: string;
+  q?: string;
+  limit?: number;
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
+}
+
+export interface EvidenceVaultSourceCount {
+  source: string;
+  count: number;
+}
+
+export interface EvidenceVaultProvenanceCount {
+  provenance: string;
+  badge: string;
+  count: number;
+}
+
+export interface EvidenceVaultNatoCell {
+  reliability: string;
+  credibility: string;
+  code: string;
+  count: number;
+}
+
+export interface EvidenceVaultSummary {
+  total_evidence: number;
+  hashed_count: number;
+  duplicate_hash_group_count: number;
+  unlinked_count: number;
+  nato_graded_count: number;
+  weak_nato_count: number;
+  stale_count: number;
+  by_source: EvidenceVaultSourceCount[];
+  by_provenance: EvidenceVaultProvenanceCount[];
+  nato_matrix: EvidenceVaultNatoCell[];
+}
+
+export interface EvidenceVaultDuplicateGroup {
+  content_hash: string;
+  count: number;
+  evidence_ids: string[];
+}
+
+export interface EvidenceVaultLinkedEntity {
+  id: string;
+  label: string;
+  kind: string;
+}
+
+export interface EvidenceVaultItem {
+  id: string;
+  source: string;
+  title: string;
+  provenance: string;
+  provenance_badge: string;
+  marking: Marking | string;
+  collected_at: string;
+  created_at: string;
+  content_hash?: string | null;
+  content_bytes: number;
+  locator?: string | null;
+  nato_reliability?: string | null;
+  nato_credibility?: string | null;
+  nato_code?: string | null;
+  linked_entities: EvidenceVaultLinkedEntity[];
+  linked_relationship_count: number;
+  linked_hypothesis_count: number;
+  flags: string[];
+  excerpt?: string | null;
+}
+
+export interface EvidenceVaultView {
+  investigation_id: string;
+  marking_ceiling?: Marking | null;
+  as_of?: string | null;
+  known_at?: string | null;
+  stale_days: number;
+  total_visible_evidence: number;
+  filtered_count: number;
+  truncated: boolean;
+  summary: EvidenceVaultSummary;
+  duplicate_groups: EvidenceVaultDuplicateGroup[];
+  items: EvidenceVaultItem[];
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
+}
+
+export interface EvidenceVaultQuery {
+  as_of?: string;
+  known_at?: string;
+  stale_days?: number;
+  provenance?: string;
+  source?: string;
+  nato_reliability?: string;
+  flag?: string;
   q?: string;
   limit?: number;
   marking_ceiling?: Marking;

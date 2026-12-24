@@ -418,6 +418,8 @@ In the embedded SPA, open **Bulk Triage** (`g 7`, Left Rail, or Command Palette)
 
 In the embedded SPA, open **Relationships** (`g 8`, Left Rail, or Command Palette) for the Relationship & Link Intelligence Matrix Studio. The KPI bar shows total visible links, corroboration rate, AI-only links, reciprocal pairs, and average confidence. Click an Entity-Kind × Entity-Kind heatmap cell to filter the ranked table (`GET …/relationships/studio`). Filter by search text, relationship kind, provenance pills (`COL`/`EXT`/`ANL`/`AI`), minimum confidence, uncorroborated-only, and risk flags. Honour the global TLP ceiling plus `as_of` / `known_at`. Pivot to Inspect, Dossier 360, or Pathfinder. Export the already-redacted rows as JSON or CSV. The studio is read-only.
 
+In the embedded SPA, open **Evidence Vault** (`g 9`, Left Rail, or Command Palette) for the Evidence Vault & Forensic Artifact Explorer Studio. The KPI bar shows total visible artifacts, SHA-256 hashed percentage, duplicate hash clusters, NATO-graded percentage, unlinked orphans, and stale artifacts. Click a NATO reliability row or source pill to filter the vault table (`GET …/evidence/studio`). Filter by search text, provenance pills (`COL`/`EXT`/`ANL`/`AI`), forensic flags, and `stale_days`. Selecting an artifact opens a fenced detail drawer with the full digest, plain-text excerpt, and one-click pivots to Inspector, Dossier 360, or Lineage. Honour the global TLP ceiling plus `as_of` / `known_at`. Export the already-redacted custody manifest as JSON, CSV, or Markdown. The studio is read-only.
+
 In the embedded SPA, open **Lineage** (`g y`, Left Rail, or Command Palette) for the Data Lineage & Source Reliability Studio. The Provenance DAG traces `Source/Collector -> Evidence -> Claims`, the Admiralty tab shows the 6×6 `A–F × 1–6` matrix and source concentration, and Vulnerability triage flags Single-Source and AI-Only claims before release (`GET …/lineage/studio`). Focus Selected Entity follows the split-pane selection. Export the report as JSON or CSV. The studio is read-only and honours the global TLP ceiling plus `as_of` / `known_at`.
 
 In the embedded SPA, open **Saved Views** (`g w`, Left Rail, or Command Palette) for the Saved Views, Analytical Workspaces & Investigation Bookmarks Studio. The library lists V14 views and Graph Canvas lenses with TLP-safe live match counts, provenance mix, and validation status. **Preview Matches** evaluates the selected view read-only under the active ceiling (`GET …/views/studio`, `POST …/views/{id}/preview`). Create/Edit requires an explicit confirm and writes a hash-chained audit row. Export the visible library as JSON or CSV. Existing OQL Studio saved-view CRUD is unchanged.
@@ -1069,6 +1071,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g 6` | Ontology Health, Quality & Coverage Diagnostics Studio |
 | `g 7` | Bulk Triage & Multi-Entity Batch Operations Studio |
 | `g 8` | Relationship & Link Intelligence Matrix Studio |
+| `g 9` | Evidence Vault & Forensic Artifact Explorer Studio |
 | `g x` | STIX 2.1 Indicator Studio |
 | `g f` | Cases & Archives Studio |
 | `g w` | Saved Views & Workspaces Studio |
