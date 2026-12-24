@@ -237,7 +237,7 @@ export class ApiClient {
 
   async listSnapshots(
     id: string,
-    options: { collector?: string; target?: string } = {},
+    options: { collector?: string; target?: string; maxMarking?: Marking } = {},
   ): Promise<SnapshotsResponse> {
     const params = new URLSearchParams();
     if (options.collector && options.collector.trim() !== "") {
@@ -245,6 +245,9 @@ export class ApiClient {
     }
     if (options.target && options.target.trim() !== "") {
       params.set("target", options.target.trim());
+    }
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
     }
     const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<SnapshotsResponse>(

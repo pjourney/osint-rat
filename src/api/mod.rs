@@ -301,6 +301,10 @@ pub fn router_with_ui(
             get(snapshots_diff_handler),
         )
         .route(
+            "/v1/investigations/{id}/snapshots/delta",
+            get(snapshots_diff_handler),
+        )
+        .route(
             "/v1/investigations/{id}/hypotheses",
             get(list_hypotheses_handler).post(create_hypothesis_handler),
         )
@@ -1884,6 +1888,7 @@ async fn snapshot_diff_handler(
 struct ListSnapshotsQuery {
     collector: Option<String>,
     target: Option<String>,
+    max_marking: Option<String>,
 }
 
 async fn list_snapshots_handler(
@@ -1893,6 +1898,13 @@ async fn list_snapshots_handler(
     Query(query): Query<ListSnapshotsQuery>,
 ) -> ApiResult<Json<serde_json::Value>> {
     authorize(&headers, &state.token)?;
+    let ceiling = match query.max_marking.as_deref() {
+        None => None,
+        Some(raw) => Some(
+            Marking::parse(raw)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+    };
     let store = state.store.lock().await;
     let investigation = store
         .require_investigation(&id)
@@ -1903,6 +1915,7 @@ async fn list_snapshots_handler(
     let filter = CollectorSnapshotFilter {
         collector: query.collector,
         target: query.target,
+        max_marking: ceiling,
     };
     let snapshots = list_collector_snapshots_view(&data, filter);
     Ok(Json(serde_json::json!({ "snapshots": snapshots })))
@@ -1910,8 +1923,14 @@ async fn list_snapshots_handler(
 
 #[derive(Debug, Deserialize)]
 struct SnapshotsDiffQuery {
-    from: String,
-    to: String,
+    /// Baseline snapshot Source UUID (`from` alias).
+    from: Option<String>,
+    /// Compare snapshot Source UUID (`to` alias).
+    to: Option<String>,
+    /// Alias for [`Self::from`].
+    base_id: Option<String>,
+    /// Alias for [`Self::to`].
+    head_id: Option<String>,
     max_marking: Option<String>,
 }
 
@@ -1929,9 +1948,30 @@ fn parse_required_source_id(raw: &str, name: &str) -> ApiResult<Uuid> {
     })
 }
 
+fn resolve_snapshots_diff_pair(query: &SnapshotsDiffQuery) -> ApiResult<(Uuid, Uuid)> {
+    let from_raw = query
+        .from
+        .as_deref()
+        .or(query.base_id.as_deref())
+        .ok_or_else(|| {
+            ApiError::bad_request(color_eyre::eyre::eyre!("from (or base_id) is required"))
+        })?;
+    let to_raw = query
+        .to
+        .as_deref()
+        .or(query.head_id.as_deref())
+        .ok_or_else(|| {
+            ApiError::bad_request(color_eyre::eyre::eyre!("to (or head_id) is required"))
+        })?;
+    let base_source = parse_required_source_id(from_raw, "from")?;
+    let head_source = parse_required_source_id(to_raw, "to")?;
+    Ok((base_source, head_source))
+}
+
 /// Diff two snapshot (source) UUIDs via the pure PR #86 engine.
 ///
-/// Cross-investigation IDs resolve as unknown sources → **404**.
+/// Accepts `from`/`to` or `base_id`/`head_id`. Served at both `/snapshots/diff`
+/// and `/snapshots/delta`. Cross-investigation IDs resolve as unknown sources → **404**.
 async fn snapshots_diff_handler(
     headers: HeaderMap,
     State(state): State<ApiState>,
@@ -1939,8 +1979,7 @@ async fn snapshots_diff_handler(
     Query(query): Query<SnapshotsDiffQuery>,
 ) -> ApiResult<Json<SnapshotDelta>> {
     authorize(&headers, &state.token)?;
-    let base_source = parse_required_source_id(&query.from, "from")?;
-    let head_source = parse_required_source_id(&query.to, "to")?;
+    let (base_source, head_source) = resolve_snapshots_diff_pair(&query)?;
     let ceiling = match query.max_marking.as_deref() {
         None => None,
         Some(raw) => Some(
@@ -8019,6 +8058,69 @@ mod tests {
             .await
             .expect("bad uuid");
         assert_eq!(bad_uuid.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let alias = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/snapshots/delta?base_id={base_id}&head_id={head_id}"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("delta alias");
+        assert_eq!(alias.status(), reqwest::StatusCode::OK);
+        let alias_body: serde_json::Value =
+            serde_json::from_slice(&alias.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(alias_body["mode"], "source_run");
+        assert_eq!(alias_body["base_source_id"], base_id.to_string());
+        assert_eq!(alias_body["head_source_id"], head_id.to_string());
+    }
+
+    #[tokio::test]
+    async fn snapshots_diff_applies_max_marking_ceiling() {
+        let (store, id, base_id, head_id) = snapshot_diff_seeded_store();
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let redacted = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/snapshots/diff?from={base_id}&to={head_id}&max_marking=tlp:clear"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("redacted");
+        assert_eq!(redacted.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&redacted.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body["max_marking"], "tlp:clear");
+        let debug = format!("{body}");
+        assert!(
+            !debug.contains("tlp:red"),
+            "above-ceiling markings must not leak: {debug}"
+        );
+
+        let again = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/snapshots/diff?from={base_id}&to={head_id}&max_marking=tlp:clear"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("again");
+        assert_eq!(again.status(), reqwest::StatusCode::OK);
+        let again_body: serde_json::Value =
+            serde_json::from_slice(&again.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body, again_body, "snapshot delta must be deterministic");
+
+        let bad_ceiling = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/snapshots/diff?from={base_id}&to={head_id}&max_marking=not-a-marking"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad ceiling");
+        assert_eq!(bad_ceiling.status(), reqwest::StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

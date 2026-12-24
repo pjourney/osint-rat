@@ -36,7 +36,7 @@ import {
   type AuthoringKind,
   type RelationshipPrefill,
 } from "./features/authoring";
-import { SnapshotsStudio } from "./features/collectors";
+import { SnapshotDeltaStudio } from "./features/snapshots";
 import { DossierComposer } from "./features/dossier";
 import { BriefingStudioView } from "./features/briefing";
 import { GovernanceStudio } from "./features/governance";
@@ -762,10 +762,16 @@ export default function App() {
               />
             )}
             {activeInvestigation && view === "snapshots" && (
-              <SnapshotsStudio
+              <SnapshotDeltaStudio
                 client={client}
                 caseId={activeInvestigation.id}
+                caseMarking={activeInvestigation.marking}
                 onSelectEntity={setSelectedEntityId}
+                onOpenInGraph={(entityId) => {
+                  setSelectedEntityId(entityId);
+                  setView("graph");
+                  setSearchAroundRequest({ entityId });
+                }}
               />
             )}
             {activeInvestigation && view === "proposals" && (

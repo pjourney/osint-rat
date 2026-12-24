@@ -1,3 +1,5 @@
+/** Pure deterministic helpers for the Snapshot Delta-Diffing Visual Studio. */
+
 import type {
   CollectorSnapshot,
   DeltaAssertion,
@@ -5,10 +7,15 @@ import type {
   DeltaEntity,
   DeltaEntityChange,
   DeltaRelationship,
+  Marking,
+  Provenance,
   SnapshotDelta,
   SnapshotDeltaCategory,
   SnapshotDeltaKind,
 } from "../../api/types";
+
+export type DiffKindFilter = SnapshotDeltaKind | "all";
+export type DiffCategoryFilter = SnapshotDeltaCategory | "all";
 
 export type DiffRow = {
   id: string;
@@ -17,7 +24,76 @@ export type DiffRow = {
   entityId: string | null;
   label: string;
   detail: string;
+  provenance: Provenance | null;
+  marking: Marking | null;
 };
+
+export type SnapshotStudioState = {
+  collectorFilter: string;
+  targetFilter: string;
+  searchQuery: string;
+  baselineId: string | null;
+  compareId: string | null;
+  kindFilter: DiffKindFilter;
+  categoryFilter: DiffCategoryFilter;
+  maxMarking: Marking | "";
+};
+
+export type SnapshotTelemetry = {
+  totalSnapshots: number;
+  distinctCollectors: number;
+  distinctTargets: number;
+  added: number;
+  removed: number;
+  changed: number;
+  hasDelta: boolean;
+};
+
+export const SNAPSHOT_CEILING_OPTIONS: Marking[] = [
+  "tlp:clear",
+  "tlp:green",
+  "tlp:amber",
+  "tlp:amber+strict",
+  "tlp:red",
+];
+
+export const KIND_FILTERS: DiffKindFilter[] = [
+  "all",
+  "added",
+  "removed",
+  "changed",
+];
+
+export const CATEGORY_FILTERS: DiffCategoryFilter[] = [
+  "all",
+  "entities",
+  "relationships",
+  "assertions",
+];
+
+export function createInitialSnapshotState(
+  caseMarking: Marking = "unmarked",
+): SnapshotStudioState {
+  const maxMarking =
+    caseMarking === "unmarked" || caseMarking === "tlp:red" ? "" : caseMarking;
+  return {
+    collectorFilter: "",
+    targetFilter: "",
+    searchQuery: "",
+    baselineId: null,
+    compareId: null,
+    kindFilter: "all",
+    categoryFilter: "all",
+    maxMarking,
+  };
+}
+
+export function patchSnapshotState(
+  state: SnapshotStudioState,
+  patch: Partial<SnapshotStudioState>,
+): SnapshotStudioState {
+  return { ...state, ...patch };
+}
 
 /** Client-side search across an already-fetched snapshot ledger. */
 export function filterSnapshots(
@@ -77,6 +153,49 @@ export function findPreviousRun(
   return null;
 }
 
+/**
+ * Latest vs previous pair for a collector/target scope.
+ * When filters are empty, uses the newest snapshot's collector+target.
+ */
+export function resolveLatestVsPrevious(
+  snapshots: CollectorSnapshot[],
+  options: { collector?: string; target?: string } = {},
+): { baseline: CollectorSnapshot; compare: CollectorSnapshot } | null {
+  const collectorNeedle = options.collector?.trim().toLowerCase() ?? "";
+  const targetNeedle = options.target?.trim().toLowerCase() ?? "";
+  const scoped = snapshots.filter((snapshot) => {
+    if (
+      collectorNeedle !== "" &&
+      snapshot.collector.toLowerCase() !== collectorNeedle
+    ) {
+      return false;
+    }
+    if (
+      targetNeedle !== "" &&
+      !snapshot.target.toLowerCase().includes(targetNeedle)
+    ) {
+      return false;
+    }
+    return true;
+  });
+  if (scoped.length < 2) {
+    return null;
+  }
+  const compare = scoped[0]!;
+  const baseline = findPreviousRun(scoped, compare);
+  if (!baseline) {
+    return null;
+  }
+  return { baseline, compare };
+}
+
+export function canCompareLatestVsPrevious(
+  snapshots: CollectorSnapshot[],
+  options: { collector?: string; target?: string } = {},
+): boolean {
+  return resolveLatestVsPrevious(snapshots, options) !== null;
+}
+
 export function uniqueCollectors(snapshots: CollectorSnapshot[]): string[] {
   const values = new Set<string>();
   for (const snapshot of snapshots) {
@@ -122,6 +241,8 @@ function pushEntity(
     entityId: entity.id,
     label: entityLabel(entity),
     detail: entity.normalized_value,
+    provenance: entity.provenance,
+    marking: null,
   });
 }
 
@@ -133,6 +254,8 @@ function pushEntityChange(rows: DiffRow[], entity: DeltaEntityChange): void {
     entityId: entity.id,
     label: entityLabel(entity),
     detail: entity.changed_keys.join(", "),
+    provenance: entity.provenance,
+    marking: null,
   });
 }
 
@@ -148,6 +271,8 @@ function pushRelationship(
     entityId: relationship.from_id,
     label: relationship.kind,
     detail: `${relationship.from_id.slice(0, 8)} → ${relationship.to_id.slice(0, 8)}`,
+    provenance: relationship.provenance,
+    marking: null,
   });
 }
 
@@ -163,6 +288,8 @@ function pushAssertion(
     entityId: assertion.entity_id,
     label: assertion.key,
     detail: assertion.value,
+    provenance: assertion.provenance,
+    marking: null,
   });
 }
 
@@ -177,6 +304,8 @@ function pushAssertionChange(
     entityId: change.entity_id,
     label: change.key,
     detail: `${change.base_values.join("|")} → ${change.head_values.join("|")}`,
+    provenance: change.head_provenance ?? change.base_provenance ?? null,
+    marking: null,
   });
 }
 
@@ -211,8 +340,8 @@ export function buildDiffRows(delta: SnapshotDelta): DiffRow[] {
 
 export function filterDiffRows(
   rows: DiffRow[],
-  kind: SnapshotDeltaKind | "all",
-  category: SnapshotDeltaCategory | "all",
+  kind: DiffKindFilter,
+  category: DiffCategoryFilter,
 ): DiffRow[] {
   return rows.filter((row) => {
     if (kind !== "all" && row.kind !== kind) {
@@ -229,7 +358,6 @@ export function metricTotals(delta: SnapshotDelta): {
   added: number;
   removed: number;
   changed: number;
-  unchangedHint: string;
 } {
   const added =
     delta.counts.appeared_entities +
@@ -241,10 +369,40 @@ export function metricTotals(delta: SnapshotDelta): {
     delta.counts.removed_assertions;
   const changed =
     delta.counts.changed_entities + delta.counts.changed_assertions;
+  return { added, removed, changed };
+}
+
+export function computeSnapshotTelemetry(
+  snapshots: CollectorSnapshot[],
+  delta: SnapshotDelta | null,
+): SnapshotTelemetry {
+  const metrics = delta ? metricTotals(delta) : { added: 0, removed: 0, changed: 0 };
   return {
-    added,
-    removed,
-    changed,
-    unchangedHint: "diff lists drift only",
+    totalSnapshots: snapshots.length,
+    distinctCollectors: uniqueCollectors(snapshots).length,
+    distinctTargets: uniqueTargets(snapshots).length,
+    added: metrics.added,
+    removed: metrics.removed,
+    changed: metrics.changed,
+    hasDelta: delta !== null,
   };
+}
+
+export function emptyLedgerMessage(snapshotCount: number): string {
+  if (snapshotCount === 0) {
+    return "No passive collector snapshots yet. Run a passive collector (DNS, RDAP, HTTP, CT, …) on this case — each successful run records a content-addressed snapshot you can diff here.";
+  }
+  if (snapshotCount === 1) {
+    return "Only one passive snapshot is recorded. Run the same collector again against the same target to unlock Latest vs Previous and side-by-side deltas.";
+  }
+  return "No snapshots match these filters.";
+}
+
+export function formatSnapshotPairLabel(
+  baselineId: string | null,
+  compareId: string | null,
+): string {
+  const base = baselineId ? `A ${baselineId.slice(0, 8)}` : "A —";
+  const head = compareId ? `B ${compareId.slice(0, 8)}` : "B —";
+  return `${base} → ${head}`;
 }

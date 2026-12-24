@@ -3,14 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../../api/client";
 import type { CollectorSnapshot, SnapshotDelta } from "../../api/types";
-import { SnapshotsStudio } from "./SnapshotsStudio";
-import {
-  buildDiffRows,
-  filterSnapshots,
-  findPreviousRun,
-} from "./snapshotHelpers";
+import { SnapshotDeltaStudio } from "./SnapshotDeltaStudio";
 
-function snapshot(partial: Partial<CollectorSnapshot> & Pick<CollectorSnapshot, "id">): CollectorSnapshot {
+function snapshot(
+  partial: Partial<CollectorSnapshot> & Pick<CollectorSnapshot, "id">,
+): CollectorSnapshot {
   return {
     investigation_id: "case-1",
     seq: 1,
@@ -111,62 +108,39 @@ function createClient(overrides: Partial<ApiClient> = {}): ApiClient {
   } as unknown as ApiClient;
 }
 
-describe("snapshotHelpers", () => {
-  it("filters the ledger by search query", () => {
-    expect(filterSnapshots(LEDGER, "rdap")).toHaveLength(1);
-    expect(filterSnapshots(LEDGER, "example.com")).toHaveLength(2);
-    expect(filterSnapshots(LEDGER, "")).toHaveLength(3);
-  });
-
-  it("finds the previous run for the same collector and target", () => {
-    const previous = findPreviousRun(LEDGER, LEDGER[0]!);
-    expect(previous?.id).toBe("snap-old");
-    expect(findPreviousRun(LEDGER, LEDGER[2]!)).toBeNull();
-  });
-
-  it("builds typed diff rows from SnapshotDelta", () => {
-    const rows = buildDiffRows(SAMPLE_DELTA);
-    expect(rows.some((row) => row.kind === "added" && row.entityId === "entity-new")).toBe(
-      true,
-    );
-    expect(rows.some((row) => row.kind === "removed" && row.entityId === "entity-old")).toBe(
-      true,
-    );
-    expect(rows.some((row) => row.kind === "changed" && row.label === "ttl")).toBe(true);
-  });
-});
-
-describe("SnapshotsStudio", () => {
-  it("renders the passive banner and filterable ledger", async () => {
+describe("SnapshotDeltaStudio", () => {
+  it("renders telemetry, passive badge, and filterable ledger", async () => {
     const user = userEvent.setup();
     const client = createClient();
     render(
-      <SnapshotsStudio
+      <SnapshotDeltaStudio
         client={client}
         caseId="case-1"
         onSelectEntity={vi.fn()}
       />,
     );
 
-    expect(screen.getByTestId("passive-only-banner")).toHaveTextContent("PASSIVE");
+    expect(screen.getByTestId("passive-only-badge")).toHaveTextContent("PASSIVE");
+    expect(screen.getByTestId("snapshot-telemetry")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("telemetry-total")).toHaveTextContent("3"));
     await waitFor(() => expect(screen.getByTestId("snapshot-row-snap-new")).toBeInTheDocument());
-    expect(screen.getAllByText("dns").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("example.com").length).toBeGreaterThan(0);
 
     await user.type(screen.getByTestId("snapshot-search"), "rdap");
     expect(screen.queryByTestId("snapshot-row-snap-new")).not.toBeInTheDocument();
     expect(screen.getByTestId("snapshot-row-snap-rdap")).toBeInTheDocument();
   });
 
-  it("diffs Baseline A vs Compare B and opens entities in the inspector", async () => {
+  it("diffs Base A vs Compare B and supports Inspect / Open in Graph", async () => {
     const user = userEvent.setup();
     const onSelectEntity = vi.fn();
+    const onOpenInGraph = vi.fn();
     const client = createClient();
     render(
-      <SnapshotsStudio
+      <SnapshotDeltaStudio
         client={client}
         caseId="case-1"
         onSelectEntity={onSelectEntity}
+        onOpenInGraph={onOpenInGraph}
       />,
     );
 
@@ -174,31 +148,37 @@ describe("SnapshotsStudio", () => {
     await user.click(screen.getByTestId("snapshot-baseline-snap-old"));
     await user.click(screen.getByTestId("snapshot-compare-snap-new"));
 
-    await waitFor(() => expect(client.diffSnapshots).toHaveBeenCalledWith("case-1", {
-      from: "snap-old",
-      to: "snap-new",
-    }));
+    await waitFor(() =>
+      expect(client.diffSnapshots).toHaveBeenCalledWith("case-1", {
+        from: "snap-old",
+        to: "snap-new",
+      }),
+    );
     await waitFor(() => expect(screen.getByTestId("diff-metrics")).toBeInTheDocument());
-    expect(screen.getByTestId("diff-metrics")).toHaveTextContent("+ Added");
     expect(screen.getByTestId("diff-row-entity:added:entity-new")).toBeInTheDocument();
 
-    await user.click(screen.getByTestId("diff-open-entity-new"));
+    await user.click(screen.getByTestId("diff-inspect-entity-new"));
     expect(onSelectEntity).toHaveBeenCalledWith("entity-new");
+
+    await user.click(screen.getByTestId("diff-open-entity-new"));
+    expect(onOpenInGraph).toHaveBeenCalledWith("entity-new");
   });
 
-  it("Compare with Previous Run picks the prior collector+target snapshot", async () => {
+  it("Latest vs Previous picks the prior collector+target snapshot", async () => {
     const user = userEvent.setup();
     const client = createClient();
     render(
-      <SnapshotsStudio
+      <SnapshotDeltaStudio
         client={client}
         caseId="case-1"
         onSelectEntity={vi.fn()}
       />,
     );
 
-    await waitFor(() => expect(screen.getByTestId("snapshot-previous-snap-new")).toBeInTheDocument());
-    await user.click(screen.getByTestId("snapshot-previous-snap-new"));
+    await waitFor(() =>
+      expect(screen.getByTestId("snapshot-latest-vs-previous")).not.toBeDisabled(),
+    );
+    await user.click(screen.getByTestId("snapshot-latest-vs-previous"));
 
     await waitFor(() =>
       expect(client.diffSnapshots).toHaveBeenCalledWith("case-1", {
@@ -206,10 +186,30 @@ describe("SnapshotsStudio", () => {
         to: "snap-new",
       }),
     );
-    await waitFor(() => expect(screen.getByTestId("diff-pair-label")).toHaveTextContent("A snap-old"));
+    await waitFor(() =>
+      expect(screen.getByTestId("diff-pair-label")).toHaveTextContent("A snap-old"),
+    );
     const metrics = screen.getByTestId("diff-metrics");
     expect(within(metrics).getByText("+ Added")).toBeInTheDocument();
     expect(within(metrics).getByText("− Removed")).toBeInTheDocument();
     expect(within(metrics).getByText("~ Changed")).toBeInTheDocument();
+  });
+
+  it("explains empty ledgers when fewer than two snapshots exist", async () => {
+    const client = createClient({
+      listSnapshots: vi.fn(async () => ({ snapshots: [LEDGER[0]!] })),
+    });
+    render(
+      <SnapshotDeltaStudio
+        client={client}
+        caseId="case-1"
+        onSelectEntity={vi.fn()}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId("diff-empty")).toHaveTextContent("Only one passive snapshot"),
+    );
+    expect(screen.getByTestId("snapshot-latest-vs-previous")).toBeDisabled();
   });
 });

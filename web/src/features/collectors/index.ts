@@ -1,5 +1,7 @@
-export { SnapshotsStudio } from "./SnapshotsStudio";
+/** @deprecated Prefer `features/snapshots`. Thin compatibility re-exports. */
 export {
+  SnapshotDeltaStudio as SnapshotsStudio,
+  SnapshotDeltaStudio,
   buildDiffRows,
   filterDiffRows,
   filterSnapshots,
@@ -8,4 +10,4 @@ export {
   uniqueCollectors,
   uniqueTargets,
   type DiffRow,
-} from "./snapshotHelpers";
+} from "../snapshots";

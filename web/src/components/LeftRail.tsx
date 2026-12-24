@@ -38,7 +38,7 @@ const ITEMS: NavItem[] = [
   { id: "intel", label: "Intel", icon: GitBranch, ready: true },
   { id: "dossier", label: "Dossier", icon: FileText, ready: true },
   { id: "briefing", label: "Briefing", icon: Newspaper, ready: true },
-  { id: "snapshots", label: "Snapshots", icon: Camera, ready: true },
+  { id: "snapshots", label: "Snapshot Δ", icon: Camera, ready: true },
   { id: "proposals", label: "Proposals", icon: Inbox, ready: true },
   { id: "audit", label: "Audit", icon: BookOpenCheck, ready: true },
   { id: "governance", label: "Governance", icon: Shield, ready: true },
