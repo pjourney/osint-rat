@@ -745,7 +745,8 @@ export type AppView =
   | "playbooks"
   | "governance"
   | "proposals"
-  | "audit";
+  | "audit"
+  | "stix";
 
 export interface OperationsKpis {
   visible_case_count: number;
@@ -1802,6 +1803,89 @@ export interface StructuredIngestRequest {
   source_label: string;
   provenance?: "external" | "analyst";
   default_marking?: Marking;
+}
+
+export interface StixPreviewSummary {
+  counts_by_type: Record<string, number>;
+  total_objects: number;
+  redacted_entities_omitted: number;
+  max_marking_applied: string;
+  tlp_compliant: boolean;
+}
+
+export interface StixIndicatorRow {
+  stix_id: string;
+  stix_type: string;
+  name: string;
+  pattern?: string | null;
+  value?: string | null;
+  marking: string;
+  entity_id?: string | null;
+  provenance: string;
+}
+
+export interface StixPreviewReport {
+  bundle: unknown;
+  summary: StixPreviewSummary;
+  indicators: StixIndicatorRow[];
+}
+
+export interface StixImportCandidate {
+  kind: string;
+  value: string;
+  label?: string | null;
+  marking: string;
+  provenance: string;
+  status: IngestEntityStatus;
+  potential_duplicate: boolean;
+  existing_id?: string | null;
+  existing_ref?: string | null;
+  stix_id?: string | null;
+  stix_type?: string | null;
+}
+
+export interface StixSkippedObject {
+  stix_type: string;
+  stix_id?: string | null;
+  reason: string;
+}
+
+export interface StixImportPreviewReport {
+  zero_writeback: boolean;
+  provenance: string;
+  never_auto_merge: boolean;
+  source_label: string;
+  candidates: StixImportCandidate[];
+  relationships: IngestRelationshipPreview[];
+  potential_duplicates: StixImportCandidate[];
+  skipped: StixSkippedObject[];
+  skipped_warnings: string[];
+  schema_warnings: string[];
+  row_errors: IngestRowError[];
+}
+
+export interface StixImportRequest {
+  bundle?: unknown;
+  payload?: unknown;
+  source_label?: string;
+  provenance?: "external";
+  default_marking?: Marking;
+  confirm?: boolean;
+}
+
+export interface StixImportCommitReport {
+  created_entities: number;
+  matched_existing_entities: number;
+  created_relationships: number;
+  skipped_duplicates: number;
+  source_id: string;
+  provenance: string;
+  never_auto_merge: boolean;
+  source_label: string;
+  payload_sha256: string;
+  audit_entry_id: string;
+  audit_hash: string;
+  entity_refs: IngestEntityRef[];
 }
 
 /** Passive collector run ledger row (`GET …/snapshots`). */

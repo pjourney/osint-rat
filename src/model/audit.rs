@@ -58,6 +58,8 @@ pub enum AuditKind {
     CustodyReleaseExport,
     /// Executive intelligence briefing dossier export (Briefing Studio).
     DossierExport,
+    /// Confirmed STIX 2.1 studio import (EXT provenance; never auto-merge).
+    StixImportCommit,
 }
 
 impl AuditKind {
@@ -100,6 +102,7 @@ impl AuditKind {
             AuditKind::IngestCommit => "ingest_commit",
             AuditKind::CustodyReleaseExport => "custody_release_export",
             AuditKind::DossierExport => "dossier_export",
+            AuditKind::StixImportCommit => "stix_import_commit",
         }
     }
 
@@ -152,6 +155,7 @@ impl AuditKind {
             "dossier_export" | "briefing_export" | "intelligence_dossier" => {
                 Ok(AuditKind::DossierExport)
             }
+            "stix_import_commit" | "stix_import" | "stix_commit" => Ok(AuditKind::StixImportCommit),
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -195,6 +199,7 @@ impl AuditKind {
             AuditKind::IngestCommit => "ingest commit",
             AuditKind::CustodyReleaseExport => "custody release export",
             AuditKind::DossierExport => "dossier export",
+            AuditKind::StixImportCommit => "stix import commit",
         }
     }
 }

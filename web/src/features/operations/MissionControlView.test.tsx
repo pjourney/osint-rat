@@ -94,7 +94,7 @@ describe("MissionControlView", () => {
 
     await waitFor(() => expect(screen.getByTestId("mission-control-view")).toBeInTheDocument());
     expect(operationsOverview).toHaveBeenCalled();
-    expect(screen.getByTestId("mission-kpi-strip")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("mission-kpi-strip")).toBeInTheDocument());
     expect(screen.getByTestId("mission-case-case-a")).toBeInTheDocument();
     expect(screen.getByTestId("mission-case-case-b")).toBeInTheDocument();
     expect(screen.getByText("Added example.com")).toBeInTheDocument();

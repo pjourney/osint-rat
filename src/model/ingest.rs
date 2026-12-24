@@ -1089,6 +1089,7 @@ fn parse_stix_payload(
     let value: Value = serde_json::from_str(payload)
         .map_err(|error| StructuredIngestError::new(format!("STIX JSON is invalid: {error}")))?;
     let objects = stix_objects(&value)?;
+    let marking_defs = collect_ingest_marking_definitions(&objects);
     let mut parsed = ParsedPayload::default();
     let mut id_map: HashMap<String, EntityKey> = HashMap::new();
     for object in &objects {
@@ -1099,7 +1100,8 @@ fn parse_stix_payload(
         match type_name {
             "domain-name" | "hostname" | "ipv4-addr" | "ipv6-addr" | "email-addr" | "url"
             | "user-account" | "autonomous-system" | "file" | "x509-certificate" | "identity"
-            | "threat-actor" | "organization" | "person" | "malware" | "indicator" => {
+            | "threat-actor" | "organization" | "person" | "malware" | "infrastructure"
+            | "indicator" => {
                 if let Some((key, label)) = stix_object_to_entity(object) {
                     if let Some(stix_id) = object.get("id").and_then(Value::as_str) {
                         id_map.insert(stix_id.to_string(), key.clone());
@@ -1109,7 +1111,8 @@ fn parse_stix_payload(
                         .iter()
                         .any(|entity| entity.kind == key.kind && entity.value == key.value)
                     {
-                        let marking = stix_object_marking(object).unwrap_or(default_marking);
+                        let marking =
+                            stix_object_marking(object, &marking_defs).unwrap_or(default_marking);
                         parsed.entities.push(ParsedEntity {
                             kind: key.kind,
                             value: key.value,
@@ -1221,7 +1224,7 @@ fn parse_stix_payload(
             from,
             relation: normalize_relationship_kind(relation),
             to,
-            marking: stix_object_marking(object).unwrap_or(default_marking),
+            marking: stix_object_marking(object, &marking_defs).unwrap_or(default_marking),
             notes: object
                 .get("description")
                 .and_then(Value::as_str)
@@ -1317,7 +1320,7 @@ fn stix_object_to_entity(object: &Value) -> Option<(EntityKey, Option<String>)> 
             let name = json_str(object, "name").or_else(|| json_str(object, "id"))?;
             (EntityKind::Person, name.clone(), Some(name))
         }
-        "malware" => {
+        "malware" | "infrastructure" => {
             let name = json_str(object, "name").or_else(|| json_str(object, "id"))?;
             (EntityKind::Unknown, name.clone(), Some(name))
         }
@@ -1330,11 +1333,61 @@ fn stix_object_to_entity(object: &Value) -> Option<(EntityKey, Option<String>)> 
     Some((EntityKey::new(kind, &raw), label))
 }
 
-fn stix_object_marking(object: &Value) -> Option<Marking> {
-    if let Some(custom) = json_str(object, "x_osint_marking") {
-        return Marking::parse(&custom).ok();
+fn collect_ingest_marking_definitions(objects: &[&Value]) -> HashMap<String, Marking> {
+    let mut defs = HashMap::new();
+    for object in objects {
+        if object.get("type").and_then(Value::as_str) != Some("marking-definition") {
+            continue;
+        }
+        let Some(id) = json_str(object, "id") else {
+            continue;
+        };
+        if let Some(custom) = json_str(object, "x_osint_marking")
+            && let Ok(parsed) = Marking::parse(&custom)
+        {
+            defs.insert(id, parsed);
+            continue;
+        }
+        if let Some(marking) = crate::ingest::marking_from_stix_id(&id) {
+            defs.insert(id, marking);
+            continue;
+        }
+        if let Some(tlp) = object
+            .get("definition")
+            .and_then(|definition| definition.get("tlp"))
+            .and_then(Value::as_str)
+            && let Ok(parsed) = Marking::parse(tlp)
+        {
+            defs.insert(id, parsed);
+        }
     }
-    None
+    defs
+}
+
+fn stix_object_marking(object: &Value, defs: &HashMap<String, Marking>) -> Option<Marking> {
+    let mut marking = Marking::Unmarked;
+    if let Some(custom) = json_str(object, "x_osint_marking")
+        && let Ok(parsed) = Marking::parse(&custom)
+    {
+        marking = marking.restrict(parsed);
+    }
+    if let Some(refs) = object.get("object_marking_refs").and_then(Value::as_array) {
+        for value in refs {
+            let Some(id) = value.as_str() else {
+                continue;
+            };
+            if let Some(&defined) = defs.get(id) {
+                marking = marking.restrict(defined);
+            } else if let Some(from_id) = crate::ingest::marking_from_stix_id(id) {
+                marking = marking.restrict(from_id);
+            }
+        }
+    }
+    if marking == Marking::Unmarked {
+        None
+    } else {
+        Some(marking)
+    }
 }
 
 fn stix_hash_value(object: &Value) -> Option<String> {

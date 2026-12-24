@@ -33,6 +33,10 @@ import type {
   HypothesisStatus,
   IngestCommitReport,
   IngestPreviewReport,
+  StixImportCommitReport,
+  StixImportPreviewReport,
+  StixImportRequest,
+  StixPreviewReport,
   Investigation,
   InvestigationsResponse,
   LinkPredictionReport,
@@ -533,6 +537,48 @@ export class ApiClient {
   ): Promise<IngestCommitReport> {
     return this.sendJson<IngestCommitReport>(
       `/v1/investigations/${encodeURIComponent(id)}/ingest/commit`,
+      "POST",
+      input,
+    );
+  }
+
+  async previewStix(
+    id: string,
+    query: { max_marking?: Marking; as_of?: string; known_at?: string } = {},
+  ): Promise<StixPreviewReport> {
+    const params = new URLSearchParams();
+    if (query.max_marking) {
+      params.set("max_marking", query.max_marking);
+    }
+    if (query.as_of) {
+      params.set("as_of", query.as_of);
+    }
+    if (query.known_at) {
+      params.set("known_at", query.known_at);
+    }
+    const suffix = params.toString() ? `?${params.toString()}` : "";
+    return this.getJson<StixPreviewReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/stix/preview${suffix}`,
+    );
+  }
+
+  async previewStixImport(
+    id: string,
+    input: StixImportRequest,
+  ): Promise<StixImportPreviewReport> {
+    return this.sendJson<StixImportPreviewReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/stix/import/preview`,
+      "POST",
+      input,
+    );
+  }
+
+  async commitStixImport(
+    id: string,
+    input: StixImportRequest,
+  ): Promise<StixImportCommitReport> {
+    return this.sendJson<StixImportCommitReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/stix/import/commit`,
       "POST",
       input,
     );

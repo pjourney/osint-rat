@@ -32,21 +32,24 @@ use crate::model::{
     DossierExportError, DossierExportView, DossierFormat, DossierRequest, DossierSection,
     EgoDiffOptions, Entity, EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields,
     Finding, GeoView, Hypothesis, HypothesisEvidence, HypothesisStatus, IngestCommitReport,
-    IngestEntityRef, IngestPreviewReport, IntelligenceDossierView, InvestigationData,
-    LinkPredictOptions, LinkPredictRankBy, MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES,
-    MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS, MAX_PREDICT_LIMIT, MAX_TZ_OFFSET_MINUTES,
-    MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions,
-    ObjectExplorerView, OntologySchema, OntologySchemaPage, OntologySchemaSaveResult,
-    PatternOfLifeOptions, PlaybookCatalog, PlaybookCollectionHistory, PlaybookPlanOptions,
-    PlaybookPlanReport, PlaybookRunReport, Proposal, ProposalStatus, Provenance, Relationship,
-    ReleaseExportView, ReleasePreviewView, ResolutionRejection, SavedView, SchemaConformanceReport,
+    IngestEntityRef, IngestEntityStatus, IngestPreviewReport, IntelligenceDossierView,
+    InvestigationData, LinkPredictOptions, LinkPredictRankBy, MAX_BUCKET_SECS,
+    MAX_CUSTODY_VERIFY_BYTES, MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS,
+    MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES, MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS,
+    MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions, ObjectExplorerView,
+    OntologySchema, OntologySchemaPage, OntologySchemaSaveResult, PatternOfLifeOptions,
+    PlaybookCatalog, PlaybookCollectionHistory, PlaybookPlanOptions, PlaybookPlanReport,
+    PlaybookRunReport, Proposal, ProposalStatus, Provenance, Relationship, ReleaseExportView,
+    ReleasePreviewView, ResolutionRejection, SavedView, SchemaConformanceReport,
     SchemaValidationOptions, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
+    StixImportCommitReport, StixImportPreviewReport, StixPreviewOptions, StixPreviewReport,
     StructuredIngestFormat, StructuredIngestOptions, TemporalAxis, TemporalQuery, TimelineOrder,
     Timestamp, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity, Workspace,
-    ach_matrix, analyze_corroboration_as_of, build_ingest_batch, parse_ingest_provenance,
-    parse_provenance_csv, parse_timeline_limit, parse_tracks_csv, plan_structured_ingest,
-    redact_investigation, snapshot_as_of, validate_investigation_schema,
-    validate_schema_definition,
+    ach_matrix, analyze_corroboration_as_of, build_ingest_batch, build_stix_import_batch,
+    build_stix_preview, bundle_payload_text, lock_stix_import_provenance, parse_ingest_provenance,
+    parse_provenance_csv, parse_timeline_limit, parse_tracks_csv, plan_stix_import,
+    plan_structured_ingest, redact_investigation, snapshot_as_of, validate_investigation_schema,
+    validate_schema_definition, validate_stix21_bundle,
 };
 use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, bridges_view,
@@ -441,6 +444,22 @@ pub fn router_with_ui(
         .route(
             "/v1/investigations/{id}/ingest/commit",
             post(ingest_commit_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/stix/preview",
+            get(stix_preview_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/stix/bundle",
+            get(stix_preview_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/stix/import/preview",
+            post(stix_import_preview_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/stix/import/commit",
+            post(stix_import_commit_handler),
         )
         .route(
             "/v1/investigations/{id}/custody/audit",
@@ -3895,6 +3914,248 @@ async fn ingest_commit_handler(
             provenance: options.provenance.as_str().to_string(),
             skipped_warnings: preview.skipped_warnings,
             schema_warnings: preview.schema_warnings,
+        }),
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct StixPreviewQuery {
+    max_marking: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct StixImportBody {
+    #[serde(default)]
+    bundle: Option<serde_json::Value>,
+    #[serde(default)]
+    payload: Option<serde_json::Value>,
+    #[serde(default)]
+    source_label: Option<String>,
+    #[serde(default)]
+    provenance: Option<String>,
+    #[serde(default)]
+    default_marking: Option<String>,
+    #[serde(default)]
+    confirm: Option<bool>,
+}
+
+fn parse_stix_import_payload(body: &StixImportBody) -> ApiResult<String> {
+    let raw = body
+        .bundle
+        .as_ref()
+        .or(body.payload.as_ref())
+        .ok_or_else(|| {
+            ApiError::bad_request(color_eyre::eyre::eyre!(
+                "STIX import requires a `bundle` or `payload` field"
+            ))
+        })?;
+    let text = bundle_payload_text(raw)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.message)))?;
+    if text.len() > MAX_STIX_BUNDLE_BYTES {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "STIX payload is {} bytes; maximum is {MAX_STIX_BUNDLE_BYTES} bytes",
+            text.len()
+        )));
+    }
+    validate_stix21_bundle(&text)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.message)))?;
+    Ok(text)
+}
+
+async fn stix_preview_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<StixPreviewQuery>,
+) -> ApiResult<Json<StixPreviewReport>> {
+    authorize(&headers, &state.token)?;
+    let ceiling = parse_export_ceiling(query.max_marking.as_deref())?;
+    let as_of = parse_export_as_of_query(query.as_of.as_deref(), query.known_at.as_deref())?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let mut data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    if let Some(temporal) = as_of {
+        data = snapshot_as_of(&data, temporal);
+    }
+    Ok(Json(build_stix_preview(
+        &data,
+        &StixPreviewOptions {
+            max_marking: ceiling,
+        },
+    )))
+}
+
+async fn stix_import_preview_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<StixImportBody>, JsonRejection>,
+) -> ApiResult<Json<StixImportPreviewReport>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    lock_stix_import_provenance(body.provenance.as_deref())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.message)))?;
+    let payload = parse_stix_import_payload(&body)?;
+    let default_marking = parse_optional_marking(body.default_marking.as_deref())?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let report = plan_stix_import(
+        &data,
+        &payload,
+        body.source_label.as_deref().unwrap_or(""),
+        default_marking,
+    )
+    .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.message)))?;
+    Ok(Json(report))
+}
+
+async fn stix_import_commit_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<StixImportBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<StixImportCommitReport>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    if body.confirm != Some(true) {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "STIX import commit requires confirm: true after a dry-run preview"
+        )));
+    }
+    lock_stix_import_provenance(body.provenance.as_deref())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.message)))?;
+    let payload = parse_stix_import_payload(&body)?;
+    let default_marking = parse_optional_marking(body.default_marking.as_deref())?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let preview = plan_stix_import(
+        &data,
+        &payload,
+        body.source_label.as_deref().unwrap_or(""),
+        default_marking,
+    )
+    .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.message)))?;
+    if preview.has_row_errors() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "STIX import has {} row error(s); fix them or dry-run via /stix/import/preview",
+            preview.row_errors.len()
+        )));
+    }
+    if !preview.has_new_work() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "STIX import has nothing new to commit"
+        )));
+    }
+    let payload_sha256 = hex::encode(Sha256::digest(payload.as_bytes()));
+    let batch = build_stix_import_batch(&preview, &payload, Some(payload_sha256.clone()))
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.message)))?;
+    let summary = store
+        .apply_batch(
+            ApplyContext {
+                investigation_id: investigation.id,
+                page_id: None,
+                job_id: None,
+            },
+            &batch,
+        )
+        .map_err(map_authoring_store_error)?;
+    let source_id = summary.source_ids.first().copied().ok_or_else(|| {
+        ApiError::internal(color_eyre::eyre::eyre!(
+            "STIX import apply produced no source"
+        ))
+    })?;
+    let after = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let mut entity_refs = Vec::new();
+    for candidate in &preview.candidates {
+        if candidate.status != IngestEntityStatus::New {
+            continue;
+        }
+        let Some(entity) = after.entities.iter().find(|entity| {
+            entity.kind.as_str() == candidate.kind && entity.value == candidate.value
+        }) else {
+            continue;
+        };
+        entity_refs.push(IngestEntityRef {
+            id: entity.id,
+            short_ref: entity.short_ref().to_string(),
+            kind: candidate.kind.clone(),
+            value: candidate.value.clone(),
+            status: candidate.status,
+        });
+    }
+    let created_entities = preview
+        .candidates
+        .iter()
+        .filter(|candidate| candidate.status == IngestEntityStatus::New)
+        .count();
+    let mut details = Fields::new();
+    details.push("source_label", preview.source_label.as_str());
+    details.push("provenance", Provenance::External.as_str());
+    details.push("payload_sha256", payload_sha256.as_str());
+    details.push("entity_count", created_entities.to_string());
+    details.push(
+        "relationship_count",
+        preview
+            .relationships
+            .iter()
+            .filter(|item| !item.already_present)
+            .count()
+            .to_string(),
+    );
+    details.push(
+        "potential_duplicates",
+        preview.potential_duplicates.len().to_string(),
+    );
+    details.push("never_auto_merge", "true");
+    let mut targets = vec![source_id];
+    targets.extend(entity_refs.iter().map(|item| item.id));
+    let audit = store
+        .append_audit(
+            investigation.id,
+            AuditKind::StixImportCommit,
+            &format!(
+                "STIX 2.1 import (EXT) from {}: {} new entit(y/ies), {} duplicate(s) left unmerged",
+                preview.source_label,
+                created_entities,
+                preview.potential_duplicates.len()
+            ),
+            details,
+            targets,
+        )
+        .map_err(map_authoring_store_error)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(StixImportCommitReport {
+            created_entities: summary.new_entities,
+            matched_existing_entities: preview.potential_duplicates.len(),
+            created_relationships: summary.new_relationships,
+            skipped_duplicates: preview.potential_duplicates.len(),
+            source_id,
+            provenance: Provenance::External.as_str().to_string(),
+            never_auto_merge: true,
+            source_label: preview.source_label,
+            payload_sha256,
+            audit_entry_id: audit.id,
+            audit_hash: audit.hash,
+            entity_refs,
         }),
     ))
 }
