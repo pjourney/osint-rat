@@ -14,26 +14,26 @@ use crate::model::{
     BridgesReport, CaseAuditChainStatus, CaseOperationalSummary, CasePortfolioRow,
     CaseStudioDoctor, CaseStudioKpis, CaseStudioSafetyPosture, CaseStudioView, CaseTimelineOptions,
     CaseTimelineReport, CentralityReport, CentralitySort, ChangedProperty, CoOccurrenceOptions,
-    CoOccurrenceReport, CollectorSnapshot, CollectorSnapshotFilter, CommonNeighborsReport,
-    CommunityReport, ComponentsReport, Confidence, CustodyAuditReportView, CustodyReleaseFormat,
-    CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
-    DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, DossierComposeResult, DossierExportError,
-    DossierExportView, DossierFormat, DossierRequest, EgoDiffOptions, EgoDiffReport, Entity,
-    EntityKind, EntityMergeRecord, EntityMergeStatus, Fields, GraphWorkbenchQuery,
-    GraphWorkbenchStamp, GraphWorkbenchView, InvestigationData, LinkPredictError,
-    LinkPredictOptions, LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence,
-    MotifError, MotifsOptions, MotifsReport, ObjectExplorerPivotSummary, ObjectExplorerView,
-    ObjectView, OntologySchema, OperationsKpis, OperationsOverviewView, OqlEvalContext, OqlMatch,
-    PageKind, PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport,
-    PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport, PropertyConflict, Proposal,
-    ProposalStatus, ProposalStudioOptions, ProposalStudioView, Provenance, RecentAuditActivityItem,
-    RedactionCounts, RedactionManifest, RefKind, Relationship, ReleaseExportView,
-    ReleasePreviewView, ResolutionStudioOptions, ResolutionStudioView,
+    CoOccurrenceReport, CollectorSnapshot, CollectorSnapshotFilter, CollectorStudioOptions,
+    CollectorStudioView, CommonNeighborsReport, CommunityReport, ComponentsReport, Confidence,
+    CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS,
+    DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES, DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError,
+    DossierComposeResult, DossierExportError, DossierExportView, DossierFormat, DossierRequest,
+    EgoDiffOptions, EgoDiffReport, Entity, EntityKind, EntityMergeRecord, EntityMergeStatus,
+    Fields, GraphWorkbenchQuery, GraphWorkbenchStamp, GraphWorkbenchView, InvestigationData,
+    LinkPredictError, LinkPredictOptions, LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking,
+    MatchEvidence, MotifError, MotifsOptions, MotifsReport, ObjectExplorerPivotSummary,
+    ObjectExplorerView, ObjectView, OntologySchema, OperationsKpis, OperationsOverviewView,
+    OqlEvalContext, OqlMatch, PageKind, PageRankParams, PathDirection, PatternOfLifeOptions,
+    PatternOfLifeReport, PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport,
+    PropertyConflict, Proposal, ProposalStatus, ProposalStudioOptions, ProposalStudioView,
+    Provenance, RecentAuditActivityItem, RedactionCounts, RedactionManifest, RefKind, Relationship,
+    ReleaseExportView, ReleasePreviewView, ResolutionStudioOptions, ResolutionStudioView,
     STUDIO_ARCHIVE_FORMAT_VERSION, SavedView, SchemaConformanceReport, SchemaValidationOptions,
     SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
-    SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery,
-    Timestamp, UnmergeResult, ViewsStudioOptions, ViewsStudioPreview, ViewsStudioView,
-    WatchCondition, WatchEvaluationReport, Workspace, archive_payload_sha256_hex,
+    SidecarManifestValidationReport, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
+    TemporalAxis, TemporalQuery, Timestamp, UnmergeResult, ViewsStudioOptions, ViewsStudioPreview,
+    ViewsStudioView, WatchCondition, WatchEvaluationReport, Workspace, archive_payload_sha256_hex,
     build_case_timeline, build_dossier_export_payload, build_graph_workbench,
     build_intelligence_dossier, build_match_query, build_object_explorer_for_entity,
     build_schema_conformance_report, case_exceeds_release_ceiling, case_overlaps,
@@ -2072,6 +2072,23 @@ pub fn snapshot_delta_view(
     options: SnapshotDeltaOptions,
 ) -> Result<SnapshotDelta, DeltaError> {
     diff_snapshot(data, &options)
+}
+
+/// Read-only collector & sidecar registry studio. Never writes SQLite or executes a program.
+pub fn collector_studio_view(
+    config: &crate::config::Config,
+    data: Option<&InvestigationData>,
+    options: &CollectorStudioOptions,
+) -> CollectorStudioView {
+    crate::collectors::studio::build_collector_studio(config, data, options)
+}
+
+/// Dry-run sidecar / custom-tool manifest validation. Zero execution, zero writeback.
+pub fn validate_sidecar_manifest_view(
+    format: &str,
+    manifest_text: &str,
+) -> SidecarManifestValidationReport {
+    crate::collectors::studio::validate_sidecar_manifest(format, manifest_text)
 }
 
 /// Unified multi-track case timeline (`GET …/timeline`). Pure; no SQLite.

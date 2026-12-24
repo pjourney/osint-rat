@@ -55,6 +55,8 @@ import type {
   OqlResponse,
   SchemaConformanceReport,
   PatternOfLifeReport,
+  CollectorStudioView,
+  SidecarManifestValidationReport,
   PlaybookCatalog,
   PlaybookCollectionHistory,
   PlaybookPlanReport,
@@ -336,6 +338,43 @@ export class ApiClient {
 
   async listPlaybooks(): Promise<PlaybookCatalog> {
     return this.getJson<PlaybookCatalog>("/v1/playbooks");
+  }
+
+  async getCollectorStudio(options: {
+    investigationId?: string;
+    maxMarking?: Marking;
+    kind?: string;
+    q?: string;
+  } = {}): Promise<CollectorStudioView> {
+    const params = new URLSearchParams();
+    if (options.investigationId) {
+      params.set("investigation_id", options.investigationId);
+    }
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    if (options.kind) {
+      params.set("kind", options.kind);
+    }
+    if (options.q) {
+      params.set("q", options.q);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<CollectorStudioView>(`/v1/collectors/studio${suffix}`);
+  }
+
+  async validateCollectorManifest(input: {
+    format: "toml" | "json";
+    manifestText: string;
+  }): Promise<SidecarManifestValidationReport> {
+    return this.sendJson<SidecarManifestValidationReport>(
+      "/v1/collectors/validate-manifest",
+      "POST",
+      {
+        format: input.format,
+        manifest_text: input.manifestText,
+      },
+    );
   }
 
   async listInvestigationPlaybooks(id: string): Promise<PlaybookCatalog> {

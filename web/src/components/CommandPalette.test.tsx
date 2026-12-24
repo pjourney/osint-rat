@@ -23,6 +23,28 @@ describe("filterPaletteItems", () => {
     expect(filterPaletteItems(items, "example")).toEqual([items[1], items[2]]);
     expect(filterPaletteItems(items, "workspace")).toEqual([items[0]]);
   });
+
+  it("finds collectors by plural query and ranks the studio above snapshot hints", () => {
+    const views = [
+      {
+        label: "Open Snapshot Delta-Diffing Studio",
+        hint: "passive collector runs",
+        group: "Views",
+      },
+      {
+        label: "Open Collector & Sidecar Registry Studio",
+        hint: "collectors · passive catalog · dry-run manifests",
+        group: "Views",
+      },
+    ];
+    expect(filterPaletteItems(views, "collectors").map((item) => item.label)).toEqual([
+      "Open Collector & Sidecar Registry Studio",
+    ]);
+    expect(filterPaletteItems(views, "collector").map((item) => item.label)).toEqual([
+      "Open Collector & Sidecar Registry Studio",
+      "Open Snapshot Delta-Diffing Studio",
+    ]);
+  });
 });
 
 describe("resolveGlobalHitNavigation", () => {

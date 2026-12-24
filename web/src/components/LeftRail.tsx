@@ -20,6 +20,7 @@ import {
   Waypoints,
   FolderArchive,
   Bookmark,
+  Radar,
 } from "lucide-react";
 import type { AppView } from "../api/types";
 
@@ -45,6 +46,7 @@ const ITEMS: NavItem[] = [
   { id: "briefing", label: "Briefing", icon: Newspaper, ready: true },
   { id: "snapshots", label: "Snapshot Δ", icon: Camera, ready: true },
   { id: "playbooks", label: "Playbooks", icon: ListTree, ready: true },
+  { id: "collectors", label: "Collectors", icon: Radar, ready: true },
   { id: "proposals", label: "AI Review", icon: Inbox, ready: true },
   { id: "resolution", label: "Resolution", icon: Split, ready: true },
   { id: "audit", label: "Audit", icon: BookOpenCheck, ready: true },

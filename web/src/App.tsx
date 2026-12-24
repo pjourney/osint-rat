@@ -38,6 +38,7 @@ import {
 } from "./features/authoring";
 import { SnapshotDeltaStudio } from "./features/snapshots";
 import { PlaybookStudio } from "./features/playbooks";
+import { CollectorStudio } from "./features/collectors";
 import { DossierComposer } from "./features/dossier";
 import { BriefingStudioView } from "./features/briefing";
 import { GovernanceStudio } from "./features/governance";
@@ -560,7 +561,7 @@ export default function App() {
                 {loadError}
               </div>
             )}
-            {!activeInvestigation && view !== "mission" && view !== "cases" && (
+            {!activeInvestigation && view !== "mission" && view !== "cases" && view !== "collectors" && (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-[12px]" style={{ color: "var(--text-muted)" }}>
                 <div>No investigations found.</div>
                 <button
@@ -576,6 +577,16 @@ export default function App() {
             )}
             {view === "mission" && (
               <MissionControlView client={client} onOpenCase={openMissionCase} />
+            )}
+            {view === "collectors" && (
+              <CollectorStudio
+                client={client}
+                caseId={activeInvestigation?.id ?? null}
+                caseMarking={activeInvestigation?.marking}
+                onOpenPlaybooks={() => {
+                  setView("playbooks");
+                }}
+              />
             )}
             {view === "cases" && (
               <CaseArchiveStudio

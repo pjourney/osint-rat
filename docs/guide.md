@@ -304,6 +304,8 @@ Output lists appeared / disappeared / changed entities, relationships, and prope
 
 **Passive Playbook & Collection Orchestration Studio (embedded UI)** — Rail **Playbooks** opens the catalog of bundled passive playbooks, a step pipeline blueprint (collector / expected `COL`/`EXT` provenance / safety), a dry-run planner with entity target selection under the active TLP ceiling, and collection run history with **Inspect** / **Open in Graph** deep links. Dry-run plans never write SQLite or call the network; live collection stays on `os-int playbook run` / the TUI job runner. Active tools are refused.
 
+**Passive Collector & Sidecar Registry Studio (embedded UI)** — Rail **Collectors** (`g n`) lists every built-in passive collector and any configured `[[collectors.external]]` / `[[tools.custom]]` sidecar, with `COL` provenance badges, passive-only lock pills, supported entity-kind chips, and optional case snapshot coverage under the active TLP ceiling (`GET /v1/collectors/studio`). The compatibility matrix maps entity kinds to admitted passive collectors and deep-links to **Playbooks**. **Policy & Safety Posture** verifies the hard invariants: passive-only built-ins, active sidecars refused, no shell execution, provenance lock `COL`, and untrusted collected-data fencing. **Sidecar Manifest Dry-Run Validator** accepts TOML or JSON and calls `POST /v1/collectors/validate-manifest` — zero execution, zero writeback. Export the visible catalog as JSON or CSV.
+
 ## Timeline and geospatial
 
 Time and place are first-class. The time lens overlays **collection log rows** (`T-n`) and **Event objects** (`C-n`) on Evidence and Graph. An Event is an instant when `ended_at` is absent, otherwise an interval. STIX `first_observed` / `last_observed` and Evidence Batch `events` import as Events. Observation-hash changes and diagnostic flips also promote Events (`change_intelligence` on the field bag). Agent-suggested findings still require accept.
@@ -1022,6 +1024,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g r` | Entity Resolution & Conflict Triage Studio |
 | `g s` | Snapshot Delta-Diffing Studio |
 | `g k` | Passive Playbook & Collection Orchestration Studio |
+| `g n` | Passive Collector & Sidecar Registry Studio |
 | `g d` | Dossier Composer |
 | `g b` | Briefing Studio |
 | `g v` | Governance / Watchlists / Audit |
