@@ -63,6 +63,8 @@ pub enum AuditKind {
     StixImportCommit,
     /// Confirmed Format 5 archive import into a brand-new investigation.
     ArchiveImportCommit,
+    /// Investigator notebook / live citation dossier export.
+    NotebookExport,
 }
 
 impl AuditKind {
@@ -108,6 +110,7 @@ impl AuditKind {
             AuditKind::DossierExport => "dossier_export",
             AuditKind::StixImportCommit => "stix_import_commit",
             AuditKind::ArchiveImportCommit => "archive_import_commit",
+            AuditKind::NotebookExport => "notebook_export",
         }
     }
 
@@ -165,6 +168,9 @@ impl AuditKind {
             "archive_import_commit" | "archive_import" | "archive_commit" => {
                 Ok(AuditKind::ArchiveImportCommit)
             }
+            "notebook_export" | "notebook" | "investigator_notebook" => {
+                Ok(AuditKind::NotebookExport)
+            }
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -211,6 +217,7 @@ impl AuditKind {
             AuditKind::DossierExport => "dossier export",
             AuditKind::StixImportCommit => "stix import commit",
             AuditKind::ArchiveImportCommit => "archive import commit",
+            AuditKind::NotebookExport => "notebook export",
         }
     }
 }

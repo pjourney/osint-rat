@@ -308,4 +308,35 @@ impl Store {
         transaction.commit()?;
         Ok(entry)
     }
+
+    /// Records an Investigator Notebook export.
+    ///
+    /// Typical keys: `format`, `effective_marking`, `section_count`, `resolved_count`,
+    /// `redacted_count`, `unresolved_count`, `payload_sha256`, `filename`. Never store
+    /// raw notebook body text.
+    pub fn record_notebook_export(
+        &mut self,
+        investigation_id: Uuid,
+        details: Fields,
+    ) -> Result<AuditEntry> {
+        self.assert_can_mutate(investigation_id)?;
+        let identity = self.identity.clone();
+        let format = details.get("format").unwrap_or("unknown").to_string();
+        let digest = details
+            .get("payload_sha256")
+            .unwrap_or("unknown digest")
+            .to_string();
+        let transaction = self.connection_mut().transaction()?;
+        let entry = append_audit_on(
+            &transaction,
+            investigation_id,
+            &identity,
+            AuditKind::NotebookExport,
+            &format!("Notebook export ({format}, sha256={digest})"),
+            details,
+            Vec::new(),
+        )?;
+        transaction.commit()?;
+        Ok(entry)
+    }
 }

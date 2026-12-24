@@ -2039,6 +2039,86 @@
         }
       }
     },
+    "/v1/investigations/{id}/notebook/preview": {
+      "post": {
+        "summary": "Live citation-resolved Investigator Notebook preview (read-only)",
+        "description": "Parses [[entity|evidence|hypothesis|link:<uuid>]] citations, applies optional as_of/known_at then redact_investigation, and returns NotebookPreviewView. Above-ceiling citations emit [REDACTED] with zero leak of title/value/kind/content. Payload cap 128 KiB. Zero writeback.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title"],
+                "properties": {
+                  "title": { "type": "string", "maxLength": 200 },
+                  "author": { "type": "string", "maxLength": 120 },
+                  "executive_summary": { "type": "string" },
+                  "sections": {
+                    "type": "array",
+                    "maxItems": 40,
+                    "items": {
+                      "type": "object",
+                      "required": ["id", "heading", "body"],
+                      "properties": {
+                        "id": { "type": "string" },
+                        "heading": { "type": "string" },
+                        "body": { "type": "string" }
+                      }
+                    }
+                  },
+                  "max_marking": { "type": "string" },
+                  "as_of": { "type": "string", "format": "date-time" },
+                  "known_at": { "type": "string", "format": "date-time" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "NotebookPreviewView (rendered text, citations, citation_summary, sha256_preview)" },
+          "400": { "description": "Invalid title/ceiling/timestamp/format, known_at without as_of, or payload over 128 KiB" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/notebook/export": {
+      "post": {
+        "summary": "Render Markdown, HTML, or JSON notebook, append notebook_export audit, return payload + SHA-256",
+        "description": "Same citation resolution as preview. format is markdown (default), html, or json. HTML is self-contained with strict escaping. Audit records format, effective marking, counts, and SHA-256 — never raw body text.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title"],
+                "properties": {
+                  "title": { "type": "string", "maxLength": 200 },
+                  "author": { "type": "string" },
+                  "executive_summary": { "type": "string" },
+                  "sections": { "type": "array", "maxItems": 40 },
+                  "max_marking": { "type": "string" },
+                  "as_of": { "type": "string", "format": "date-time" },
+                  "known_at": { "type": "string", "format": "date-time" },
+                  "format": { "type": "string", "enum": ["markdown", "html", "json"] }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "NotebookExportView (filename, mime_type, format, sha256, bytes, content, citation_summary)" },
+          "400": { "description": "Invalid format/ceiling/timestamp or payload over 128 KiB" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader role cannot export" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
     "/v1/collectors/studio": {
       "get": {
         "summary": "Passive Collector & Sidecar Registry Studio",

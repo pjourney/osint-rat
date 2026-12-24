@@ -707,6 +707,8 @@ A Markdown report includes the description as an executive summary, scope (pages
 
 JSON is the same investigation rendered for another program to read.
 
+The embedded UI **Investigator Notebook Studio** (rail **Notebook**, `g h`) lets analysts author structured narratives with live ontology citations (`[[entity:<id>]]`, `[[evidence:<id>]]`, `[[hypothesis:<id>]]`, `[[link:<id>]]`). `POST /v1/investigations/{id}/notebook/preview` resolves those tokens under the global TLP ceiling and optional `as_of` / `known_at`, showing provenance badges (`COL`/`EXT`/`ANL`/`AI`) and NATO Admiralty codes. Citations above the ceiling render as `[REDACTED: exceeds <TLP> ceiling]` and never leak the hidden title or value. `POST …/notebook/export` writes deterministic Markdown, self-contained HTML, or JSON, returns a SHA-256 digest, and appends a hash-chained `notebook_export` audit row. Preview is read-only; export never stores the raw notebook body in the audit log.
+
 Export writes a directory you can copy, archive, or hand to someone else:
 
 ```bash
@@ -1032,6 +1034,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g n` | Passive Collector & Sidecar Registry Studio |
 | `g d` | Dossier Composer |
 | `g b` | Briefing Studio |
+| `g h` | Investigator Notebook Studio |
 | `g v` | Governance / Watchlists / Audit |
 | `g x` | STIX 2.1 Indicator Studio |
 | `g f` | Cases & Archives Studio |

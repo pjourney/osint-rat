@@ -43,6 +43,7 @@ pub mod link_predict;
 pub mod marking;
 pub mod motifs;
 pub mod note;
+pub mod notebook;
 pub mod object_explorer;
 pub mod ontology;
 pub mod operations;
@@ -228,6 +229,15 @@ pub use motifs::{
     TriangleMotif, detect_cycles, detect_motifs, ego_diff,
 };
 pub use note::Note;
+pub use notebook::{
+    BuiltNotebookExport, MAX_NOTEBOOK_AUTHOR_CHARS, MAX_NOTEBOOK_PAYLOAD_BYTES,
+    MAX_NOTEBOOK_SECTIONS, MAX_NOTEBOOK_SUMMARY_BYTES, MAX_NOTEBOOK_TITLE_CHARS,
+    NotebookCitationKind, NotebookCitationStatus, NotebookCitationSummary, NotebookDocumentInput,
+    NotebookExportView, NotebookFormat, NotebookPreviewView, NotebookProvenanceMix,
+    NotebookRenderedSection, NotebookRequest, NotebookSectionInput, ResolvedCitation,
+    build_notebook_export, build_notebook_preview, enforce_notebook_payload_cap,
+    notebook_payload_sha256_hex, parse_notebook_request,
+};
 pub use object_explorer::{
     EntityAdmiraltySourceGrade, EntityAdmiraltySummary, EntityCorroborationSummary,
     ObjectExplorerEvent, ObjectExplorerPivotSummary, ObjectExplorerView,

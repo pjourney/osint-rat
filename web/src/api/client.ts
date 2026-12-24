@@ -115,6 +115,9 @@ import type {
   DossierExportRequest,
   IntelligenceDossierView,
   DossierExportView,
+  NotebookDocumentInput,
+  NotebookExportView,
+  NotebookPreviewView,
 } from "./types";
 
 export class ApiError extends Error {
@@ -634,6 +637,34 @@ export class ApiClient {
       "POST",
       body,
     );
+  }
+
+  async previewNotebook(
+    id: string,
+    body: NotebookDocumentInput,
+    signal?: AbortSignal,
+  ): Promise<NotebookPreviewView> {
+    return this.sendJson<NotebookPreviewView>(
+      `/v1/investigations/${encodeURIComponent(id)}/notebook/preview`,
+      "POST",
+      body,
+      signal,
+    );
+  }
+
+  async exportNotebook(
+    id: string,
+    body: NotebookDocumentInput,
+  ): Promise<NotebookExportView> {
+    return this.sendJson<NotebookExportView>(
+      `/v1/investigations/${encodeURIComponent(id)}/notebook/export`,
+      "POST",
+      body,
+    );
+  }
+
+  downloadNotebookExportFile(exportView: NotebookExportView): void {
+    downloadNotebookExportFile(exportView);
   }
 
   async previewIngest(
@@ -2119,6 +2150,22 @@ export function buildDossierExportDownload(
 /** Download a server-rendered briefing via an in-memory Blob. */
 export function downloadDossierExportFile(exportView: DossierExportView): void {
   triggerBlobDownload(buildDossierExportDownload(exportView));
+}
+
+/** Build an in-memory download from a server notebook export payload. */
+export function buildNotebookExportDownload(
+  exportView: NotebookExportView,
+): ExportDownload {
+  return {
+    blob: new Blob([exportView.content], { type: exportView.mime_type }),
+    filename: exportView.filename,
+    contentType: exportView.mime_type,
+  };
+}
+
+/** Download a server-rendered notebook via an in-memory Blob. */
+export function downloadNotebookExportFile(exportView: NotebookExportView): void {
+  triggerBlobDownload(buildNotebookExportDownload(exportView));
 }
 
 /** Trigger a browser download from an in-memory blob (no navigation). */

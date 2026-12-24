@@ -11,25 +11,26 @@ use uuid::Uuid;
 use crate::model::{
     AbsorbedEntitySnapshot, AgentAction, ArchiveExportPreview, ArchiveImportCommitReport,
     ArchiveImportPreview, ArchiveObjectCounts, AuditChainHealth, AuditChainStatus, AuditKind,
-    BridgesReport, CaseAuditChainStatus, CaseOperationalSummary, CasePortfolioRow,
-    CaseStudioDoctor, CaseStudioKpis, CaseStudioSafetyPosture, CaseStudioView, CaseTimelineOptions,
-    CaseTimelineReport, CentralityReport, CentralitySort, ChangedProperty, CoOccurrenceOptions,
-    CoOccurrenceReport, CollectorSnapshot, CollectorSnapshotFilter, CollectorStudioOptions,
-    CollectorStudioView, CommonNeighborsReport, CommunityReport, ComponentsReport, Confidence,
-    CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS,
-    DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES, DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError,
-    DossierComposeResult, DossierExportError, DossierExportView, DossierFormat, DossierRequest,
-    EgoDiffOptions, EgoDiffReport, Entity, EntityKind, EntityMergeRecord, EntityMergeStatus,
-    Fields, GraphWorkbenchQuery, GraphWorkbenchStamp, GraphWorkbenchView, InvestigationData,
-    LinkPredictError, LinkPredictOptions, LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking,
-    MatchEvidence, MotifError, MotifsOptions, MotifsReport, ObjectExplorerPivotSummary,
-    ObjectExplorerView, ObjectView, OntologySchema, OperationsKpis, OperationsOverviewView,
-    OqlEvalContext, OqlMatch, PageKind, PageRankParams, PathDirection, PatternOfLifeOptions,
-    PatternOfLifeReport, PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport,
-    PortfolioMatrixView, PortfolioSort, PortfolioVisibleCase, PropertyConflict, Proposal,
-    ProposalStatus, ProposalStudioOptions, ProposalStudioView, Provenance, RecentAuditActivityItem,
-    RedactionCounts, RedactionManifest, RefKind, Relationship, ReleaseExportView,
-    ReleasePreviewView, ResolutionStudioOptions, ResolutionStudioView,
+    BridgesReport, BuiltNotebookExport, CaseAuditChainStatus, CaseOperationalSummary,
+    CasePortfolioRow, CaseStudioDoctor, CaseStudioKpis, CaseStudioSafetyPosture, CaseStudioView,
+    CaseTimelineOptions, CaseTimelineReport, CentralityReport, CentralitySort, ChangedProperty,
+    CoOccurrenceOptions, CoOccurrenceReport, CollectorSnapshot, CollectorSnapshotFilter,
+    CollectorStudioOptions, CollectorStudioView, CommonNeighborsReport, CommunityReport,
+    ComponentsReport, Confidence, CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions,
+    CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
+    DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, DossierComposeResult, DossierExportError,
+    DossierExportView, DossierFormat, DossierRequest, EgoDiffOptions, EgoDiffReport, Entity,
+    EntityKind, EntityMergeRecord, EntityMergeStatus, Fields, GraphWorkbenchQuery,
+    GraphWorkbenchStamp, GraphWorkbenchView, InvestigationData, LinkPredictError,
+    LinkPredictOptions, LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence,
+    MotifError, MotifsOptions, MotifsReport, NotebookDocumentInput, NotebookPreviewView,
+    NotebookRequest, ObjectExplorerPivotSummary, ObjectExplorerView, ObjectView, OntologySchema,
+    OperationsKpis, OperationsOverviewView, OqlEvalContext, OqlMatch, PageKind, PageRankParams,
+    PathDirection, PatternOfLifeOptions, PatternOfLifeReport, PivotLookupReport, PivotMatrixReport,
+    PivotOptions, PivotReport, PortfolioMatrixView, PortfolioSort, PortfolioVisibleCase,
+    PropertyConflict, Proposal, ProposalStatus, ProposalStudioOptions, ProposalStudioView,
+    Provenance, RecentAuditActivityItem, RedactionCounts, RedactionManifest, RefKind, Relationship,
+    ReleaseExportView, ReleasePreviewView, ResolutionStudioOptions, ResolutionStudioView,
     STUDIO_ARCHIVE_FORMAT_VERSION, SavedView, SchemaConformanceReport, SchemaValidationOptions,
     SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
     SidecarManifestValidationReport, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
@@ -37,18 +38,18 @@ use crate::model::{
     ViewsStudioView, WatchCondition, WatchEvaluationReport, WorkbenchLayoutsOptions,
     WorkbenchLayoutsView, Workspace, archive_payload_sha256_hex, build_case_timeline,
     build_dossier_export_payload, build_graph_workbench, build_intelligence_dossier,
-    build_match_query, build_object_explorer_for_entity, build_portfolio_matrix,
-    build_schema_conformance_report, case_exceeds_release_ceiling, case_overlaps,
-    centrality_report, co_occurrence_report, common_neighbors, connected_components,
-    cross_case_matrix, cross_case_overlaps, custody_audit_report_view, detect_communities,
-    detect_cycles, detect_motifs, detect_property_conflicts, diff_graph_as_of, diff_snapshot,
-    dossier_filename, ego_diff, evaluate_oql, find_bridges_and_articulations,
-    list_collector_snapshots, marking_from_fields, original_audit_chain_ok, parse_oql,
-    pattern_of_life_report, payload_sha256_hex, pivot_lookup, predict_missing_links,
-    preview_saved_view, redact_investigation, release_filename, release_preview_view,
-    search_around, shortest_paths, signature_verify_view, snapshot_as_of, stricter_marking,
-    suggest_resolutions, summarize_pivot_for_case, tlp_distribution, validate_batch_decide,
-    validate_investigation_schema, verify_audit_chain,
+    build_match_query, build_notebook_export as compose_notebook_export, build_notebook_preview,
+    build_object_explorer_for_entity, build_portfolio_matrix, build_schema_conformance_report,
+    case_exceeds_release_ceiling, case_overlaps, centrality_report, co_occurrence_report,
+    common_neighbors, connected_components, cross_case_matrix, cross_case_overlaps,
+    custody_audit_report_view, detect_communities, detect_cycles, detect_motifs,
+    detect_property_conflicts, diff_graph_as_of, diff_snapshot, dossier_filename, ego_diff,
+    evaluate_oql, find_bridges_and_articulations, list_collector_snapshots, marking_from_fields,
+    original_audit_chain_ok, parse_oql, pattern_of_life_report, payload_sha256_hex, pivot_lookup,
+    predict_missing_links, preview_saved_view, redact_investigation, release_filename,
+    release_preview_view, search_around, shortest_paths, signature_verify_view, snapshot_as_of,
+    stricter_marking, suggest_resolutions, summarize_pivot_for_case, tlp_distribution,
+    validate_batch_decide, validate_investigation_schema, verify_audit_chain,
 };
 use crate::model::{BatchDecideOutcome, BatchDecideOutcomeStatus, BatchDecideReport};
 use crate::model::{enforce_archive_payload_cap, provenance_breakdown};
@@ -2451,6 +2452,27 @@ pub fn build_dossier_export(
         payload,
         ceiling,
     })
+}
+
+/// Live citation-resolved notebook preview (`POST …/notebook/preview`). Zero writeback.
+pub fn notebook_preview_view(
+    data: &InvestigationData,
+    request: &NotebookRequest,
+) -> Result<NotebookPreviewView, String> {
+    build_notebook_preview(data, request)
+}
+
+/// Builds a rendered notebook export payload (no audit write).
+pub fn build_notebook_export(
+    data: &InvestigationData,
+    request: &NotebookRequest,
+) -> Result<BuiltNotebookExport, String> {
+    compose_notebook_export(data, request)
+}
+
+/// Parses a notebook document for preview or export.
+pub fn parse_notebook_document(input: NotebookDocumentInput) -> Result<NotebookRequest, String> {
+    crate::model::parse_notebook_request(input)
 }
 
 fn object_summary(

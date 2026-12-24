@@ -5,6 +5,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use axum::body::Bytes;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -36,26 +37,28 @@ use crate::model::{
     Hypothesis, HypothesisEvidence, HypothesisStatus, IngestCommitReport, IngestEntityRef,
     IngestEntityStatus, IngestPreviewReport, IntelligenceDossierView, InvestigationData,
     LinkPredictOptions, LinkPredictRankBy, MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES,
-    MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS, MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES,
-    MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking,
-    MotifsOptions, ObjectExplorerView, OntologySchema, OntologySchemaPage,
-    OntologySchemaSaveResult, PatternOfLifeOptions, PlaybookCatalog, PlaybookCollectionHistory,
-    PlaybookPlanOptions, PlaybookPlanReport, PlaybookRunReport, Proposal, ProposalStatus,
-    ProposalStudioKind, ProposalStudioOptions, ProposalStudioStatusFilter, Provenance,
-    Relationship, ReleaseExportView, ReleasePreviewView, ResolutionRejection,
-    ResolutionStudioOptions, ResolutionStudioView, SavedView, SchemaConformanceReport,
-    SchemaValidationOptions, SidecarManifestValidationReport, SignatureVerifyView, SnapshotDelta,
-    SnapshotDeltaOptions, StixImportCommitReport, StixImportPreviewReport, StixPreviewOptions,
-    StixPreviewReport, StructuredIngestFormat, StructuredIngestOptions, TemporalAxis,
-    TemporalQuery, TimelineOrder, Timestamp, ViewsStudioOptions, ViewsStudioPreview,
-    ViewsStudioView, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity,
-    WorkbenchAxis, WorkbenchLayoutsOptions, WorkbenchLayoutsView, WorkbenchRedactionSummary,
-    Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
-    build_stix_import_batch, build_stix_preview, bundle_payload_text, lock_stix_import_provenance,
-    materialize_geo_studio_as_of, parse_collector_studio_kind, parse_geo_studio_radius_km,
-    parse_ingest_provenance, parse_min_confidence, parse_provenance_csv,
-    parse_resolution_studio_entity_kind, parse_resolution_studio_min_score, parse_timeline_limit,
-    parse_tracks_csv, parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
+    MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS, MAX_NOTEBOOK_PAYLOAD_BYTES,
+    MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES, MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS,
+    MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions, NotebookDocumentInput,
+    NotebookExportView, NotebookPreviewView, ObjectExplorerView, OntologySchema,
+    OntologySchemaPage, OntologySchemaSaveResult, PatternOfLifeOptions, PlaybookCatalog,
+    PlaybookCollectionHistory, PlaybookPlanOptions, PlaybookPlanReport, PlaybookRunReport,
+    Proposal, ProposalStatus, ProposalStudioKind, ProposalStudioOptions,
+    ProposalStudioStatusFilter, Provenance, Relationship, ReleaseExportView, ReleasePreviewView,
+    ResolutionRejection, ResolutionStudioOptions, ResolutionStudioView, SavedView,
+    SchemaConformanceReport, SchemaValidationOptions, SidecarManifestValidationReport,
+    SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, StixImportCommitReport,
+    StixImportPreviewReport, StixPreviewOptions, StixPreviewReport, StructuredIngestFormat,
+    StructuredIngestOptions, TemporalAxis, TemporalQuery, TimelineOrder, Timestamp,
+    ViewsStudioOptions, ViewsStudioPreview, ViewsStudioView, WatchCondition, WatchEvaluationReport,
+    WatchRule, WatchSeverity, WorkbenchAxis, WorkbenchLayoutsOptions, WorkbenchLayoutsView,
+    WorkbenchRedactionSummary, Workspace, ach_matrix, analyze_corroboration_as_of,
+    build_ingest_batch, build_stix_import_batch, build_stix_preview, bundle_payload_text,
+    enforce_notebook_payload_cap, lock_stix_import_provenance, materialize_geo_studio_as_of,
+    parse_collector_studio_kind, parse_geo_studio_radius_km, parse_ingest_provenance,
+    parse_min_confidence, parse_provenance_csv, parse_resolution_studio_entity_kind,
+    parse_resolution_studio_min_score, parse_timeline_limit, parse_tracks_csv,
+    parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
     parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
     plan_stix_import, plan_structured_ingest, redact_investigation, snapshot_as_of,
     validate_investigation_schema, validate_schema_definition, validate_stix21_bundle,
@@ -64,21 +67,22 @@ use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, archive_export_preview_view,
     archive_import_commit_view, archive_import_preview_view, archive_studio_error_is_bad_request,
     batch_decide_proposals, bridges_view, build_custody_release_payload, build_dossier_export,
-    case_studio_view, case_timeline_view, centrality_view, co_occurrence_view,
-    collector_studio_view, common_neighbors_view, communities_view, components_view,
-    custody_audit_view, custody_release_preview_view, custody_signature_verify_view, cycles_view,
-    decide_proposal, delta_error_is_not_found, dossier_preview_view, effective_view_marking,
-    ego_diff_view, entity_merge_view, entity_merge_views, evaluate_watches_view, geo_studio_view,
-    geo_view, graph_as_of_view, graph_temporal_diff_view, graph_workbench_view,
-    link_predict_error_is_not_found, list_collector_snapshots_view, list_objects,
-    motif_error_is_not_found, motifs_view, object_explorer_view_for_ref, operations_overview_view,
-    parse_entity_seed, pattern_of_life_view, pivot_lookup_view, pivot_matrix_view,
-    pivot_overlaps_view, portfolio_matrix_error_is_bad_request, portfolio_matrix_view,
-    proposal_studio_view, propose_actions, resolution_studio_view, resolution_suggestion_views,
-    run_oql_view, schema_conformance_view, search_all_cases_view, search_around_view,
-    search_case_view, shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
-    validate_sidecar_manifest_view, views_studio_error_is_not_found, views_studio_preview,
-    views_studio_view, workbench_layouts_view,
+    build_notebook_export, case_studio_view, case_timeline_view, centrality_view,
+    co_occurrence_view, collector_studio_view, common_neighbors_view, communities_view,
+    components_view, custody_audit_view, custody_release_preview_view,
+    custody_signature_verify_view, cycles_view, decide_proposal, delta_error_is_not_found,
+    dossier_preview_view, effective_view_marking, ego_diff_view, entity_merge_view,
+    entity_merge_views, evaluate_watches_view, geo_studio_view, geo_view, graph_as_of_view,
+    graph_temporal_diff_view, graph_workbench_view, link_predict_error_is_not_found,
+    list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
+    notebook_preview_view, object_explorer_view_for_ref, operations_overview_view,
+    parse_entity_seed, parse_notebook_document, pattern_of_life_view, pivot_lookup_view,
+    pivot_matrix_view, pivot_overlaps_view, portfolio_matrix_error_is_bad_request,
+    portfolio_matrix_view, proposal_studio_view, propose_actions, resolution_studio_view,
+    resolution_suggestion_views, run_oql_view, schema_conformance_view, search_all_cases_view,
+    search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
+    unmerge_entities_result, validate_sidecar_manifest_view, views_studio_error_is_not_found,
+    views_studio_preview, views_studio_view, workbench_layouts_view,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -566,6 +570,14 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/dossier/export",
             post(dossier_export_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/notebook/preview",
+            post(notebook_preview_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/notebook/export",
+            post(notebook_export_handler),
         )
         .route("/v1/collectors/studio", get(collector_studio_handler))
         .route(
@@ -5105,6 +5117,90 @@ async fn dossier_export_handler(
         .record_dossier_export(investigation.id, details)
         .map_err(map_authoring_store_error)?;
     Ok((StatusCode::CREATED, Json(built.into_view(entry.id))))
+}
+
+fn parse_notebook_body(body: &Bytes) -> ApiResult<crate::model::NotebookRequest> {
+    enforce_notebook_payload_cap(body.len())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let input: NotebookDocumentInput = serde_json::from_slice(body).map_err(|error| {
+        ApiError::bad_request(color_eyre::eyre::eyre!("malformed notebook JSON: {error}"))
+    })?;
+    parse_notebook_document(input)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))
+}
+
+async fn notebook_preview_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> ApiResult<Json<NotebookPreviewView>> {
+    authorize(&headers, &state.token)?;
+    if body.len() > MAX_NOTEBOOK_PAYLOAD_BYTES {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "notebook payload is {} bytes; maximum is {MAX_NOTEBOOK_PAYLOAD_BYTES} bytes",
+            body.len()
+        )));
+    }
+    let request = parse_notebook_body(&body)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let view = notebook_preview_view(&data, &request)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    Ok(Json(view))
+}
+
+async fn notebook_export_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> ApiResult<(StatusCode, Json<NotebookExportView>)> {
+    authorize(&headers, &state.token)?;
+    if body.len() > MAX_NOTEBOOK_PAYLOAD_BYTES {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "notebook payload is {} bytes; maximum is {MAX_NOTEBOOK_PAYLOAD_BYTES} bytes",
+            body.len()
+        )));
+    }
+    let request = parse_notebook_body(&body)?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let built = build_notebook_export(&data, &request)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let mut details = Fields::new();
+    details.push("format", &built.format);
+    details.push("effective_marking", built.effective_marking.as_str());
+    details.push("section_count", built.section_count.to_string());
+    details.push(
+        "resolved_count",
+        built.citation_summary.resolved_count.to_string(),
+    );
+    details.push(
+        "redacted_count",
+        built.citation_summary.redacted_count.to_string(),
+    );
+    details.push(
+        "unresolved_count",
+        built.citation_summary.unresolved_count.to_string(),
+    );
+    details.push("payload_sha256", &built.sha256);
+    details.push("filename", &built.filename);
+    details.push("byte_length", built.bytes.to_string());
+    store
+        .record_notebook_export(investigation.id, details)
+        .map_err(map_authoring_store_error)?;
+    Ok((StatusCode::CREATED, Json(built.into_view())))
 }
 
 fn playbook_studio_registries() -> (
@@ -11414,6 +11510,293 @@ mod tests {
                 .any(|entry| entry["kind"] == "dossier_export"),
             "expected dossier_export audit: {audit_body}"
         );
+    }
+
+    #[tokio::test]
+    async fn notebook_preview_export_redacts_citations_and_audits_digest() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Notebook Studio", "")
+            .expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark green");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let key = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let _domain = batch.entity(EntityKind::Domain, "clear.example", Some(key));
+        let red = batch.entity(EntityKind::Domain, "secret-red.example", Some(key));
+        batch.annotate(&red, "marking", "tlp:red");
+        store.apply_batch(context, &batch).expect("apply");
+        let loaded = store.load_investigation(investigation.id).expect("load");
+        let clear_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "clear.example")
+            .expect("clear")
+            .id;
+        let red_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "secret-red.example")
+            .expect("red")
+            .id;
+        store
+            .create_finding(NewFinding {
+                investigation_id: investigation.id,
+                page_id: None,
+                title: "Collected DNS observation".into(),
+                details: "seen".into(),
+                confidence: Confidence::High,
+                provenance: Provenance::Collected,
+                source_ids: Vec::new(),
+            })
+            .expect("finding");
+        let audit_before = store
+            .load_investigation(investigation.id)
+            .expect("audit before")
+            .audit
+            .len();
+
+        let case_id = investigation.id.to_string();
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let known_without_as_of = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/notebook/preview"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "title": "Notes",
+                    "known_at": "2024-01-01T00:00:00Z"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("known_at");
+        assert_eq!(
+            known_without_as_of.status(),
+            reqwest::StatusCode::BAD_REQUEST
+        );
+
+        let oversized = "x".repeat(crate::model::MAX_NOTEBOOK_PAYLOAD_BYTES + 8);
+        let too_big = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/notebook/preview"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "title": "Notes",
+                    "executive_summary": oversized
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("too big");
+        assert_eq!(too_big.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let preview = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/notebook/preview"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "title": "Working notes",
+                    "author": "Analyst",
+                    "executive_summary": format!(
+                        "Visible [[entity:{clear_id}]] hidden [[entity:{red_id}]] missing [[entity:{}]]",
+                        uuid::Uuid::from_u128(99)
+                    ),
+                    "sections": [{
+                        "id": "s1",
+                        "heading": "<script>heading</script>",
+                        "body": format!("Cite [[entity:{clear_id}]]")
+                    }],
+                    "max_marking": "tlp:green"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("preview");
+        assert_eq!(preview.status(), reqwest::StatusCode::OK);
+        let preview_bytes = preview.bytes().await.expect("preview bytes");
+        let preview_text = String::from_utf8_lossy(&preview_bytes);
+        assert!(
+            !preview_text.contains("secret-red.example"),
+            "{preview_text}"
+        );
+        let preview_body: serde_json::Value =
+            serde_json::from_slice(&preview_bytes).expect("preview json");
+        assert_eq!(preview_body["citation_summary"]["resolved_count"], 1);
+        assert_eq!(preview_body["citation_summary"]["redacted_count"], 1);
+        assert_eq!(preview_body["citation_summary"]["unresolved_count"], 1);
+        assert!(
+            preview_body["rendered_summary"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("[REDACTED: exceeds tlp:green ceiling]")
+        );
+        assert_eq!(
+            preview_body["sha256_preview"]
+                .as_str()
+                .unwrap_or_default()
+                .len(),
+            64
+        );
+
+        let audit_after_preview = client
+            .get(format!("{base}/v1/investigations/{case_id}/audit"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("audit preview");
+        let audit_preview_body: serde_json::Value =
+            serde_json::from_slice(&audit_after_preview.bytes().await.expect("bytes"))
+                .expect("json");
+        assert_eq!(
+            audit_preview_body["audit"]
+                .as_array()
+                .map(|rows| rows.len()),
+            Some(audit_before)
+        );
+
+        let export_html = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/notebook/export"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "title": "<img src=x onerror=alert(1)>",
+                    "executive_summary": format!("Visible [[entity:{clear_id}]]"),
+                    "sections": [{
+                        "id": "s1",
+                        "heading": "<script>heading</script>",
+                        "body": "Body with <script>alert(2)</script>"
+                    }],
+                    "max_marking": "tlp:green",
+                    "format": "html"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("export html");
+        assert_eq!(export_html.status(), reqwest::StatusCode::CREATED);
+        let export_html_body: serde_json::Value =
+            serde_json::from_slice(&export_html.bytes().await.expect("bytes")).expect("json");
+        let html = export_html_body["content"].as_str().unwrap_or_default();
+        assert!(
+            html.contains("&lt;script&gt;heading&lt;/script&gt;"),
+            "{html}"
+        );
+        assert!(
+            html.contains("&lt;script&gt;alert(2)&lt;/script&gt;"),
+            "{html}"
+        );
+        assert!(!html.contains("<script>"), "{html}");
+        assert_eq!(
+            export_html_body["sha256"]
+                .as_str()
+                .unwrap_or_default()
+                .len(),
+            64
+        );
+
+        let export_md = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/notebook/export"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "title": "Working notes",
+                    "executive_summary": format!("Visible [[entity:{clear_id}]]"),
+                    "sections": [],
+                    "max_marking": "tlp:green",
+                    "format": "markdown"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("export md");
+        assert_eq!(export_md.status(), reqwest::StatusCode::CREATED);
+        let first_md: serde_json::Value =
+            serde_json::from_slice(&export_md.bytes().await.expect("bytes")).expect("json");
+        let export_md_again = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/notebook/export"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "title": "Working notes",
+                    "executive_summary": format!("Visible [[entity:{clear_id}]]"),
+                    "sections": [],
+                    "max_marking": "tlp:green",
+                    "format": "markdown"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("export md again");
+        let second_md: serde_json::Value =
+            serde_json::from_slice(&export_md_again.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(first_md["sha256"], second_md["sha256"]);
+        assert_eq!(first_md["content"], second_md["content"]);
+
+        let audit = client
+            .get(format!("{base}/v1/investigations/{case_id}/audit"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("audit");
+        let audit_body: serde_json::Value =
+            serde_json::from_slice(&audit.bytes().await.expect("bytes")).expect("json");
+        let notebook_rows: Vec<_> = audit_body["audit"]
+            .as_array()
+            .expect("audit rows")
+            .iter()
+            .filter(|entry| entry["kind"] == "notebook_export")
+            .collect();
+        assert!(
+            notebook_rows.len() >= 3,
+            "expected notebook_export audit: {audit_body}"
+        );
+        for row in notebook_rows {
+            let details = row["details"].to_string();
+            assert!(!details.contains("Working notes"), "{details}");
+            assert!(!details.contains("<script>"), "{details}");
+        }
+
+        let verify = client
+            .get(format!("{base}/v1/investigations/{case_id}/audit/verify"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("verify");
+        let verify_body: serde_json::Value =
+            serde_json::from_slice(&verify.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(verify_body["valid"], true);
     }
 
     #[tokio::test]
