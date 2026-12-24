@@ -492,6 +492,7 @@ export type AppView =
   | "timeline"
   | "graph"
   | "map"
+  | "triad"
   | "ach"
   | "oql"
   | "intel"
