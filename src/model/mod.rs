@@ -16,6 +16,7 @@ pub mod batch;
 pub mod collaboration;
 pub mod common;
 pub mod cooccur;
+pub mod custody;
 pub mod delta;
 pub mod entity;
 pub mod event;
@@ -74,6 +75,13 @@ pub use common::{
 pub use cooccur::{
     CoOccurrence, CoOccurrenceKind, CoOccurrenceQuery, DEFAULT_WINDOW, MAX_WINDOW_HOURS, co_occur,
     event_involves, intervals_overlap,
+};
+pub use custody::{
+    ALGORITHM as RELEASE_ALGORITHM, CustodyError, DEFAULT_ATTESTATION_NAME, DOMAIN_PREFIX,
+    ManifestFileEntry, PrivateKeyFile, PublicKeyFile, ReleaseAttestation,
+    SCHEMA_VERSION as RELEASE_SCHEMA_VERSION, SignOptions, VerificationIssue, VerificationReport,
+    VerifyOptions, default_attestation_path, generate_keypair, key_fingerprint, load_attestation,
+    load_private_key, load_trusted_public_key, sign_target, verify_target,
 };
 pub use delta::{
     DeltaAssertion, DeltaAssertionChange, DeltaEntity, DeltaEntityChange, DeltaError,

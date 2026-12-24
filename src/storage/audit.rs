@@ -217,4 +217,34 @@ impl Store {
         transaction.commit()?;
         Ok(())
     }
+
+    /// Records a cryptographic release attestation anchored to the case audit chain.
+    ///
+    /// Details must not include private key material. Typical keys: `manifest_sha256`,
+    /// `key_fingerprint`, `signer_label`, `file_count`, and optional `max_marking`.
+    pub fn record_release_signed(
+        &mut self,
+        investigation_id: Uuid,
+        details: Fields,
+    ) -> Result<AuditEntry> {
+        self.assert_can_mutate(investigation_id)?;
+        let identity = self.identity.clone();
+        let fingerprint = details
+            .get("key_fingerprint")
+            .unwrap_or("unknown key")
+            .to_string();
+        let file_count = details.get("file_count").unwrap_or("0").to_string();
+        let transaction = self.connection_mut().transaction()?;
+        let entry = append_audit_on(
+            &transaction,
+            investigation_id,
+            &identity,
+            AuditKind::ReleaseSigned,
+            &format!("Signed release attestation ({file_count} files, {fingerprint})"),
+            details,
+            Vec::new(),
+        )?;
+        transaction.commit()?;
+        Ok(entry)
+    }
 }

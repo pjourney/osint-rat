@@ -40,6 +40,7 @@ pub enum AuditKind {
     SavedViewDeleted,
     OntologySchemaSet,
     OntologySchemaCleared,
+    ReleaseSigned,
 }
 
 impl AuditKind {
@@ -67,6 +68,7 @@ impl AuditKind {
             AuditKind::SavedViewDeleted => "saved_view_deleted",
             AuditKind::OntologySchemaSet => "ontology_schema_set",
             AuditKind::OntologySchemaCleared => "ontology_schema_cleared",
+            AuditKind::ReleaseSigned => "release_signed",
         }
     }
 
@@ -94,6 +96,7 @@ impl AuditKind {
             "saved_view_deleted" => Ok(AuditKind::SavedViewDeleted),
             "ontology_schema_set" | "schema_set" => Ok(AuditKind::OntologySchemaSet),
             "ontology_schema_cleared" | "schema_cleared" => Ok(AuditKind::OntologySchemaCleared),
+            "release_signed" | "release" => Ok(AuditKind::ReleaseSigned),
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -122,6 +125,7 @@ impl AuditKind {
             AuditKind::SavedViewDeleted => "saved view deleted",
             AuditKind::OntologySchemaSet => "ontology schema set",
             AuditKind::OntologySchemaCleared => "ontology schema cleared",
+            AuditKind::ReleaseSigned => "release signed",
         }
     }
 }
