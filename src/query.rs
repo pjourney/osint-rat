@@ -15,19 +15,21 @@ use crate::model::{
     CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES, DeltaError,
     EgoDiffOptions, EgoDiffReport, Entity, EntityKind, InvestigationData, LinkPredictError,
     LinkPredictOptions, LinkPredictionReport, Marking, MatchEvidence, MotifError, MotifsOptions,
-    MotifsReport, ObjectExplorerPivotSummary, ObjectExplorerView, ObjectView, OqlEvalContext,
-    OqlMatch, PageKind, PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport,
-    PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport, PropertyConflict, Proposal,
-    ProposalStatus, Provenance, RefKind, Relationship, SearchAroundQuery, SearchAroundResult,
+    MotifsReport, ObjectExplorerPivotSummary, ObjectExplorerView, ObjectView, OntologySchema,
+    OqlEvalContext, OqlMatch, PageKind, PageRankParams, PathDirection, PatternOfLifeOptions,
+    PatternOfLifeReport, PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport,
+    PropertyConflict, Proposal, ProposalStatus, Provenance, RefKind, Relationship,
+    SchemaConformanceReport, SchemaValidationOptions, SearchAroundQuery, SearchAroundResult,
     SearchItemKind, ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis,
     TemporalQuery, Timestamp, WatchCondition, WatchEvaluationReport, Workspace, build_match_query,
-    build_object_explorer_for_entity, case_overlaps, centrality_report, co_occurrence_report,
-    common_neighbors, connected_components, cross_case_matrix, cross_case_overlaps,
-    detect_communities, detect_cycles, detect_motifs, detect_property_conflicts, diff_graph_as_of,
-    diff_snapshot, ego_diff, evaluate_oql, find_bridges_and_articulations,
-    list_collector_snapshots, marking_from_fields, parse_oql, pattern_of_life_report, pivot_lookup,
-    predict_missing_links, redact_investigation, search_around, shortest_paths, snapshot_as_of,
-    stricter_marking, suggest_resolutions, summarize_pivot_for_case,
+    build_object_explorer_for_entity, build_schema_conformance_report, case_overlaps,
+    centrality_report, co_occurrence_report, common_neighbors, connected_components,
+    cross_case_matrix, cross_case_overlaps, detect_communities, detect_cycles, detect_motifs,
+    detect_property_conflicts, diff_graph_as_of, diff_snapshot, ego_diff, evaluate_oql,
+    find_bridges_and_articulations, list_collector_snapshots, marking_from_fields, parse_oql,
+    pattern_of_life_report, pivot_lookup, predict_missing_links, redact_investigation,
+    search_around, shortest_paths, snapshot_as_of, stricter_marking, suggest_resolutions,
+    summarize_pivot_for_case, validate_investigation_schema,
 };
 use crate::storage::{
     DEFAULT_GLOBAL_SEARCH_LIMIT, MAX_GLOBAL_SEARCH_LIMIT, NewFinding, NewPage, PLAYBOOK_AGENT_NAME,
@@ -1653,6 +1655,21 @@ pub fn snapshot_delta_view(
 /// Deterministic geospatial intelligence view (`GET …/geo`). Pure; no SQLite.
 pub fn geo_view(data: &InvestigationData) -> crate::model::GeoView {
     crate::model::build_geo_view(data)
+}
+
+/// Runs schema conformance and returns the Schema Studio report shape.
+///
+/// When `schema` is `None`, returns an empty 100% report (no custom schema configured).
+pub fn schema_conformance_view(
+    data: &InvestigationData,
+    schema: Option<&OntologySchema>,
+    opts: &SchemaValidationOptions,
+) -> SchemaConformanceReport {
+    let Some(schema) = schema else {
+        return SchemaConformanceReport::empty();
+    };
+    let report = validate_investigation_schema(data, schema, opts);
+    build_schema_conformance_report(data, &report)
 }
 
 /// Passive collector run ledger (`GET …/snapshots`).

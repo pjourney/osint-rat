@@ -9,7 +9,21 @@ function createClient(): ApiClient {
     listWatches: vi.fn(async () => ({ watches: [] })),
     listAlerts: vi.fn(async () => ({ alerts: [] })),
     listResolutionSuggestions: vi.fn(async () => ({ suggestions: [] })),
-    getSchema: vi.fn(async () => ({ schema: null })),
+    getSchema: vi.fn(async () => ({
+      schema: { mode: "advisory", object_types: [], link_types: [] },
+      configured: false,
+      updated_at: null,
+    })),
+    getSchemaConformance: vi.fn(async () => ({
+      total_checked: 0,
+      compliant_count: 0,
+      violation_count: 0,
+      conformance_pct: 100,
+      by_kind: {},
+      violations: [],
+    })),
+    saveSchema: vi.fn(),
+    deleteSchema: vi.fn(async () => ({ cleared: false })),
     validateSchema: vi.fn(async () => {
       throw new Error("no schema");
     }),
@@ -46,7 +60,7 @@ describe("GovernanceStudio", () => {
     await waitFor(() => expect(screen.getByTestId("resolution-tab")).toBeInTheDocument());
 
     await user.click(screen.getByTestId("governance-tab-schema"));
-    await waitFor(() => expect(screen.getByTestId("schema-tab")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("schema-studio")).toBeInTheDocument());
 
     await user.click(screen.getByTestId("governance-tab-release"));
     await waitFor(() => expect(screen.getByTestId("release-tab")).toBeInTheDocument());

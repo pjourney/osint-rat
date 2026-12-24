@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import type { ApiClient } from "../../api/client";
 import type { GovernanceTab, Marking } from "../../api/types";
+import { SchemaStudioPanel } from "../schema/SchemaStudioPanel";
 import { ReleaseTab } from "./ReleaseTab";
 import { ResolutionTab } from "./ResolutionTab";
-import { SchemaTab } from "./SchemaTab";
 import { WatchlistsTab } from "./WatchlistsTab";
 
 type Props = {
@@ -19,7 +19,7 @@ type Props = {
 const TABS: Array<{ id: GovernanceTab; label: string }> = [
   { id: "watchlists", label: "Watchlists & Alerts" },
   { id: "resolution", label: "Resolution" },
-  { id: "schema", label: "Schema" },
+  { id: "schema", label: "Schema Studio" },
   { id: "release", label: "Release Studio" },
 ];
 
@@ -60,7 +60,7 @@ export function GovernanceStudio({
             Governance Studio
           </h2>
           <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-muted)" }}>
-            Watches, resolution review, schema conformance, and marking-ceiling release.
+            Watches, resolution review, schema editor & conformance, and marking-ceiling release.
           </p>
         </div>
         <div className="flex gap-1" data-testid="governance-tabs">
@@ -99,7 +99,7 @@ export function GovernanceStudio({
         />
       )}
       {tab === "schema" && (
-        <SchemaTab
+        <SchemaStudioPanel
           client={client}
           caseId={caseId}
           caseMarking={caseMarking}

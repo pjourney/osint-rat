@@ -32,8 +32,9 @@ use crate::model::{
     HypothesisEvidence, HypothesisStatus, InvestigationData, LinkPredictOptions, LinkPredictRankBy,
     MAX_BUCKET_SECS, MAX_MIN_COMMON_NEIGHBORS, MAX_PREDICT_LIMIT, MAX_TZ_OFFSET_MINUTES,
     MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions,
-    ObjectExplorerView, OntologySchema, PatternOfLifeOptions, Proposal, ProposalStatus, Provenance,
-    Relationship, ResolutionRejection, SavedView, SchemaValidationOptions, SnapshotDelta,
+    ObjectExplorerView, OntologySchema, OntologySchemaPage, OntologySchemaSaveResult,
+    PatternOfLifeOptions, Proposal, ProposalStatus, Provenance, Relationship, ResolutionRejection,
+    SavedView, SchemaConformanceReport, SchemaValidationOptions, SnapshotDelta,
     SnapshotDeltaOptions, TemporalAxis, TemporalQuery, Timestamp, WatchCondition,
     WatchEvaluationReport, WatchRule, WatchSeverity, Workspace, ach_matrix,
     analyze_corroboration_as_of, redact_investigation, snapshot_as_of,
@@ -47,8 +48,9 @@ use crate::query::{
     link_predict_error_is_not_found, list_collector_snapshots_view, list_objects,
     motif_error_is_not_found, motifs_view, object_explorer_view_for_ref, parse_entity_seed,
     pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
-    propose_actions, resolution_suggestion_views, run_oql_view, search_all_cases_view,
-    search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
+    propose_actions, resolution_suggestion_views, run_oql_view, schema_conformance_view,
+    search_all_cases_view, search_around_view, search_case_view, shortest_paths_view,
+    snapshot_delta_view,
 };
 use crate::storage::{LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -352,6 +354,10 @@ pub fn router_with_ui(
         .route(
             "/v1/investigations/{id}/schema/validate",
             get(validate_schema_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/schema/conformance",
+            get(schema_conformance_handler),
         )
         .route(
             "/v1/investigations/{id}/resolutions/suggest",
@@ -2369,16 +2375,16 @@ async fn get_schema_handler(
     headers: HeaderMap,
     State(state): State<ApiState>,
     Path(id): Path<String>,
-) -> ApiResult<Json<serde_json::Value>> {
+) -> ApiResult<Json<OntologySchemaPage>> {
     authorize(&headers, &state.token)?;
     let store = state.store.lock().await;
     let investigation = store
         .require_investigation(&id)
         .map_err(ApiError::not_found)?;
-    let schema = store
-        .get_ontology_schema(investigation.id)
+    let page = store
+        .get_ontology_schema_page(investigation.id)
         .map_err(ApiError::internal)?;
-    Ok(Json(serde_json::json!({ "schema": schema })))
+    Ok(Json(page))
 }
 
 async fn put_schema_handler(
@@ -2386,7 +2392,7 @@ async fn put_schema_handler(
     State(state): State<ApiState>,
     Path(id): Path<String>,
     body: Result<Json<OntologySchema>, JsonRejection>,
-) -> ApiResult<(StatusCode, Json<OntologySchema>)> {
+) -> ApiResult<(StatusCode, Json<OntologySchemaSaveResult>)> {
     authorize(&headers, &state.token)?;
     let Json(body) = body.map_err(ApiError::malformed_json)?;
     let normalized = validate_schema_definition(&body)
@@ -2395,8 +2401,8 @@ async fn put_schema_handler(
     let investigation = store
         .require_investigation(&id)
         .map_err(ApiError::not_found)?;
-    let saved = store
-        .set_ontology_schema(investigation.id, &normalized)
+    let page = store
+        .set_ontology_schema_page(investigation.id, &normalized)
         .map_err(|error| {
             let message = error.to_string();
             if message.contains("cannot modify") || message.contains("reader") {
@@ -2405,7 +2411,28 @@ async fn put_schema_handler(
                 ApiError::bad_request(error)
             }
         })?;
-    Ok((StatusCode::OK, Json(saved)))
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let conformance = schema_conformance_view(
+        &data,
+        Some(&page.schema),
+        &SchemaValidationOptions::default(),
+    );
+    let updated_at = page.updated_at.ok_or_else(|| {
+        ApiError::internal(color_eyre::eyre::eyre!(
+            "ontology schema page missing updated_at after save"
+        ))
+    })?;
+    Ok((
+        StatusCode::OK,
+        Json(OntologySchemaSaveResult {
+            schema: page.schema,
+            configured: page.configured,
+            updated_at,
+            conformance,
+        }),
+    ))
 }
 
 async fn delete_schema_handler(
@@ -2438,25 +2465,9 @@ struct SchemaValidateQuery {
     known_at: Option<String>,
 }
 
-async fn validate_schema_handler(
-    headers: HeaderMap,
-    State(state): State<ApiState>,
-    Path(id): Path<String>,
-    Query(query): Query<SchemaValidateQuery>,
-) -> ApiResult<Json<serde_json::Value>> {
-    authorize(&headers, &state.token)?;
-    let store = state.store.lock().await;
-    let investigation = store
-        .require_investigation(&id)
-        .map_err(ApiError::not_found)?;
-    let schema = store
-        .get_ontology_schema(investigation.id)
-        .map_err(ApiError::internal)?
-        .ok_or_else(|| {
-            ApiError::bad_request(color_eyre::eyre::eyre!(
-                "investigation has no ontology schema configured"
-            ))
-        })?;
+fn parse_schema_validation_options(
+    query: &SchemaValidateQuery,
+) -> ApiResult<SchemaValidationOptions> {
     let as_of = query
         .as_of
         .as_deref()
@@ -2479,19 +2490,60 @@ async fn validate_schema_handler(
                 .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
         ),
     };
+    Ok(SchemaValidationOptions {
+        max_marking: ceiling,
+        as_of,
+        known_at,
+    })
+}
+
+async fn validate_schema_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<SchemaValidateQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let schema = store
+        .get_ontology_schema(investigation.id)
+        .map_err(ApiError::internal)?
+        .ok_or_else(|| {
+            ApiError::bad_request(color_eyre::eyre::eyre!(
+                "investigation has no ontology schema configured"
+            ))
+        })?;
+    let opts = parse_schema_validation_options(&query)?;
     let data = store
         .load_investigation(investigation.id)
         .map_err(ApiError::internal)?;
-    let report = validate_investigation_schema(
-        &data,
-        &schema,
-        &SchemaValidationOptions {
-            max_marking: ceiling,
-            as_of,
-            known_at,
-        },
-    );
+    let report = validate_investigation_schema(&data, &schema, &opts);
     Ok(Json(serde_json::json!(report)))
+}
+
+async fn schema_conformance_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<SchemaValidateQuery>,
+) -> ApiResult<Json<SchemaConformanceReport>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let schema = store
+        .get_ontology_schema(investigation.id)
+        .map_err(ApiError::internal)?;
+    let opts = parse_schema_validation_options(&query)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let report = schema_conformance_view(&data, schema.as_ref(), &opts);
+    Ok(Json(report))
 }
 
 fn map_watch_store_error(error: color_eyre::eyre::Report) -> ApiError {
@@ -5860,7 +5912,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn schema_routes_auth_put_get_validate_and_delete() {
+    async fn schema_routes_auth_put_get_validate_conformance_and_delete() {
         let store = seeded_store();
         let investigation = store
             .list_investigations()
@@ -5886,7 +5938,25 @@ mod tests {
         assert_eq!(empty.status(), reqwest::StatusCode::OK);
         let empty_body: serde_json::Value =
             serde_json::from_slice(&empty.bytes().await.expect("bytes")).expect("json");
-        assert!(empty_body["schema"].is_null());
+        assert_eq!(empty_body["configured"], false);
+        assert_eq!(empty_body["schema"]["mode"], "advisory");
+        assert!(
+            empty_body["schema"]["object_types"]
+                .as_array()
+                .expect("object_types")
+                .is_empty()
+        );
+        let empty_conformance = client
+            .get(format!("{base}/v1/investigations/{id}/schema/conformance"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("conformance empty");
+        assert_eq!(empty_conformance.status(), reqwest::StatusCode::OK);
+        let empty_report: serde_json::Value =
+            serde_json::from_slice(&empty_conformance.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(empty_report["conformance_pct"], 100.0);
+        assert_eq!(empty_report["violation_count"], 0);
         let missing_validate = client
             .get(format!("{base}/v1/investigations/{id}/schema/validate"))
             .header("Authorization", "Bearer secret-token")
@@ -5926,6 +5996,17 @@ mod tests {
             .await
             .expect("put");
         assert_eq!(put.status(), reqwest::StatusCode::OK);
+        let put_body: serde_json::Value =
+            serde_json::from_slice(&put.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(put_body["configured"], true);
+        assert_eq!(put_body["schema"]["mode"], "strict_links");
+        assert!(
+            put_body["conformance"]["violation_count"]
+                .as_u64()
+                .expect("violation_count")
+                > 0
+        );
+        assert!(put_body["updated_at"].as_str().is_some());
         let get = client
             .get(format!("{base}/v1/investigations/{id}/schema"))
             .header("Authorization", "Bearer secret-token")
@@ -5935,6 +6016,7 @@ mod tests {
         assert_eq!(get.status(), reqwest::StatusCode::OK);
         let get_body: serde_json::Value =
             serde_json::from_slice(&get.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(get_body["configured"], true);
         assert_eq!(get_body["schema"]["mode"], "strict_links");
         let validate = client
             .get(format!("{base}/v1/investigations/{id}/schema/validate"))
@@ -5946,6 +6028,39 @@ mod tests {
         let report: serde_json::Value =
             serde_json::from_slice(&validate.bytes().await.expect("bytes")).expect("json");
         assert_eq!(report["conformant"], false);
+        let conformance = client
+            .get(format!("{base}/v1/investigations/{id}/schema/conformance"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("conformance");
+        assert_eq!(conformance.status(), reqwest::StatusCode::OK);
+        let studio: serde_json::Value =
+            serde_json::from_slice(&conformance.bytes().await.expect("bytes")).expect("json");
+        assert!(studio["violation_count"].as_u64().expect("violation_count") > 0);
+        assert!(studio["total_checked"].as_u64().expect("total_checked") > 0);
+        assert!(studio["conformance_pct"].as_f64().expect("pct") < 100.0);
+        let violations = studio["violations"].as_array().expect("violations");
+        assert!(!violations.is_empty());
+        assert!(violations[0]["rule"].is_string());
+        assert!(violations[0]["message"].is_string());
+        assert!(violations[0]["short_ref"].is_string());
+        let audit = client
+            .get(format!("{base}/v1/investigations/{id}/audit"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("audit");
+        assert_eq!(audit.status(), reqwest::StatusCode::OK);
+        let audit_body: serde_json::Value =
+            serde_json::from_slice(&audit.bytes().await.expect("bytes")).expect("json");
+        let entries = audit_body["audit"].as_array().expect("audit entries");
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry["kind"] == "ontology_schema_set"),
+            "expected ontology_schema_set audit entry: {entries:?}"
+        );
         let unknown = client
             .get(format!(
                 "{base}/v1/investigations/00000000-0000-4000-8000-000000000000/schema"

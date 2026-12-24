@@ -86,10 +86,11 @@ token = ""
 | `POST` | `/v1/investigations/{id}/views` | Create/update a saved view (`name`, `query`, optional `description` / `default_max_marking`) |
 | `GET` | `/v1/investigations/{id}/views/{name}/run` | Run a saved view (caller `max_marking` cannot widen past the view default) |
 | `DELETE` | `/v1/investigations/{id}/views/{name}` | Delete a saved view (**404** if missing) |
-| `GET` | `/v1/investigations/{id}/schema` | Per-case ontology schema (`{ "schema": … }`; `null` when none configured) |
-| `PUT` | `/v1/investigations/{id}/schema` | Validate and persist a schema JSON body (**400** on invalid definition) |
+| `GET` | `/v1/investigations/{id}/schema` | Per-case ontology schema page (`schema`, `configured`, optional `updated_at`). When none is set, returns an empty default schema with `configured: false` |
+| `PUT` | `/v1/investigations/{id}/schema` | Validate and persist a schema JSON body; returns saved `schema` + live `conformance` summary (**400** on invalid definition) |
 | `DELETE` | `/v1/investigations/{id}/schema` | Clear the schema (`{ "cleared": true\|false }`) |
-| `GET` | `/v1/investigations/{id}/schema/validate?max_marking=…&as_of=…&known_at=…` | Conformance report against the stored schema (**400** if none configured / bad query) |
+| `GET` | `/v1/investigations/{id}/schema/validate?max_marking=…&as_of=…&known_at=…` | Raw conformance report against the stored schema (**400** if none configured / bad query) |
+| `GET` | `/v1/investigations/{id}/schema/conformance?max_marking=…&as_of=…&known_at=…` | Schema Studio report (`total_checked`, `compliant_count`, `violation_count`, `conformance_pct`, `by_kind`, enriched `violations`). Empty 100% report when no schema is configured |
 | `GET` | `/v1/investigations/{id}/watches` | List declarative passive watch rules |
 | `POST` | `/v1/investigations/{id}/watches` | Create a watch rule (`name`, `severity`, `condition`, optional `enabled` / `max_marking`). Invalid OQL/bounds/empty name → **400** |
 | `DELETE` | `/v1/investigations/{id}/watches/{rule_id}` | Delete a watch rule (**404** if missing) |

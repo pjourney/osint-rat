@@ -99,8 +99,8 @@ export function SchemaTab({
     setError(null);
     try {
       const schemaPage = await client.getSchema(caseId);
-      setSchema(schemaPage.schema);
-      if (schemaPage.schema) {
+      setSchema(schemaPage.configured ? schemaPage.schema : null);
+      if (schemaPage.configured) {
         const validation = await client.validateSchema(caseId, {
           maxMarking: ceiling,
         });

@@ -260,6 +260,32 @@ async fn gotham_showcase_ui_api_smoke_suite() {
     assert_eq!(status, reqwest::StatusCode::OK);
     assert_eq!(verify["valid"], true, "audit hash chain must verify");
 
+    let (status, schema_page) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/schema"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(schema_page["schema"].is_object(), "{schema_page}");
+    assert!(schema_page["configured"].is_boolean(), "{schema_page}");
+
+    let (status, conformance) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/schema/conformance"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(conformance["total_checked"].is_number(), "{conformance}");
+    assert!(conformance["compliant_count"].is_number(), "{conformance}");
+    assert!(conformance["violation_count"].is_number(), "{conformance}");
+    assert!(conformance["conformance_pct"].is_number(), "{conformance}");
+    assert!(conformance["by_kind"].is_object(), "{conformance}");
+    assert!(conformance["violations"].is_array(), "{conformance}");
+
     let (status, global_search) =
         get_json(&client, &base, token, "/v1/search?q=gotham&limit=15").await;
     assert_eq!(status, reqwest::StatusCode::OK, "{global_search}");

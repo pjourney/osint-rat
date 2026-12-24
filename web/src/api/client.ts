@@ -37,7 +37,10 @@ import type {
   MotifsReport,
   ObjectExplorerView,
   OntologySchema,
+  OntologySchemaPage,
+  OntologySchemaSaveResult,
   OqlResponse,
+  SchemaConformanceReport,
   PatternOfLifeReport,
   PivotLookupReport,
   PivotMatrixReport,
@@ -391,9 +394,27 @@ export class ApiClient {
     );
   }
 
-  async getSchema(id: string): Promise<{ schema: OntologySchema | null }> {
-    return this.getJson<{ schema: OntologySchema | null }>(
+  async getSchema(id: string): Promise<OntologySchemaPage> {
+    return this.getJson<OntologySchemaPage>(
       `/v1/investigations/${encodeURIComponent(id)}/schema`,
+    );
+  }
+
+  async saveSchema(
+    id: string,
+    schema: OntologySchema,
+  ): Promise<OntologySchemaSaveResult> {
+    return this.sendJson<OntologySchemaSaveResult>(
+      `/v1/investigations/${encodeURIComponent(id)}/schema`,
+      "PUT",
+      schema,
+    );
+  }
+
+  async deleteSchema(id: string): Promise<{ cleared: boolean }> {
+    return this.sendJson<{ cleared: boolean }>(
+      `/v1/investigations/${encodeURIComponent(id)}/schema`,
+      "DELETE",
     );
   }
 
@@ -414,6 +435,26 @@ export class ApiClient {
     const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<SchemaValidationReport>(
       `/v1/investigations/${encodeURIComponent(id)}/schema/validate${suffix}`,
+    );
+  }
+
+  async getSchemaConformance(
+    id: string,
+    options: { maxMarking?: Marking; asOf?: string; knownAt?: string } = {},
+  ): Promise<SchemaConformanceReport> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<SchemaConformanceReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/schema/conformance${suffix}`,
     );
   }
 

@@ -46,8 +46,34 @@ const report: SchemaValidationReport = {
 
 function createClient(overrides: Partial<ApiClient> = {}): ApiClient {
   return {
-    getSchema: vi.fn(async () => ({ schema })),
+    getSchema: vi.fn(async () => ({
+      schema,
+      configured: true,
+      updated_at: "2024-01-01T00:00:00Z",
+    })),
     validateSchema: vi.fn(async () => report),
+    getSchemaConformance: vi.fn(async () => ({
+      total_checked: 2,
+      compliant_count: 1,
+      violation_count: 1,
+      conformance_pct: 50,
+      by_kind: { missing_required_property: 1 },
+      violations: [],
+    })),
+    saveSchema: vi.fn(async () => ({
+      schema,
+      configured: true,
+      updated_at: "2024-01-01T00:00:00Z",
+      conformance: {
+        total_checked: 0,
+        compliant_count: 0,
+        violation_count: 0,
+        conformance_pct: 100,
+        by_kind: {},
+        violations: [],
+      },
+    })),
+    deleteSchema: vi.fn(async () => ({ cleared: true })),
     ...overrides,
   } as unknown as ApiClient;
 }
@@ -83,7 +109,15 @@ describe("SchemaTab", () => {
 
   it("handles missing schema without validate call succeeding", async () => {
     const client = createClient({
-      getSchema: vi.fn(async () => ({ schema: null })),
+      getSchema: vi.fn(async () => ({
+        schema: {
+          mode: "advisory" as const,
+          object_types: [],
+          link_types: [],
+        },
+        configured: false,
+        updated_at: null,
+      })),
       validateSchema: vi.fn(async () => {
         throw new Error("should not run");
       }),
