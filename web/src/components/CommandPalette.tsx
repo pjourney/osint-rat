@@ -43,6 +43,11 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
     hint: "passive dry-run · collection history",
   },
   { id: "proposals", label: "Open AI Proposal Review Studio", hint: "HITL queue · diff · audit" },
+  {
+    id: "resolution",
+    label: "Open Entity Resolution & Conflict Triage Studio",
+    hint: "never auto-merge · V17 ledger",
+  },
   { id: "stix", label: "Open STIX 2.1 Indicator Studio", hint: "export · import · TLP" },
   { id: "governance", label: "Open Governance Studio", hint: "watches · release" },
 ];
@@ -294,7 +299,7 @@ export function CommandPalette({
                   onClick={() => item.run()}
                 >
                   <span
-                    className="w-16 text-[10px] uppercase tracking-wider"
+                    className="w-24 shrink-0 text-[10px] uppercase tracking-wider"
                     style={{ color: "var(--text-faint)" }}
                   >
                     {item.group}

@@ -334,7 +334,9 @@ GeoJSON is a FeatureCollection of Points and envelope Polygons plus properties (
 
 ## Entity resolution
 
-Merge records that are the same real-world thing without destroying history. Unresolve is always available.
+Merge records that are the same real-world thing without destroying history. Unresolve is always available. Candidate pairs never auto-merge.
+
+**Entity Resolution & Conflict Triage Studio (embedded UI)** — Rail **Resolution** (`g r`) opens duplicate candidates, property-conflict triage, and the not-same registry under the global TLP ceiling. **Confirm Reversible Merge** requires a survivor, rationale, and explicit confirmation, then writes the V17 ledger. **Mark Not-Same** records a rejection so the pair does not resurface.
 
 ## Markings, audit, and team
 
@@ -1012,6 +1014,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g q` | OQL Studio |
 | `g i` | Graph Intel / Pattern-of-Life |
 | `g p` | AI Proposal Review Studio |
+| `g r` | Entity Resolution & Conflict Triage Studio |
 | `g s` | Snapshot Delta-Diffing Studio |
 | `g k` | Passive Playbook & Collection Orchestration Studio |
 | `g d` | Dossier Composer |

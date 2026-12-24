@@ -1163,6 +1163,24 @@
         }
       }
     },
+    "/v1/investigations/{id}/resolution/studio": {
+      "get": {
+        "summary": "Entity Resolution & Conflict Triage Studio (read-only candidates, conflicts, not-same registry)",
+        "description": "Read-only. Applies optional max_marking redaction, then returns KPI badges (never_auto_merge, reversible_v17_ledger), deterministically scored candidate pairs with scoring breakdown and pre-merge impact preview, TLP-filtered not-same rejections, and property-conflict triage. Optional min_score in [0.0, 1.0] and entity_kind. Invalid filters → 400; unknown investigation → 404. Existing resolution/merge/reject routes stay backward-compatible. Never auto-merges.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } },
+          { "name": "min_score", "in": "query", "schema": { "type": "number", "minimum": 0, "maximum": 1 } },
+          { "name": "entity_kind", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "ResolutionStudioView" },
+          "400": { "description": "Invalid min_score, entity_kind, or max_marking" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
     "/v1/investigations/{id}/resolutions/suggestions": {
       "get": {
         "summary": "Scored merge suggestions with structured evidence and pre-merge conflicts (never auto-applied)",

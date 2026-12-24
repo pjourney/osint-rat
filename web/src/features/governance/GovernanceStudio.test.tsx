@@ -8,7 +8,6 @@ function createClient(): ApiClient {
   return {
     listWatches: vi.fn(async () => ({ watches: [] })),
     listAlerts: vi.fn(async () => ({ alerts: [] })),
-    listResolutionSuggestions: vi.fn(async () => ({ suggestions: [] })),
     listMerges: vi.fn(async () => ({ merges: [] })),
     listEntities: vi.fn(async () => ({ entities: [] })),
     getSchema: vi.fn(async () => ({
@@ -69,9 +68,6 @@ describe("GovernanceStudio", () => {
 
     expect(screen.getByTestId("governance-studio")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("watchlists-tab")).toBeInTheDocument());
-
-    await user.click(screen.getByTestId("governance-tab-resolution"));
-    await waitFor(() => expect(screen.getByTestId("resolution-tab")).toBeInTheDocument());
 
     await user.click(screen.getByTestId("governance-tab-merges"));
     await waitFor(() => expect(screen.getByTestId("merge-ledger-studio")).toBeInTheDocument());

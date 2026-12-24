@@ -47,6 +47,8 @@ import type { OverlayFlags } from "./features/graph";
 import { IntelWorkbench } from "./features/intel";
 import { OqlStudio } from "./features/oql";
 import { pendingCount, ProposalStudio } from "./features/proposals";
+import { ResolutionStudio } from "./features/resolution";
+import { resolvePreferredCaseId } from "./lib/caseSelection";
 import { CaseTimelineStudio } from "./features/timeline";
 import { StixInteropStudio } from "./features/stix";
 import {
@@ -93,6 +95,9 @@ export default function App() {
   const [verify, setVerify] = useState<AuditVerifyReport | null>(null);
   const [apiOk, setApiOk] = useState<boolean | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const closePalette = useCallback(() => {
+    setPaletteOpen(false);
+  }, []);
   const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null);
   const [explorer, setExplorer] = useState<ObjectExplorerView | null>(null);
   const [neighborhood, setNeighborhood] = useState<SearchAroundView | null>(null);
@@ -120,8 +125,10 @@ export default function App() {
   const [chordNow, setChordNow] = useState(() => Date.now());
   const chordStateRef = useRef(chordState);
   const shortcutHelpOpenRef = useRef(shortcutHelpOpen);
+  const paletteOpenRef = useRef(paletteOpen);
   chordStateRef.current = chordState;
   shortcutHelpOpenRef.current = shortcutHelpOpen;
+  paletteOpenRef.current = paletteOpen;
 
   const connectWithToken = useCallback(async (token: string, preferredCase: string | null) => {
     const next = new ApiClient({ token });
@@ -133,9 +140,8 @@ export default function App() {
     setCases(listed.investigations);
     const params = new URLSearchParams(window.location.search);
     const fromQuery = params.get("case");
-    const preferred =
-      fromQuery || preferredCase || listed.investigations[0]?.investigation.id || null;
-    setActiveCaseId(preferred);
+    const preferred = fromQuery || preferredCase;
+    setActiveCaseId(resolvePreferredCaseId(listed.investigations, preferred));
   }, []);
 
   useEffect(() => {
@@ -273,6 +279,9 @@ export default function App() {
         setChordState(cleared);
         return;
       }
+      if (paletteOpenRef.current) {
+        return;
+      }
       const now = Date.now();
       setChordNow(now);
       const result = reduceChord(
@@ -354,6 +363,7 @@ export default function App() {
       view === "snapshots" ||
       view === "playbooks" ||
       view === "proposals" ||
+      view === "resolution" ||
       view === "governance");
 
   const openGovernanceTab = useCallback((tab: GovernanceTab) => {
@@ -434,13 +444,6 @@ export default function App() {
         hint: "governance",
         group: "Governance",
         run: () => openGovernanceTab("watchlists"),
-      },
-      {
-        id: "gov:resolution",
-        label: "Open Resolution Review",
-        hint: "governance",
-        group: "Governance",
-        run: () => openGovernanceTab("resolution"),
       },
       {
         id: "gov:merges",
@@ -840,6 +843,20 @@ export default function App() {
                 }}
               />
             )}
+            {activeInvestigation && view === "resolution" && (
+              <ResolutionStudio
+                client={client}
+                caseId={activeInvestigation.id}
+                caseMarking={activeInvestigation.marking}
+                onSelectEntity={setSelectedEntityId}
+                onOpenInGraph={(entityId) => {
+                  setSelectedEntityId(entityId);
+                  setView("graph");
+                  setSearchAroundRequest({ entityId });
+                }}
+                onOpenMergeLedger={() => openGovernanceTab("merges")}
+              />
+            )}
             {activeInvestigation && view === "proposals" && (
               <ProposalStudio
                 client={client}
@@ -938,7 +955,7 @@ export default function App() {
 
       <CommandPalette
         open={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
+        onClose={closePalette}
         cases={cases}
         onNavigate={setView}
         onSelectCase={(id) => {

@@ -41,15 +41,16 @@ use crate::model::{
     PlaybookCatalog, PlaybookCollectionHistory, PlaybookPlanOptions, PlaybookPlanReport,
     PlaybookRunReport, Proposal, ProposalStatus, ProposalStudioKind, ProposalStudioOptions,
     ProposalStudioStatusFilter, Provenance, Relationship, ReleaseExportView, ReleasePreviewView,
-    ResolutionRejection, SavedView, SchemaConformanceReport, SchemaValidationOptions,
-    SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, StixImportCommitReport,
-    StixImportPreviewReport, StixPreviewOptions, StixPreviewReport, StructuredIngestFormat,
-    StructuredIngestOptions, TemporalAxis, TemporalQuery, TimelineOrder, Timestamp, WatchCondition,
-    WatchEvaluationReport, WatchRule, WatchSeverity, Workspace, ach_matrix,
-    analyze_corroboration_as_of, build_ingest_batch, build_stix_import_batch, build_stix_preview,
-    bundle_payload_text, lock_stix_import_provenance, materialize_geo_studio_as_of,
-    parse_geo_studio_radius_km, parse_ingest_provenance, parse_min_confidence,
-    parse_provenance_csv, parse_timeline_limit, parse_tracks_csv, plan_stix_import,
+    ResolutionRejection, ResolutionStudioOptions, ResolutionStudioView, SavedView,
+    SchemaConformanceReport, SchemaValidationOptions, SignatureVerifyView, SnapshotDelta,
+    SnapshotDeltaOptions, StixImportCommitReport, StixImportPreviewReport, StixPreviewOptions,
+    StixPreviewReport, StructuredIngestFormat, StructuredIngestOptions, TemporalAxis,
+    TemporalQuery, TimelineOrder, Timestamp, WatchCondition, WatchEvaluationReport, WatchRule,
+    WatchSeverity, Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
+    build_stix_import_batch, build_stix_preview, bundle_payload_text, lock_stix_import_provenance,
+    materialize_geo_studio_as_of, parse_geo_studio_radius_km, parse_ingest_provenance,
+    parse_min_confidence, parse_provenance_csv, parse_resolution_studio_entity_kind,
+    parse_resolution_studio_min_score, parse_timeline_limit, parse_tracks_csv, plan_stix_import,
     plan_structured_ingest, redact_investigation, snapshot_as_of, validate_investigation_schema,
     validate_schema_definition, validate_stix21_bundle,
 };
@@ -64,9 +65,9 @@ use crate::query::{
     list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
     object_explorer_view_for_ref, operations_overview_view, parse_entity_seed,
     pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
-    proposal_studio_view, propose_actions, resolution_suggestion_views, run_oql_view,
-    schema_conformance_view, search_all_cases_view, search_around_view, search_case_view,
-    shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
+    proposal_studio_view, propose_actions, resolution_studio_view, resolution_suggestion_views,
+    run_oql_view, schema_conformance_view, search_all_cases_view, search_around_view,
+    search_case_view, shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -420,6 +421,10 @@ pub fn router_with_ui(
         .route(
             "/v1/investigations/{id}/resolutions/reject",
             post(reject_resolution_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/resolution/studio",
+            get(resolution_studio_handler),
         )
         .route("/v1/investigations/{id}/actions", post(propose_handler))
         .route("/v1/investigations/{id}/proposals", get(list_proposals))
@@ -3184,6 +3189,49 @@ async fn list_entity_conflicts(
         .entity_conflicts(resolved)
         .map_err(ApiError::not_found)?;
     Ok(Json(serde_json::json!({ "conflicts": conflicts })))
+}
+
+#[derive(Debug, Deserialize)]
+struct ResolutionStudioQuery {
+    max_marking: Option<String>,
+    min_score: Option<String>,
+    entity_kind: Option<String>,
+}
+
+async fn resolution_studio_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<ResolutionStudioQuery>,
+) -> ApiResult<Json<ResolutionStudioView>> {
+    authorize(&headers, &state.token)?;
+    let min_score = parse_resolution_studio_min_score(query.min_score.as_deref())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.message)))?;
+    let entity_kind = parse_resolution_studio_entity_kind(query.entity_kind.as_deref())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.message)))?;
+    let max_marking = match query.max_marking.as_deref() {
+        None => None,
+        Some(raw) if raw.trim().is_empty() => None,
+        Some(raw) => Some(Marking::parse(raw).map_err(|error| {
+            ApiError::bad_request(color_eyre::eyre::eyre!("invalid max_marking: {error}"))
+        })?),
+    };
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let merges = store
+        .list_entity_merges(investigation.id)
+        .map_err(ApiError::internal)?;
+    let options = ResolutionStudioOptions {
+        max_marking,
+        min_score,
+        entity_kind,
+    };
+    Ok(Json(resolution_studio_view(&data, &merges, &options)))
 }
 
 async fn suggest_handler(

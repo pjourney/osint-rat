@@ -53,6 +53,7 @@ pub mod proposal_studio;
 pub mod redaction;
 pub mod relationship;
 pub mod resolution;
+pub mod resolution_studio;
 pub mod schema;
 pub mod source;
 pub mod stix_studio;
@@ -265,6 +266,15 @@ pub use resolution::{
     RepointedRelationship, Resolution, ResolutionRejection, ResolutionStatus, ResolutionSuggestion,
     SuggestionRule, UnmergeResult, new_resolution, plan_property_writes, plan_source_writes,
     suggest_resolutions,
+};
+pub use resolution_studio::{
+    HIGH_CONFIDENCE_SCORE, ResolutionStudioCandidate, ResolutionStudioConflictAssertion,
+    ResolutionStudioEdgePreview, ResolutionStudioEntitySnapshot, ResolutionStudioError,
+    ResolutionStudioField, ResolutionStudioFieldDelta, ResolutionStudioKpis,
+    ResolutionStudioMergePreview, ResolutionStudioOptions, ResolutionStudioPropertyConflict,
+    ResolutionStudioRejection, ResolutionStudioScoreBreakdown, ResolutionStudioSharedIdentifier,
+    ResolutionStudioSharedNeighbors, ResolutionStudioView, build_resolution_studio,
+    parse_resolution_studio_entity_kind, parse_resolution_studio_min_score,
 };
 pub use schema::{
     LinkTypeSchema, ObjectTypeSchema, OntologySchema, OntologySchemaPage, OntologySchemaSaveResult,

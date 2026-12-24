@@ -15,6 +15,7 @@ import {
   Network,
   Scale,
   Shield,
+  Split,
   Timer,
   Waypoints,
 } from "lucide-react";
@@ -43,6 +44,7 @@ const ITEMS: NavItem[] = [
   { id: "snapshots", label: "Snapshot Δ", icon: Camera, ready: true },
   { id: "playbooks", label: "Playbooks", icon: ListTree, ready: true },
   { id: "proposals", label: "AI Review", icon: Inbox, ready: true },
+  { id: "resolution", label: "Resolution", icon: Split, ready: true },
   { id: "audit", label: "Audit", icon: BookOpenCheck, ready: true },
   { id: "stix", label: "STIX Studio", icon: Waypoints, ready: true },
   { id: "governance", label: "Governance", icon: Shield, ready: true },

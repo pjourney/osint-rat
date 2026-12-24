@@ -70,6 +70,7 @@ import type {
   ReleaseExportView,
   ReleasePreviewView,
   ResolutionRejection,
+  ResolutionStudioView,
   ResolutionSuggestionView,
   RunViewResponse,
   SavedView,
@@ -741,6 +742,26 @@ export class ApiClient {
   ): Promise<{ suggestions: ResolutionSuggestionView[] }> {
     return this.getJson<{ suggestions: ResolutionSuggestionView[] }>(
       `/v1/investigations/${encodeURIComponent(id)}/resolutions/suggestions`,
+    );
+  }
+
+  async getResolutionStudio(
+    id: string,
+    options: { maxMarking?: Marking; minScore?: number; entityKind?: string } = {},
+  ): Promise<ResolutionStudioView> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    if (options.minScore !== undefined) {
+      params.set("min_score", String(options.minScore));
+    }
+    if (options.entityKind) {
+      params.set("entity_kind", options.entityKind);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<ResolutionStudioView>(
+      `/v1/investigations/${encodeURIComponent(id)}/resolution/studio${suffix}`,
     );
   }
 
