@@ -100,6 +100,7 @@ const INSPECTOR_VIEWS: ReadonlySet<AppView> = new Set([
   "intel",
   "dossier",
   "briefing",
+  "notebook",
   "snapshots",
   "playbooks",
   "proposals",
@@ -631,6 +632,8 @@ export default function App() {
         caseMarking={maxMarking}
         compact={split.splitEnabled}
         graphAsOf={asOf.trim() || graphAsOf}
+        asOf={asOf}
+        knownAt={knownAt}
         pathSourceId={pathSourceId}
         pathTargetId={pathTargetId}
         egoDiffRequest={egoDiffRequest}

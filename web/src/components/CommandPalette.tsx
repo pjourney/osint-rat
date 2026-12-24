@@ -38,6 +38,7 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "intel", label: "Open Pattern-of-Life & Pivot", hint: "analytics" },
   { id: "dossier", label: "Open Intelligence Dossier Composer", hint: "brief · export" },
   { id: "briefing", label: "Open Briefing Studio", hint: "executive dossier · server preview" },
+  { id: "notebook", label: "Open Investigator Notebook Studio", hint: "live citations · TLP preview · audited export" },
   { id: "snapshots", label: "Open Snapshot Delta-Diffing Studio", hint: "passive collector runs" },
   {
     id: "playbooks",

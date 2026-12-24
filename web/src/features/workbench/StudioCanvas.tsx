@@ -23,6 +23,7 @@ import { GeoMapStudio } from "../geo";
 import { GovernanceStudio } from "../governance";
 import { GraphWorkbench, type OverlayFlags } from "../graph";
 import { IntelWorkbench } from "../intel";
+import { NotebookStudio } from "../notebook";
 import { MissionControlView, type MissionControlDeepLink } from "../operations";
 import { PortfolioStudio } from "../portfolio";
 import { OqlStudio } from "../oql";
@@ -60,6 +61,8 @@ export type StudioCanvasProps = {
   caseMarking: Marking;
   compact?: boolean;
   graphAsOf: string | null;
+  asOf?: string;
+  knownAt?: string;
   pathSourceId: string | null;
   pathTargetId: string | null;
   egoDiffRequest: { entityId: string } | null;
@@ -413,6 +416,22 @@ export function StudioCanvas(props: StudioCanvasProps) {
           caseName={investigation.name}
           caseMarking={caseMarking}
           entities={bundle.entities}
+          onSelectEntity={props.onSelectEntity}
+        />
+      )}
+      {investigation && view === "notebook" && (
+        <NotebookStudio
+          client={client}
+          caseId={investigation.id}
+          caseName={investigation.name}
+          caseMarking={caseMarking}
+          asOf={props.asOf ?? ""}
+          knownAt={props.knownAt ?? ""}
+          entities={bundle.entities}
+          relationships={bundle.relationships}
+          findings={bundle.findings}
+          sources={bundle.sources}
+          selectedEntityId={selectedEntityId}
           onSelectEntity={props.onSelectEntity}
         />
       )}

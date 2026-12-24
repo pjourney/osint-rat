@@ -964,7 +964,8 @@ export type AppView =
   | "cases"
   | "views"
   | "collectors"
-  | "portfolio";
+  | "portfolio"
+  | "notebook";
 
 export type PortfolioSortKey = "risk" | "entities" | "alerts" | "proposals" | "name";
 
@@ -2976,4 +2977,88 @@ export interface ArchiveImportCommitReport {
   never_overwrites_existing: boolean;
   audit_entry_id: string;
   audit_hash: string;
+}
+
+export type NotebookCitationKind = "entity" | "evidence" | "hypothesis" | "link";
+export type NotebookCitationStatus = "resolved" | "redacted" | "unresolved";
+export type NotebookFormat = "markdown" | "html" | "json";
+
+export interface NotebookSectionInput {
+  id: string;
+  heading: string;
+  body: string;
+}
+
+export interface NotebookDocumentInput {
+  title: string;
+  author?: string;
+  executive_summary: string;
+  sections: NotebookSectionInput[];
+  max_marking?: string;
+  as_of?: string;
+  known_at?: string;
+  format?: NotebookFormat;
+}
+
+export interface NotebookProvenanceMix {
+  collected: number;
+  extracted: number;
+  analyst: number;
+  ai: number;
+}
+
+export interface NotebookCitationSummary {
+  resolved_count: number;
+  redacted_count: number;
+  unresolved_count: number;
+  provenance_mix: NotebookProvenanceMix;
+  ai_citation_warning: boolean;
+}
+
+export interface NotebookResolvedCitation {
+  index: number;
+  token: string;
+  citation_kind: NotebookCitationKind;
+  id: string;
+  status: NotebookCitationStatus;
+  label?: string | null;
+  object_kind?: string | null;
+  provenance?: string | null;
+  marking?: Marking | null;
+  admiralty?: string | null;
+  focus_entity_id?: string | null;
+}
+
+export interface NotebookRenderedSection {
+  id: string;
+  heading: string;
+  rendered_body: string;
+}
+
+export interface NotebookPreviewView {
+  case_id: string;
+  case_name: string;
+  title: string;
+  author?: string | null;
+  effective_marking: Marking;
+  max_marking?: Marking | null;
+  as_of?: string | null;
+  known_at?: string | null;
+  rendered_summary: string;
+  rendered_sections: NotebookRenderedSection[];
+  citations: NotebookResolvedCitation[];
+  citation_summary: NotebookCitationSummary;
+  warnings: string[];
+  sha256_preview: string;
+}
+
+export interface NotebookExportView {
+  filename: string;
+  mime_type: string;
+  format: string;
+  sha256: string;
+  bytes: number;
+  effective_marking: Marking;
+  citation_summary: NotebookCitationSummary;
+  content: string;
 }
