@@ -46,6 +46,10 @@ import { IntelWorkbench } from "./features/intel";
 import { OqlConsole } from "./features/oql";
 import { pendingCount, ProposalQueue } from "./features/proposals";
 import { TimelineView } from "./features/timeline";
+import {
+  MissionControlView,
+  type MissionControlDeepLink,
+} from "./features/operations";
 import { TriadWorkspace } from "./features/triad";
 import { AuditView } from "./views/AuditView";
 import { OntologyView } from "./views/OntologyView";
@@ -350,6 +354,18 @@ export default function App() {
     setView("governance");
   }, []);
 
+  const openMissionCase = useCallback(
+    (investigationId: string, link: MissionControlDeepLink) => {
+      setActiveCaseId(investigationId);
+      if (link.kind === "governance") {
+        openGovernanceTab(link.tab);
+        return;
+      }
+      setView(link.view);
+    },
+    [openGovernanceTab],
+  );
+
   const refreshActiveCase = useCallback(() => {
     setCaseReloadToken((value) => value + 1);
     setProposalReloadToken((value) => value + 1);
@@ -529,7 +545,7 @@ export default function App() {
                 {loadError}
               </div>
             )}
-            {!activeInvestigation && (
+            {!activeInvestigation && view !== "mission" && (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-[12px]" style={{ color: "var(--text-muted)" }}>
                 <div>No investigations found.</div>
                 <button
@@ -542,6 +558,9 @@ export default function App() {
                   + New Case
                 </button>
               </div>
+            )}
+            {view === "mission" && (
+              <MissionControlView client={client} onOpenCase={openMissionCase} />
             )}
             {activeInvestigation && view === "workspace" && (
               <OverviewView

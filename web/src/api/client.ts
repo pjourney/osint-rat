@@ -60,6 +60,7 @@ import type {
   SavedViewsResponse,
   SchemaValidationReport,
   GlobalSearchPage,
+  OperationsOverviewView,
   SearchAroundView,
   SearchPage,
   ShortestPathsReport,
@@ -959,6 +960,21 @@ export class ApiClient {
       params.set("limit", String(options.limit));
     }
     return this.getJson<GlobalSearchPage>(`/v1/search?${params}`, options.signal);
+  }
+
+  async operationsOverview(
+    options: { ceiling?: string; recentLimit?: number; signal?: AbortSignal } = {},
+  ): Promise<OperationsOverviewView> {
+    const params = new URLSearchParams();
+    if (options.ceiling) {
+      params.set("ceiling", options.ceiling);
+    }
+    if (options.recentLimit !== undefined) {
+      params.set("recent_limit", String(options.recentLimit));
+    }
+    const query = params.toString();
+    const path = query ? `/v1/operations/overview?${query}` : "/v1/operations/overview";
+    return this.getJson<OperationsOverviewView>(path, options.signal);
   }
 
   async searchAround(

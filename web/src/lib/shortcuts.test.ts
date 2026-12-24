@@ -66,6 +66,7 @@ describe("reduceChord", () => {
   it("maps every documented navigation chord", () => {
     const expected: Record<string, string> = {
       o: "workspace",
+      c: "mission",
       t: "triad",
       g: "graph",
       m: "map",

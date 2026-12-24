@@ -981,6 +981,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | Chord | Destination |
 | --- | --- |
 | `g o` | Overview |
+| `g c` | Mission Control (multi-case operations portfolio) |
 | `g t` | Triad (Graph · Map · Timeline) |
 | `g g` | Graph Workbench |
 | `g m` | Geospatial Map |

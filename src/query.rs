@@ -9,28 +9,29 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::model::{
-    AbsorbedEntitySnapshot, AgentAction, BridgesReport, CentralityReport, CentralitySort,
-    ChangedProperty, CoOccurrenceOptions, CoOccurrenceReport, CollectorSnapshot,
-    CollectorSnapshotFilter, CommonNeighborsReport, CommunityReport, ComponentsReport, Confidence,
-    CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
-    DeltaError, EgoDiffOptions, EgoDiffReport, Entity, EntityKind, EntityMergeRecord,
-    EntityMergeStatus, InvestigationData, LinkPredictError, LinkPredictOptions,
-    LinkPredictionReport, Marking, MatchEvidence, MotifError, MotifsOptions, MotifsReport,
-    ObjectExplorerPivotSummary, ObjectExplorerView, ObjectView, OntologySchema, OqlEvalContext,
-    OqlMatch, PageKind, PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport,
+    AbsorbedEntitySnapshot, AgentAction, AuditChainHealth, BridgesReport, CaseOperationalSummary,
+    CentralityReport, CentralitySort, ChangedProperty, CoOccurrenceOptions, CoOccurrenceReport,
+    CollectorSnapshot, CollectorSnapshotFilter, CommonNeighborsReport, CommunityReport,
+    ComponentsReport, Confidence, CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS,
+    DEFAULT_MIN_CASES, DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, EgoDiffOptions, EgoDiffReport,
+    Entity, EntityKind, EntityMergeRecord, EntityMergeStatus, InvestigationData, LinkPredictError,
+    LinkPredictOptions, LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence,
+    MotifError, MotifsOptions, MotifsReport, ObjectExplorerPivotSummary, ObjectExplorerView,
+    ObjectView, OntologySchema, OperationsKpis, OperationsOverviewView, OqlEvalContext, OqlMatch,
+    PageKind, PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport,
     PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport, PropertyConflict, Proposal,
-    ProposalStatus, Provenance, RefKind, Relationship, SchemaConformanceReport,
-    SchemaValidationOptions, SearchAroundQuery, SearchAroundResult, SearchItemKind,
-    ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery,
-    Timestamp, UnmergeResult, WatchCondition, WatchEvaluationReport, Workspace, build_match_query,
-    build_object_explorer_for_entity, build_schema_conformance_report, case_overlaps,
-    centrality_report, co_occurrence_report, common_neighbors, connected_components,
+    ProposalStatus, Provenance, RecentAuditActivityItem, RefKind, Relationship,
+    SchemaConformanceReport, SchemaValidationOptions, SearchAroundQuery, SearchAroundResult,
+    SearchItemKind, ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis,
+    TemporalQuery, Timestamp, UnmergeResult, WatchCondition, WatchEvaluationReport, Workspace,
+    build_match_query, build_object_explorer_for_entity, build_schema_conformance_report,
+    case_overlaps, centrality_report, co_occurrence_report, common_neighbors, connected_components,
     cross_case_matrix, cross_case_overlaps, detect_communities, detect_cycles, detect_motifs,
     detect_property_conflicts, diff_graph_as_of, diff_snapshot, ego_diff, evaluate_oql,
     find_bridges_and_articulations, list_collector_snapshots, marking_from_fields, parse_oql,
     pattern_of_life_report, pivot_lookup, predict_missing_links, redact_investigation,
     search_around, shortest_paths, snapshot_as_of, stricter_marking, suggest_resolutions,
-    summarize_pivot_for_case, validate_investigation_schema,
+    summarize_pivot_for_case, validate_investigation_schema, verify_audit_chain,
 };
 use crate::storage::{
     DEFAULT_GLOBAL_SEARCH_LIMIT, MAX_GLOBAL_SEARCH_LIMIT, NewFinding, NewPage, PLAYBOOK_AGENT_NAME,
@@ -1644,6 +1645,187 @@ pub fn load_all_investigations(store: &Store) -> Result<Vec<InvestigationData>> 
         cases.push(store.load_investigation(summary.investigation.id)?);
     }
     Ok(cases)
+}
+
+/// Workspace-wide Mission Control portfolio under an optional TLP ceiling.
+///
+/// When `ceiling` is set, investigations whose marking exceeds the ceiling are
+/// excluded entirely (counted only in `excluded_case_count`), and each visible
+/// case is passed through [`redact_investigation`] before entity / relationship /
+/// evidence / finding / conflict / proposal / conformance counts so nothing above
+/// the ceiling leaks. Watch triggers use stored alert state (open / acknowledged)
+/// — never collectors or network probes. Audit chains are verified via
+/// [`verify_audit_chain`] on the (possibly resealed) redacted audit log.
+pub fn operations_overview_view(
+    store: &Store,
+    ceiling: Option<Marking>,
+    recent_limit: Option<usize>,
+) -> Result<OperationsOverviewView> {
+    let recent_limit = resolve_recent_activity_limit(recent_limit)?;
+    let summaries = store.list_investigations()?;
+    let mut excluded_case_count = 0usize;
+    let mut cases: Vec<CaseOperationalSummary> = Vec::new();
+    let mut activity: Vec<RecentAuditActivityItem> = Vec::new();
+    let mut total_entities = 0usize;
+    let mut total_relationships = 0usize;
+    let mut total_pending_proposals = 0usize;
+    let mut total_open_conflicts = 0usize;
+    let mut total_triggered_watches = 0usize;
+    let mut total_schema_violations = 0usize;
+    let mut verified_audit_chain_count = 0usize;
+    let mut broken_case_count = 0usize;
+    let mut total_audit_entries = 0usize;
+    for summary in summaries {
+        let raw = store.load_investigation(summary.investigation.id)?;
+        if let Some(ceiling) = ceiling
+            && raw.investigation.marking.exceeds(ceiling)
+        {
+            excluded_case_count += 1;
+            continue;
+        }
+        let data = match ceiling {
+            Some(ceiling) => redact_investigation(&raw, ceiling).0,
+            None => raw,
+        };
+        let entity_ids: Vec<Uuid> = data.entities.iter().map(|entity| entity.id).collect();
+        let open_conflict_count =
+            detect_property_conflicts(&data.property_assertions, &entity_ids).len();
+        let pending_proposal_count = data
+            .proposals
+            .iter()
+            .filter(|proposal| proposal.status == ProposalStatus::Pending)
+            .count();
+        let active_watch_count = data.watch_rules.iter().filter(|rule| rule.enabled).count();
+        let triggered_watch_count = data
+            .alerts
+            .iter()
+            .filter(|alert| alert.status.blocks_duplicate())
+            .count();
+        let schema_has_custom = data.ontology_schema.is_some();
+        let schema_violation_count = match data.ontology_schema.as_ref() {
+            Some(schema) => {
+                let report = validate_investigation_schema(
+                    &data,
+                    schema,
+                    &SchemaValidationOptions::default(),
+                );
+                report.violation_count as usize
+            }
+            None => 0,
+        };
+        let active_merge_count = store
+            .list_entity_merges(data.investigation.id)?
+            .into_iter()
+            .filter(|merge| merge.is_active())
+            .count();
+        let chain = verify_audit_chain(&data.audit);
+        if chain.valid {
+            verified_audit_chain_count += 1;
+        } else {
+            broken_case_count += 1;
+        }
+        total_audit_entries += data.audit.len();
+        let latest_activity_at = data
+            .audit
+            .iter()
+            .map(|entry| entry.occurred_at)
+            .max()
+            .or(Some(data.investigation.updated_at));
+        for entry in &data.audit {
+            activity.push(RecentAuditActivityItem {
+                investigation_id: data.investigation.id,
+                investigation_name: data.investigation.name.clone(),
+                investigation_marking: data.investigation.marking,
+                action: entry.kind.as_str().to_string(),
+                actor: entry.actor.clone(),
+                timestamp: entry.occurred_at,
+                summary: entry.summary.clone(),
+                audit_seq: entry.seq,
+            });
+        }
+        total_entities += data.entities.len();
+        total_relationships += data.relationships.len();
+        total_pending_proposals += pending_proposal_count;
+        total_open_conflicts += open_conflict_count;
+        total_triggered_watches += triggered_watch_count;
+        total_schema_violations += schema_violation_count;
+        cases.push(CaseOperationalSummary {
+            investigation_id: data.investigation.id,
+            name: data.investigation.name.clone(),
+            description: data.investigation.description.clone(),
+            marking: data.investigation.marking,
+            updated_at: data.investigation.updated_at,
+            entity_count: data.entities.len(),
+            relationship_count: data.relationships.len(),
+            evidence_count: data.sources.len(),
+            finding_count: data.findings.len(),
+            pending_proposal_count,
+            open_conflict_count,
+            active_watch_count,
+            triggered_watch_count,
+            schema_has_custom,
+            schema_violation_count,
+            active_merge_count,
+            audit_entry_count: data.audit.len(),
+            audit_chain_valid: chain.valid,
+            latest_activity_at,
+        });
+    }
+    cases.sort_by(|left, right| {
+        right
+            .updated_at
+            .cmp(&left.updated_at)
+            .then_with(|| {
+                left.name
+                    .to_ascii_lowercase()
+                    .cmp(&right.name.to_ascii_lowercase())
+            })
+            .then_with(|| left.name.cmp(&right.name))
+            .then_with(|| left.investigation_id.cmp(&right.investigation_id))
+    });
+    activity.sort_by(|left, right| {
+        right
+            .timestamp
+            .cmp(&left.timestamp)
+            .then_with(|| right.audit_seq.cmp(&left.audit_seq))
+            .then_with(|| left.investigation_id.cmp(&right.investigation_id))
+            .then_with(|| left.action.cmp(&right.action))
+            .then_with(|| left.summary.cmp(&right.summary))
+    });
+    activity.truncate(recent_limit);
+    let visible_case_count = cases.len();
+    Ok(OperationsOverviewView {
+        ceiling,
+        kpis: OperationsKpis {
+            visible_case_count,
+            excluded_case_count,
+            total_entities,
+            total_relationships,
+            total_pending_proposals,
+            total_open_conflicts,
+            total_triggered_watches,
+            total_schema_violations,
+            verified_audit_chain_count,
+        },
+        audit_chain_health: AuditChainHealth {
+            verified_case_count: verified_audit_chain_count,
+            broken_case_count,
+            total_audit_entries,
+        },
+        cases,
+        recent_activity: activity,
+    })
+}
+
+fn resolve_recent_activity_limit(limit: Option<usize>) -> Result<usize> {
+    match limit {
+        None => Ok(DEFAULT_RECENT_ACTIVITY_LIMIT),
+        Some(0) => bail!("recent_limit must be between 1 and {MAX_RECENT_ACTIVITY_LIMIT}"),
+        Some(value) if value > MAX_RECENT_ACTIVITY_LIMIT => {
+            bail!("recent_limit must be between 1 and {MAX_RECENT_ACTIVITY_LIMIT}")
+        }
+        Some(value) => Ok(value),
+    }
 }
 
 /// Evaluates watch rules, loading every case when a selected rule is a cross-case pivot.

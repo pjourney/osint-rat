@@ -123,6 +123,21 @@
         }
       }
     },
+    "/v1/operations/overview": {
+      "get": {
+        "summary": "Mission Control multi-case operations portfolio",
+        "description": "Deterministic workspace-wide KPI rollup, per-case operational summaries, audit-chain health, and recent custody activity under an optional TLP ceiling. Investigations whose marking exceeds `ceiling` are omitted entirely (zero leakage of existence/name/counts); visible cases are redacted before entity/relationship/evidence/finding/conflict/proposal/conformance counts. Watch triggers use stored open/acknowledged alert state only (never probes). Audit chains verified via SHA-256 hash-chain checks. No schema or archive format bump.",
+        "parameters": [
+          { "name": "ceiling", "in": "query", "required": false, "schema": { "type": "string" }, "description": "TLP ceiling (`TLP:CLEAR`, `TLP:GREEN`, `TLP:AMBER`, `TLP:AMBER+STRICT`, `TLP:RED`, or lowercase/`tlp-…` spellings)." },
+          { "name": "recent_limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }, "description": "Max cross-case recent audit activity rows (newest-first, stable tie-break)." }
+        ],
+        "responses": {
+          "200": { "description": "OperationsOverviewView: `ceiling`, `kpis`, `audit_chain_health`, `cases[]` (CaseOperationalSummary), `recent_activity[]`." },
+          "400": { "description": "Invalid ceiling or recent_limit (0 or >100)" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
     "/v1/investigations/{id}": {
       "get": {
         "summary": "Get one investigation",

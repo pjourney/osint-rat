@@ -548,6 +548,7 @@ export interface CorroborationReport {
 
 export type AppView =
   | "workspace"
+  | "mission"
   | "ontology"
   | "timeline"
   | "graph"
@@ -561,6 +562,65 @@ export type AppView =
   | "governance"
   | "proposals"
   | "audit";
+
+export interface OperationsKpis {
+  visible_case_count: number;
+  excluded_case_count: number;
+  total_entities: number;
+  total_relationships: number;
+  total_pending_proposals: number;
+  total_open_conflicts: number;
+  total_triggered_watches: number;
+  total_schema_violations: number;
+  verified_audit_chain_count: number;
+}
+
+export interface AuditChainHealth {
+  verified_case_count: number;
+  broken_case_count: number;
+  total_audit_entries: number;
+}
+
+export interface CaseOperationalSummary {
+  investigation_id: string;
+  name: string;
+  description: string;
+  marking: Marking;
+  updated_at: string;
+  entity_count: number;
+  relationship_count: number;
+  evidence_count: number;
+  finding_count: number;
+  pending_proposal_count: number;
+  open_conflict_count: number;
+  active_watch_count: number;
+  triggered_watch_count: number;
+  schema_has_custom: boolean;
+  schema_violation_count: number;
+  active_merge_count: number;
+  audit_entry_count: number;
+  audit_chain_valid: boolean;
+  latest_activity_at: string | null;
+}
+
+export interface RecentAuditActivityItem {
+  investigation_id: string;
+  investigation_name: string;
+  investigation_marking: Marking;
+  action: string;
+  actor: string;
+  timestamp: string;
+  summary: string;
+  audit_seq: number;
+}
+
+export interface OperationsOverviewView {
+  ceiling: Marking | null;
+  kpis: OperationsKpis;
+  audit_chain_health: AuditChainHealth;
+  cases: CaseOperationalSummary[];
+  recent_activity: RecentAuditActivityItem[];
+}
 
 export type ProposalStatus = "pending" | "accepted" | "rejected" | "invalid";
 

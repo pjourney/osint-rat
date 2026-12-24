@@ -49,10 +49,10 @@ use crate::query::{
     entity_merge_view, entity_merge_views, evaluate_watches_view, geo_view, graph_as_of_view,
     graph_temporal_diff_view, link_predict_error_is_not_found, list_collector_snapshots_view,
     list_objects, motif_error_is_not_found, motifs_view, object_explorer_view_for_ref,
-    parse_entity_seed, pattern_of_life_view, pivot_lookup_view, pivot_matrix_view,
-    pivot_overlaps_view, propose_actions, resolution_suggestion_views, run_oql_view,
-    schema_conformance_view, search_all_cases_view, search_around_view, search_case_view,
-    shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
+    operations_overview_view, parse_entity_seed, pattern_of_life_view, pivot_lookup_view,
+    pivot_matrix_view, pivot_overlaps_view, propose_actions, resolution_suggestion_views,
+    run_oql_view, schema_conformance_view, search_all_cases_view, search_around_view,
+    search_case_view, shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -191,6 +191,7 @@ pub fn router_with_ui(
         .route("/v1/pivot/overlaps", get(pivot_overlaps_handler))
         .route("/v1/pivot/matrix", get(pivot_matrix_handler))
         .route("/v1/search", get(global_search_handler))
+        .route("/v1/operations/overview", get(operations_overview_handler))
         .route(
             "/v1/investigations/{id}/objects",
             get(list_investigation_objects),
@@ -970,6 +971,37 @@ struct GlobalSearchQuery {
     kind: Option<String>,
     ceiling: Option<String>,
     limit: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OperationsOverviewQuery {
+    ceiling: Option<String>,
+    recent_limit: Option<usize>,
+}
+
+async fn operations_overview_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Query(query): Query<OperationsOverviewQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    authorize(&headers, &state.token)?;
+    let ceiling = match query.ceiling.as_deref() {
+        None => None,
+        Some(raw) => Some(Marking::parse(raw).map_err(|error| {
+            ApiError::bad_request(color_eyre::eyre::eyre!("invalid ceiling: {error}"))
+        })?),
+    };
+    let store = state.store.lock().await;
+    let overview =
+        operations_overview_view(&store, ceiling, query.recent_limit).map_err(|error| {
+            let message = error.to_string();
+            if message.contains("recent_limit must be") {
+                ApiError::bad_request(error)
+            } else {
+                ApiError::internal(error)
+            }
+        })?;
+    Ok(Json(serde_json::json!(overview)))
 }
 
 async fn global_search_handler(
@@ -4510,6 +4542,147 @@ mod tests {
         assert_eq!(
             first_body["hits"], second_body["hits"],
             "global search ordering must be deterministic"
+        );
+    }
+
+    #[tokio::test]
+    async fn operations_overview_multi_case_tlp_isolation_and_audit_health() {
+        let store = global_search_seeded_store();
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!("{base}/v1/operations/overview"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let bad_ceiling = client
+            .get(format!("{base}/v1/operations/overview?ceiling=secret"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad ceiling");
+        assert_eq!(bad_ceiling.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_limit = client
+            .get(format!("{base}/v1/operations/overview?recent_limit=0"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad limit");
+        assert_eq!(bad_limit.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let all = client
+            .get(format!("{base}/v1/operations/overview"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("all");
+        assert_eq!(all.status(), reqwest::StatusCode::OK);
+        let all_body: serde_json::Value =
+            serde_json::from_slice(&all.bytes().await.expect("bytes")).expect("json");
+        let all_cases = all_body["cases"].as_array().expect("cases");
+        assert!(
+            all_cases.len() >= 3,
+            "expected multi-case portfolio, got {all_body}"
+        );
+        assert!(all_body["kpis"]["visible_case_count"].as_u64().unwrap_or(0) >= 3);
+        assert_eq!(all_body["kpis"]["excluded_case_count"], 0);
+        assert!(all_body["kpis"]["total_entities"].as_u64().unwrap_or(0) >= 1);
+        assert!(
+            all_body["audit_chain_health"]["verified_case_count"]
+                .as_u64()
+                .unwrap_or(0)
+                >= 1
+        );
+        assert!(all_body["recent_activity"].is_array());
+        for case in all_cases {
+            assert!(case["audit_chain_valid"].as_bool().unwrap_or(false));
+            assert!(case["investigation_id"].is_string());
+            assert!(case["entity_count"].is_number());
+        }
+
+        let green = client
+            .get(format!("{base}/v1/operations/overview?ceiling=TLP:GREEN"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("green");
+        assert_eq!(green.status(), reqwest::StatusCode::OK);
+        let green_body: serde_json::Value =
+            serde_json::from_slice(&green.bytes().await.expect("bytes")).expect("json");
+        let green_cases = green_body["cases"].as_array().expect("cases");
+        assert!(!green_cases.is_empty(), "{green_body}");
+        assert!(
+            green_body["kpis"]["excluded_case_count"]
+                .as_u64()
+                .unwrap_or(0)
+                >= 1,
+            "amber/red cases must be excluded under GREEN: {green_body}"
+        );
+        for case in green_cases {
+            let name = case["name"].as_str().unwrap_or_default();
+            assert_ne!(
+                name, "Charlie Red",
+                "TLP:RED case must not leak under GREEN"
+            );
+            assert_ne!(
+                name, "Bravo Amber",
+                "TLP:AMBER case must not leak under GREEN"
+            );
+            assert_eq!(name, "Alpha Green");
+        }
+        let green_entity_total = green_body["kpis"]["total_entities"].as_u64().unwrap_or(0);
+        let all_entity_total = all_body["kpis"]["total_entities"].as_u64().unwrap_or(0);
+        assert!(
+            green_entity_total < all_entity_total,
+            "record redaction + case exclusion must shrink entity totals: green={green_entity_total} all={all_entity_total}"
+        );
+
+        let clear = client
+            .get(format!("{base}/v1/operations/overview?ceiling=TLP:CLEAR"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("clear");
+        assert_eq!(clear.status(), reqwest::StatusCode::OK);
+        let clear_body: serde_json::Value =
+            serde_json::from_slice(&clear.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(
+            clear_body["cases"].as_array().expect("cases").len(),
+            0,
+            "GREEN case exceeds CLEAR ceiling: {clear_body}"
+        );
+        assert!(
+            clear_body["kpis"]["excluded_case_count"]
+                .as_u64()
+                .unwrap_or(0)
+                >= 3
+        );
+
+        let first = client
+            .get(format!("{base}/v1/operations/overview?recent_limit=10"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("first");
+        let second = client
+            .get(format!("{base}/v1/operations/overview?recent_limit=10"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("second");
+        assert_eq!(first.status(), reqwest::StatusCode::OK);
+        assert_eq!(second.status(), reqwest::StatusCode::OK);
+        let first_body: serde_json::Value =
+            serde_json::from_slice(&first.bytes().await.expect("bytes")).expect("json");
+        let second_body: serde_json::Value =
+            serde_json::from_slice(&second.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(
+            first_body, second_body,
+            "operations overview must be deterministic"
         );
     }
 

@@ -306,6 +306,52 @@ async fn gotham_showcase_ui_api_smoke_suite() {
     assert!(global_search["hits"].is_array(), "{global_search}");
     assert!(global_search["total"].is_number(), "{global_search}");
 
+    let (status, operations) = get_json(&client, &base, token, "/v1/operations/overview").await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{operations}");
+    assert!(
+        operations["kpis"]["visible_case_count"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1
+    );
+    assert!(
+        operations["cases"]
+            .as_array()
+            .expect("cases")
+            .iter()
+            .any(|row| {
+                row["investigation_id"].as_str() == Some(case) && row["audit_chain_valid"] == true
+            })
+    );
+    assert!(
+        operations["audit_chain_health"]["verified_case_count"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1
+    );
+    assert!(operations["recent_activity"].is_array());
+    let (status, ops_bad_ceiling) = get_json(
+        &client,
+        &base,
+        token,
+        "/v1/operations/overview?ceiling=secret",
+    )
+    .await;
+    assert_eq!(
+        status,
+        reqwest::StatusCode::BAD_REQUEST,
+        "{ops_bad_ceiling}"
+    );
+    let (status, ops_green) = get_json(
+        &client,
+        &base,
+        token,
+        "/v1/operations/overview?ceiling=TLP:GREEN",
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{ops_green}");
+    assert!(ops_green["cases"].is_array());
+
     let ingest_payload = r#"{"entities":[{"kind":"domain","value":"dry-run.example"},{"kind":"ip","value":"203.0.113.50"}],"relationships":[{"from_kind":"domain","from_value":"dry-run.example","relation":"resolves_to","to_kind":"ip","to_value":"203.0.113.50"}]}"#;
     let ingest_preview = client
         .post(format!("{base}/v1/investigations/{case}/ingest/preview"))
