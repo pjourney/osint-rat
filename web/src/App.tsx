@@ -420,8 +420,8 @@ export default function App() {
       },
       {
         id: "gov:schema",
-        label: "Open Schema Conformance",
-        hint: "governance",
+        label: "Open Schema & Conformance Studio",
+        hint: "governance · ontology schema",
         group: "Governance",
         run: () => openGovernanceTab("schema"),
       },

@@ -237,6 +237,194 @@ pub struct SchemaValidationReport {
     pub redaction_manifest: Option<RedactionManifest>,
 }
 
+/// Schema document plus persistence metadata for the Schema Studio API.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OntologySchemaPage {
+    pub schema: OntologySchema,
+    pub configured: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<Timestamp>,
+}
+
+impl OntologySchemaPage {
+    /// Empty/default schema state when no custom schema is configured.
+    pub fn empty_default() -> Self {
+        Self {
+            schema: OntologySchema::default(),
+            configured: false,
+            updated_at: None,
+        }
+    }
+
+    pub fn configured(schema: OntologySchema, updated_at: Timestamp) -> Self {
+        Self {
+            schema,
+            configured: true,
+            updated_at: Some(updated_at),
+        }
+    }
+}
+
+/// Studio-facing conformance violation with entity/relationship display fields.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SchemaConformanceViolation {
+    pub entity_id: Uuid,
+    pub short_ref: String,
+    pub entity_kind: String,
+    pub display_label: String,
+    pub rule: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    pub message: String,
+}
+
+/// Deterministic Schema Studio conformance summary.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SchemaConformanceReport {
+    pub total_checked: u64,
+    pub compliant_count: u64,
+    pub violation_count: u64,
+    pub conformance_pct: f64,
+    pub by_kind: BTreeMap<String, u64>,
+    pub violations: Vec<SchemaConformanceViolation>,
+}
+
+impl SchemaConformanceReport {
+    /// Empty report used when no schema is configured (100% by convention).
+    pub fn empty() -> Self {
+        Self {
+            total_checked: 0,
+            compliant_count: 0,
+            violation_count: 0,
+            conformance_pct: 100.0,
+            by_kind: BTreeMap::new(),
+            violations: Vec::new(),
+        }
+    }
+}
+
+/// PUT `/schema` response: saved document plus live conformance summary.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OntologySchemaSaveResult {
+    pub schema: OntologySchema,
+    pub configured: bool,
+    pub updated_at: Timestamp,
+    pub conformance: SchemaConformanceReport,
+}
+
+/// Rounds conformance percentage: always `100.0` when nothing was checked or there are
+/// zero violations; otherwise one decimal place.
+pub fn round_conformance_pct(
+    compliant_count: u64,
+    total_checked: u64,
+    violation_count: u64,
+) -> f64 {
+    if total_checked == 0 || violation_count == 0 {
+        return 100.0;
+    }
+    let pct = (compliant_count as f64 / total_checked as f64) * 100.0;
+    (pct * 10.0).round() / 10.0
+}
+
+/// Builds the Schema Studio conformance report from a validation report and case data.
+pub fn build_schema_conformance_report(
+    data: &InvestigationData,
+    report: &SchemaValidationReport,
+) -> SchemaConformanceReport {
+    let entities_by_id: HashMap<Uuid, &crate::model::Entity> = data
+        .entities
+        .iter()
+        .map(|entity| (entity.id, entity))
+        .collect();
+    let relationships_by_id: HashMap<Uuid, &crate::model::Relationship> = data
+        .relationships
+        .iter()
+        .map(|relationship| (relationship.id, relationship))
+        .collect();
+    let mut violations: Vec<SchemaConformanceViolation> = report
+        .violations
+        .iter()
+        .map(|violation| {
+            enrich_conformance_violation(violation, &entities_by_id, &relationships_by_id)
+        })
+        .collect();
+    violations.sort_by(|left, right| {
+        left.rule
+            .cmp(&right.rule)
+            .then_with(|| left.short_ref.cmp(&right.short_ref))
+            .then_with(|| left.field.cmp(&right.field))
+            .then_with(|| left.message.cmp(&right.message))
+            .then_with(|| left.entity_id.cmp(&right.entity_id))
+    });
+    let total_checked = report
+        .entities_checked
+        .saturating_add(report.relationships_checked);
+    let non_compliant: HashSet<Uuid> = report
+        .violations
+        .iter()
+        .map(|violation| violation.subject_id)
+        .collect();
+    let compliant_count = total_checked.saturating_sub(non_compliant.len() as u64);
+    SchemaConformanceReport {
+        total_checked,
+        compliant_count,
+        violation_count: report.violation_count,
+        conformance_pct: round_conformance_pct(
+            compliant_count,
+            total_checked,
+            report.violation_count,
+        ),
+        by_kind: report.by_kind.clone(),
+        violations,
+    }
+}
+
+fn enrich_conformance_violation(
+    violation: &SchemaViolation,
+    entities_by_id: &HashMap<Uuid, &crate::model::Entity>,
+    relationships_by_id: &HashMap<Uuid, &crate::model::Relationship>,
+) -> SchemaConformanceViolation {
+    if let Some(entity) = entities_by_id.get(&violation.subject_id) {
+        return SchemaConformanceViolation {
+            entity_id: entity.id,
+            short_ref: entity.short_ref().to_string(),
+            entity_kind: entity.kind.as_str().to_string(),
+            display_label: entity.display_name().to_string(),
+            rule: violation.kind.as_str().to_string(),
+            field: violation.key.clone(),
+            message: violation.detail.clone(),
+        };
+    }
+    if let Some(relationship) = relationships_by_id.get(&violation.subject_id) {
+        let from_label = entities_by_id
+            .get(&relationship.from_id)
+            .map(|entity| entity.display_name())
+            .unwrap_or("?");
+        let to_label = entities_by_id
+            .get(&relationship.to_id)
+            .map(|entity| entity.display_name())
+            .unwrap_or("?");
+        return SchemaConformanceViolation {
+            entity_id: relationship.id,
+            short_ref: relationship.short_ref().to_string(),
+            entity_kind: relationship.kind.clone(),
+            display_label: format!("{from_label} → {to_label}"),
+            rule: violation.kind.as_str().to_string(),
+            field: violation.key.clone(),
+            message: violation.detail.clone(),
+        };
+    }
+    SchemaConformanceViolation {
+        entity_id: violation.subject_id,
+        short_ref: String::new(),
+        entity_kind: String::new(),
+        display_label: String::new(),
+        rule: violation.kind.as_str().to_string(),
+        field: violation.key.clone(),
+        message: violation.detail.clone(),
+    }
+}
+
 impl SchemaValidationReport {
     /// Compact Markdown summary suitable for CLI output.
     pub fn to_markdown(&self) -> String {
@@ -1307,5 +1495,56 @@ mod tests {
         let json = report.to_json_pretty().expect("json");
         assert!(json.contains("missing_required_property"));
         assert!(json.contains("\"conformant\": false"));
+    }
+
+    #[test]
+    fn conformance_pct_is_100_when_unchecked_or_clean() {
+        assert_eq!(round_conformance_pct(0, 0, 0), 100.0);
+        assert_eq!(round_conformance_pct(0, 0, 1), 100.0);
+        assert_eq!(round_conformance_pct(5, 5, 0), 100.0);
+        assert_eq!(round_conformance_pct(1, 2, 1), 50.0);
+        assert_eq!(round_conformance_pct(2, 3, 1), 66.7);
+    }
+
+    #[test]
+    fn schema_conformance_report_enriches_entity_and_relationship_subjects() {
+        let schema = sample_schema();
+        let inv = investigation();
+        let mut domain = entity(EntityKind::Domain, "example.com", 1);
+        domain.investigation_id = inv.id;
+        let mut ip = entity(EntityKind::Ip, "192.0.2.1", 2);
+        ip.investigation_id = inv.id;
+        let mut data = InvestigationData::empty(inv);
+        data.entities.extend([domain.clone(), ip.clone()]);
+        data.relationships
+            .push(relationship(domain.id, domain.id, "resolves_to", 1));
+        let report =
+            validate_investigation_schema(&data, &schema, &SchemaValidationOptions::default());
+        let conformance = build_schema_conformance_report(&data, &report);
+        assert_eq!(
+            conformance.total_checked,
+            report.entities_checked + report.relationships_checked
+        );
+        assert!(conformance.violation_count > 0);
+        assert!(
+            conformance.violations.iter().any(|violation| {
+                violation.short_ref == domain.short_ref().to_string()
+                    && violation.entity_kind == "domain"
+                    && violation.display_label == "example.com"
+                    && violation.rule == "missing_required_property"
+                    && violation.field.as_deref() == Some("registrar")
+            }),
+            "{:?}",
+            conformance.violations
+        );
+        assert!(
+            conformance.violations.iter().any(|violation| {
+                violation.short_ref.starts_with('R') && violation.rule == "self_loop_not_allowed"
+            }),
+            "{:?}",
+            conformance.violations
+        );
+        let again = build_schema_conformance_report(&data, &report);
+        assert_eq!(conformance, again);
     }
 }

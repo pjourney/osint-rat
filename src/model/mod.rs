@@ -203,10 +203,12 @@ pub use resolution::{
     suggest_resolutions,
 };
 pub use schema::{
-    LinkTypeSchema, ObjectTypeSchema, OntologySchema, PropertySchema, PropertyValueType,
+    LinkTypeSchema, ObjectTypeSchema, OntologySchema, OntologySchemaPage, OntologySchemaSaveResult,
+    PropertySchema, PropertyValueType, SchemaConformanceReport, SchemaConformanceViolation,
     SchemaDefinitionError, SchemaMode, SchemaValidationOptions, SchemaValidationReport,
-    SchemaViolation, ViolationKind, ViolationSeverity, normalize_schema_identifier,
-    validate_investigation_schema, validate_schema_definition,
+    SchemaViolation, ViolationKind, ViolationSeverity, build_schema_conformance_report,
+    normalize_schema_identifier, round_conformance_pct, validate_investigation_schema,
+    validate_schema_definition,
 };
 pub use source::{Source, SourceKind};
 pub use target::{Target, TargetError, TargetKind, is_subdomain_of};

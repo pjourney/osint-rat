@@ -186,8 +186,9 @@ describe("ApiClient", () => {
   });
 
   it("calls governance watch, resolution, schema, and export contracts", async () => {
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
       if (url.includes("/watches/evaluate")) {
         return new Response(
           JSON.stringify({
@@ -289,6 +290,19 @@ describe("ApiClient", () => {
           headers: { "content-type": "application/json" },
         });
       }
+      if (url.includes("/schema/conformance")) {
+        return new Response(
+          JSON.stringify({
+            total_checked: 0,
+            compliant_count: 0,
+            violation_count: 0,
+            conformance_pct: 100,
+            by_kind: {},
+            violations: [],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
       if (url.includes("/schema/validate")) {
         return new Response(
           JSON.stringify({
@@ -303,7 +317,41 @@ describe("ApiClient", () => {
           { status: 200, headers: { "content-type": "application/json" } },
         );
       }
-      return new Response(JSON.stringify({ watches: [], alerts: [], suggestions: [], schema: null }), {
+      if (url.includes("/schema") && !url.includes("/schema/")) {
+        if (method === "PUT") {
+          return new Response(
+            JSON.stringify({
+              schema: { mode: "advisory", object_types: [], link_types: [] },
+              configured: true,
+              updated_at: "2024-01-01T00:00:00Z",
+              conformance: {
+                total_checked: 0,
+                compliant_count: 0,
+                violation_count: 0,
+                conformance_pct: 100,
+                by_kind: {},
+                violations: [],
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (method === "DELETE") {
+          return new Response(JSON.stringify({ cleared: true }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            schema: { mode: "advisory", object_types: [], link_types: [] },
+            configured: false,
+            updated_at: null,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ watches: [], alerts: [], suggestions: [] }), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
@@ -323,6 +371,13 @@ describe("ApiClient", () => {
     await client.unmergeResolution("case", { merge_id: "m1", reason: "mistake" });
     await client.getSchema("case");
     await client.validateSchema("case", { maxMarking: "tlp:green" });
+    await client.getSchemaConformance("case", { maxMarking: "tlp:green" });
+    await client.saveSchema("case", {
+      mode: "advisory",
+      object_types: [],
+      link_types: [],
+    });
+    await client.deleteSchema("case");
     await client.exportInvestigation("case", { format: "archive", maxMarking: "tlp:clear" });
     expect(fetchImpl).toHaveBeenCalledWith(
       "/v1/investigations/case/watches",
@@ -357,6 +412,18 @@ describe("ApiClient", () => {
     expect(fetchImpl).toHaveBeenCalledWith(
       expect.stringContaining("/schema/validate?max_marking=tlp%3Agreen"),
       expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining("/schema/conformance?max_marking=tlp%3Agreen"),
+      expect.any(Object),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/schema",
+      expect.objectContaining({ method: "PUT" }),
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case/schema",
+      expect.objectContaining({ method: "DELETE" }),
     );
     expect(fetchImpl).toHaveBeenCalledWith(
       expect.stringContaining("/export?format=archive&max_marking=tlp%3Aclear"),

@@ -3,6 +3,7 @@ export { WatchlistsTab } from "./WatchlistsTab";
 export { ResolutionTab } from "./ResolutionTab";
 export { SchemaTab } from "./SchemaTab";
 export { ReleaseTab } from "./ReleaseTab";
+export { SchemaStudioPanel } from "../schema/SchemaStudioPanel";
 export {
   CONDITION_KINDS,
   conditionKindLabel,

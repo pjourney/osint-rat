@@ -1259,6 +1259,38 @@ export interface OntologySchema {
   link_types: LinkTypeSchema[];
 }
 
+export interface OntologySchemaPage {
+  schema: OntologySchema;
+  configured: boolean;
+  updated_at?: string | null;
+}
+
+export interface SchemaConformanceViolation {
+  entity_id: string;
+  short_ref: string;
+  entity_kind: string;
+  display_label: string;
+  rule: string;
+  field?: string | null;
+  message: string;
+}
+
+export interface SchemaConformanceReport {
+  total_checked: number;
+  compliant_count: number;
+  violation_count: number;
+  conformance_pct: number;
+  by_kind: Record<string, number>;
+  violations: SchemaConformanceViolation[];
+}
+
+export interface OntologySchemaSaveResult {
+  schema: OntologySchema;
+  configured: boolean;
+  updated_at: string;
+  conformance: SchemaConformanceReport;
+}
+
 export type ViolationKind =
   | "invalid_schema_definition"
   | "missing_required_property"

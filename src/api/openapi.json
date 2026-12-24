@@ -800,12 +800,14 @@
     },
     "/v1/investigations/{id}/schema": {
       "get": {
-        "summary": "Get the per-case ontology schema",
+        "summary": "Get the per-case ontology schema (empty default when none configured)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
         ],
         "responses": {
-          "200": { "description": "Schema object or null when none configured" },
+          "200": {
+            "description": "Schema page with schema, configured flag, and optional updated_at"
+          },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation" }
         }
@@ -824,7 +826,9 @@
           }
         },
         "responses": {
-          "200": { "description": "Normalized schema" },
+          "200": {
+            "description": "Saved schema, configured metadata, and live conformance summary"
+          },
           "400": { "description": "Invalid schema definition" },
           "401": { "description": "Unauthorized" },
           "403": { "description": "Reader cannot mutate" },
@@ -990,6 +994,24 @@
         "responses": {
           "200": { "description": "Conformance report" },
           "400": { "description": "No schema configured or invalid query" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/schema/conformance": {
+      "get": {
+        "summary": "Schema Studio live conformance report",
+        "description": "Deterministic studio report with total_checked, compliant_count, violation_count, conformance_pct, by_kind, and enriched violations. Returns an empty 100% report when no schema is configured.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "required": false, "schema": { "type": "string", "format": "date-time" } }
+        ],
+        "responses": {
+          "200": { "description": "Schema Studio conformance report" },
+          "400": { "description": "Invalid query" },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation" }
         }
