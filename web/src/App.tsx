@@ -9,8 +9,8 @@ import type {
   Finding,
   GovernanceTab,
   InvestigationSummary,
+  ObjectExplorerView,
   Proposal,
-  PropertyAssertion,
   Relationship,
   SearchAroundView,
   SearchHit,
@@ -18,7 +18,7 @@ import type {
 } from "./api/types";
 import type { PaletteItem } from "./components/CommandPalette";
 import { CommandPalette } from "./components/CommandPalette";
-import { InspectorDrawer } from "./components/InspectorDrawer";
+import { EntityInspector } from "./components/EntityInspector";
 import { LeftRail } from "./components/LeftRail";
 import { ShortcutHelpModal } from "./components/ShortcutHelpModal";
 import { TokenGate } from "./components/TokenGate";
@@ -89,7 +89,7 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteHits, setPaletteHits] = useState<SearchHit[]>([]);
   const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null);
-  const [assertions, setAssertions] = useState<PropertyAssertion[]>([]);
+  const [explorer, setExplorer] = useState<ObjectExplorerView | null>(null);
   const [neighborhood, setNeighborhood] = useState<SearchAroundView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pathSourceId, setPathSourceId] = useState<string | null>(null);
@@ -223,33 +223,35 @@ export default function App() {
 
   useEffect(() => {
     if (!client || !activeCaseId || !selectedEntityId) {
-      setAssertions([]);
+      setExplorer(null);
       setNeighborhood(null);
       return;
     }
+    const controller = new AbortController();
     let cancelled = false;
     void (async () => {
       try {
         const entity = bundle.entities.find((item) => item.id === selectedEntityId);
         const seed = entity ? `E-${entity.seq}` : selectedEntityId;
-        const [assertionPage, around] = await Promise.all([
-          client.listAssertions(activeCaseId, selectedEntityId),
+        const [objectExplorer, around] = await Promise.all([
+          client.getObjectExplorer(activeCaseId, seed, controller.signal),
           client.searchAround(activeCaseId, seed, 1),
         ]);
-        if (cancelled) {
+        if (cancelled || controller.signal.aborted) {
           return;
         }
-        setAssertions(assertionPage.assertions.filter((item) => !item.superseded_at));
+        setExplorer(objectExplorer);
         setNeighborhood(around);
       } catch {
-        if (!cancelled) {
-          setAssertions([]);
+        if (!cancelled && !controller.signal.aborted) {
+          setExplorer(null);
           setNeighborhood(null);
         }
       }
     })();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [activeCaseId, bundle.entities, client, selectedEntityId]);
 
@@ -732,12 +734,16 @@ export default function App() {
               />
             )}
           </main>
-          <InspectorDrawer
+          <EntityInspector
             open={inspectorOpen}
+            client={client}
+            caseId={activeCaseId}
             entity={selectedEntity}
-            assertions={assertions}
+            explorer={explorer}
             neighborhood={neighborhood}
             findings={bundle.findings}
+            sources={bundle.sources}
+            events={bundle.events}
             onClose={() => setSelectedEntityId(null)}
             onSelectNeighbor={(entityId) => {
               setSelectedEntityId(entityId);
@@ -749,6 +755,23 @@ export default function App() {
               setSelectedEntityId(entityId);
               setView("graph");
               setSearchAroundRequest({ entityId });
+            }}
+            onPredictInGraph={(entityId) => {
+              setSelectedEntityId(entityId);
+              setView("graph");
+              setExternalOverlayToggle("suggestedLinks");
+              setSearchAroundRequest({ entityId });
+            }}
+            onAuthorLink={(fromId, toId) => {
+              setRelationshipPrefill({
+                fromId,
+                toId: toId ?? "",
+                provenance: toId ? "analytical" : "analyst",
+              });
+              setAuthoringKind("relationship");
+            }}
+            onOpenPivot={() => {
+              setView("intel");
             }}
             onSetPathSource={(entityId) => {
               setPathSourceId(entityId);

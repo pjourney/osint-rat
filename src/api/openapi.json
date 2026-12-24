@@ -113,13 +113,13 @@
     },
     "/v1/investigations/{id}/objects/{reference}": {
       "get": {
-        "summary": "Object View for an entity (E-n) or page (P-n)",
+        "summary": "Object Explorer panel for an entity (E-n) or page (P-n)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
           { "name": "reference", "in": "path", "required": true, "schema": { "type": "string" } }
         ],
         "responses": {
-          "200": { "description": "Object View" },
+          "200": { "description": "Object View plus additive property_assertions, conflicts, admiralty, corroboration, events, pivot" },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown object" }
         }

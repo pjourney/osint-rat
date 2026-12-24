@@ -31,20 +31,20 @@ use crate::model::{
     EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields, Finding, GeoView, Hypothesis,
     HypothesisEvidence, HypothesisStatus, InvestigationData, LinkPredictOptions, LinkPredictRankBy,
     MAX_BUCKET_SECS, MAX_MIN_COMMON_NEIGHBORS, MAX_PREDICT_LIMIT, MAX_TZ_OFFSET_MINUTES,
-    MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions, ObjectView,
-    OntologySchema, PatternOfLifeOptions, Proposal, ProposalStatus, Provenance, Relationship,
-    ResolutionRejection, SavedView, SchemaValidationOptions, SnapshotDelta, SnapshotDeltaOptions,
-    TemporalAxis, TemporalQuery, Timestamp, WatchCondition, WatchEvaluationReport, WatchRule,
-    WatchSeverity, Workspace, ach_matrix, analyze_corroboration_as_of, diff_graph_as_of,
-    redact_investigation, snapshot_as_of, validate_investigation_schema,
-    validate_schema_definition,
+    MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions,
+    ObjectExplorerView, OntologySchema, PatternOfLifeOptions, Proposal, ProposalStatus, Provenance,
+    Relationship, ResolutionRejection, SavedView, SchemaValidationOptions, SnapshotDelta,
+    SnapshotDeltaOptions, TemporalAxis, TemporalQuery, Timestamp, WatchCondition,
+    WatchEvaluationReport, WatchRule, WatchSeverity, Workspace, ach_matrix,
+    analyze_corroboration_as_of, diff_graph_as_of, redact_investigation, snapshot_as_of,
+    validate_investigation_schema, validate_schema_definition,
 };
 use crate::query::{
     SearchAroundView, bridges_view, centrality_view, co_occurrence_view, common_neighbors_view,
     communities_view, components_view, cycles_view, decide_proposal, delta_error_is_not_found,
     effective_view_marking, ego_diff_view, evaluate_watches_view, geo_view,
     link_predict_error_is_not_found, list_collector_snapshots_view, list_objects,
-    motif_error_is_not_found, motifs_view, object_view_for_ref, parse_entity_seed,
+    motif_error_is_not_found, motifs_view, object_explorer_view_for_ref, parse_entity_seed,
     pattern_of_life_view, pivot_lookup_view, pivot_overlaps_view, propose_actions,
     resolution_suggestion_views, run_oql_view, search_around_view, search_case_view,
     shortest_paths_view, snapshot_delta_view,
@@ -838,14 +838,14 @@ async fn get_object(
     headers: HeaderMap,
     State(state): State<ApiState>,
     Path((id, reference)): Path<(String, String)>,
-) -> ApiResult<Json<ObjectView>> {
+) -> ApiResult<Json<ObjectExplorerView>> {
     authorize(&headers, &state.token)?;
     let store = state.store.lock().await;
     let investigation = store
         .require_investigation(&id)
         .map_err(ApiError::not_found)?;
-    let view =
-        object_view_for_ref(&store, investigation.id, &reference).map_err(ApiError::not_found)?;
+    let view = object_explorer_view_for_ref(&store, investigation.id, &reference)
+        .map_err(ApiError::not_found)?;
     Ok(Json(view))
 }
 
@@ -3341,10 +3341,17 @@ mod tests {
             .await
             .expect("object");
         assert_eq!(view.status(), reqwest::StatusCode::OK);
-        let body: ObjectView =
+        let body: ObjectExplorerView =
             serde_json::from_slice(&view.bytes().await.expect("bytes")).expect("object view json");
-        assert_eq!(body.short_ref, "E-1");
-        assert_eq!(body.object_type, "domain");
+        assert_eq!(body.object.short_ref, "E-1");
+        assert_eq!(body.object.object_type, "domain");
+        assert!(body.entity_id.is_some());
+        assert!(body.property_assertions.iter().all(|group| {
+            group
+                .assertions
+                .iter()
+                .all(|row| matches!(row.provenance.as_str(), "COL" | "EXT" | "ANL" | "AI"))
+        }));
         let payload = serde_json::json!({
             "actions": [{
                 "action": "ADD_FINDING",
@@ -3368,6 +3375,87 @@ mod tests {
             serde_json::from_slice(&propose.bytes().await.expect("bytes")).expect("propose json");
         assert_eq!(proposed["status"], "pending");
         assert_eq!(proposed["proposals"][0]["status"], "pending");
+    }
+
+    #[tokio::test]
+    async fn object_explorer_flags_conflicts_and_preserves_provenance() {
+        let mut store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let id = investigation.investigation.id;
+        let data = store.load_investigation(id).expect("load");
+        let left = data.entities[0].id;
+        let right = store
+            .add_entity(
+                id,
+                crate::model::EntityKind::Hostname,
+                "example.com",
+                Provenance::External,
+                None,
+            )
+            .expect("right");
+        store
+            .assert_property(
+                id,
+                crate::model::NewPropertyAssertion::new(
+                    left,
+                    "owner",
+                    "Alice",
+                    Provenance::Collected,
+                ),
+            )
+            .expect("left");
+        store
+            .assert_property(
+                id,
+                crate::model::NewPropertyAssertion::new(
+                    right,
+                    "owner",
+                    "Bob",
+                    Provenance::External,
+                ),
+            )
+            .expect("right");
+        store
+            .resolve_entities(id, &[left, right], left, "same host", "tester")
+            .expect("merge");
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+        let response = client
+            .get(format!("{base}/v1/investigations/{id}/objects/E-1"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("object");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&response.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body["short_ref"], "E-1");
+        assert_eq!(body["entity_id"], left.to_string());
+        let groups = body["property_assertions"].as_array().expect("groups");
+        let owner = groups
+            .iter()
+            .find(|group| group["key"] == "owner")
+            .expect("owner group");
+        assert_eq!(owner["has_conflict"], true);
+        let rows = owner["assertions"].as_array().expect("rows");
+        assert!(rows.len() >= 2);
+        for row in rows {
+            let badge = row["provenance"].as_str().expect("badge");
+            assert!(
+                matches!(badge, "COL" | "EXT" | "ANL" | "AI"),
+                "unexpected provenance badge {badge}"
+            );
+        }
+        assert!(!body["conflicts"].as_array().expect("conflicts").is_empty());
+        assert!(body["admiralty"].is_object());
+        assert!(body["corroboration"].is_object());
+        assert!(body["pivot"].is_object());
+        assert!(body["events"].is_array());
     }
 
     #[test]

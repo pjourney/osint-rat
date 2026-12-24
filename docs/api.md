@@ -49,7 +49,7 @@ token = ""
 | `GET` | `/v1/investigations/{id}/events` | Event records |
 | `GET` | `/v1/investigations/{id}/audit` | Append-only custody log |
 | `GET` | `/v1/investigations/{id}/objects?kind=domain` | Visible entities |
-| `GET` | `/v1/investigations/{id}/objects/{ref}` | **Object View** (`E-1` or `P-1`) |
+| `GET` | `/v1/investigations/{id}/objects/{ref}` | **Object Explorer** panel (`E-1` or `P-1`): base Object View plus additive `property_assertions` (history + `has_conflict`), `conflicts`, entity-scoped `admiralty` / `corroboration`, `events`, and TLP-isolated `pivot` summary |
 | `GET` | `/v1/investigations/{id}/entities/{entity_id}/assertions?include_history=false` | Property assertions (active, or full history) |
 | `GET` | `/v1/investigations/{id}/entities/{entity_id}/conflicts` | Unresolved property conflicts (competing active values) |
 | `GET` | `/v1/investigations/{id}/search-around?seed=E-1&hops=2&as_of=…&known_at=…` | Search Around (optional bi-temporal as-of) |
