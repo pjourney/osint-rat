@@ -166,6 +166,51 @@ async fn gotham_showcase_ui_api_smoke_suite() {
         "link predictions"
     );
 
+    let (status, as_of) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/graph/as-of?valid_at=2024-09-15T14:00:00Z"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(
+        !as_of["entities"]
+            .as_array()
+            .expect("as-of entities")
+            .is_empty(),
+        "as-of entities"
+    );
+    assert!(
+        !as_of["relationships"]
+            .as_array()
+            .expect("as-of relationships")
+            .is_empty(),
+        "as-of relationships"
+    );
+
+    let (status, graph_diff) = get_json(
+        &client,
+        &base,
+        token,
+        &format!(
+            "/v1/investigations/{case}/graph/diff?from=2024-09-12T10:00:00Z&to=2024-09-20T18:00:00Z&axis=valid"
+        ),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(graph_diff["added_entities"].is_array(), "{graph_diff}");
+    assert!(graph_diff["removed_entities"].is_array(), "{graph_diff}");
+    assert!(graph_diff["added_relationships"].is_array(), "{graph_diff}");
+    assert!(
+        graph_diff["from_snapshot"]["entities"].is_array(),
+        "{graph_diff}"
+    );
+    assert!(
+        graph_diff["to_snapshot"]["relationships"].is_array(),
+        "{graph_diff}"
+    );
+
     let (status, matrix) = get_json(
         &client,
         &base,

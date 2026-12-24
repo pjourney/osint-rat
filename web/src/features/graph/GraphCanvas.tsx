@@ -17,15 +17,18 @@ import {
   type LayoutPoint,
 } from "./layout";
 import type { EgoDiffRole, HighlightSet } from "./state";
+import type { TemporalDeltaStatus } from "./temporalDiff";
 
 export type CanvasNode = {
   entity: Entity;
   hop?: number;
   communityId?: number | null;
+  temporalStatus?: TemporalDeltaStatus;
 };
 
 export type CanvasEdge = {
   relationship: Relationship;
+  temporalStatus?: TemporalDeltaStatus;
 };
 
 export type SuggestedCanvasEdge = {
@@ -55,6 +58,7 @@ type Props = {
   egoDiffActive: boolean;
   nodeEgoRole: (id: string) => EgoDiffRole;
   edgeEgoRole: (id: string) => EgoDiffRole;
+  temporalActive?: boolean;
   pinnedIds: Set<string>;
   pinnedPositions: Map<string, LayoutPoint>;
   onSelectNode: (id: string | null) => void;
@@ -104,6 +108,7 @@ export function GraphCanvas({
   egoDiffActive,
   nodeEgoRole,
   edgeEgoRole,
+  temporalActive = false,
   pinnedIds,
   pinnedPositions,
   onSelectNode,
@@ -413,18 +418,30 @@ export function GraphCanvas({
             const isPath = highlight.edgeIds.has(rel.id);
             const isBridge = showBridges && bridgeEdgeIds.has(rel.id);
             const isSelected = selectedEdgeId === rel.id;
-            const egoRole = egoDiffActive ? edgeEgoRole(rel.id) : "unknown";
+            const temporalStatus = temporalActive
+              ? (edge.temporalStatus ?? "live")
+              : "live";
+            const egoRole =
+              !temporalActive && egoDiffActive ? edgeEgoRole(rel.id) : "unknown";
             let stroke: string = GRAPH_COLORS.edge;
             let width = 1.1;
             let marker = "url(#edge-arrow)";
-            if (egoRole === "added") {
+            let dash: string | undefined;
+            let opacity = 0.95;
+            if (temporalStatus === "added" || egoRole === "added") {
               stroke = GRAPH_COLORS.added;
               width = 1.8;
-            } else if (egoRole === "removed") {
+            } else if (temporalStatus === "removed" || egoRole === "removed") {
               stroke = GRAPH_COLORS.removed;
               width = 1.8;
-            } else if (egoRole === "retained" && egoDiffActive) {
+              dash = "5 4";
+              opacity = 0.55;
+            } else if (
+              (temporalActive && temporalStatus === "unchanged") ||
+              (egoRole === "retained" && egoDiffActive)
+            ) {
               stroke = GRAPH_COLORS.retained;
+              opacity = 0.7;
             }
             if (isBridge) {
               stroke = GRAPH_COLORS.bridge;
@@ -450,8 +467,9 @@ export function GraphCanvas({
                   y2={to.y}
                   stroke={stroke}
                   strokeWidth={width}
+                  strokeDasharray={dash}
                   markerEnd={marker}
-                  opacity={egoRole === "removed" ? 0.55 : 0.95}
+                  opacity={opacity}
                   style={{ cursor: "pointer" }}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -459,6 +477,7 @@ export function GraphCanvas({
                     onSelectNode(null);
                   }}
                   data-testid={`graph-edge-${rel.seq}`}
+                  data-temporal-status={temporalActive ? temporalStatus : undefined}
                 />
                 <text
                   x={mx}
@@ -492,17 +511,29 @@ export function GraphCanvas({
             const isHighlight = highlight.nodeIds.has(entity.id);
             const isBridge = showBridges && bridgeNodeIds.has(entity.id);
             const isPinned = pinnedIds.has(entity.id);
-            const egoRole = egoDiffActive ? nodeEgoRole(entity.id) : "unknown";
+            const temporalStatus = temporalActive
+              ? (node.temporalStatus ?? "live")
+              : "live";
+            const egoRole =
+              !temporalActive && egoDiffActive ? nodeEgoRole(entity.id) : "unknown";
             let fill =
               showCommunities && node.communityId !== undefined && node.communityId !== null
                 ? communityColor(node.communityId)
                 : kindColor(kind);
-            if (egoRole === "added") {
+            let nodeOpacity = 1;
+            let nodeDash: string | undefined;
+            if (temporalStatus === "added" || egoRole === "added") {
               fill = GRAPH_COLORS.added;
-            } else if (egoRole === "removed") {
+            } else if (temporalStatus === "removed" || egoRole === "removed") {
               fill = GRAPH_COLORS.removed;
-            } else if (egoRole === "retained" && egoDiffActive) {
+              nodeOpacity = 0.55;
+              nodeDash = "3 3";
+            } else if (
+              (temporalActive && temporalStatus === "unchanged") ||
+              (egoRole === "retained" && egoDiffActive)
+            ) {
               fill = GRAPH_COLORS.retained;
+              nodeOpacity = 0.75;
             }
             let stroke = isSelected || isHover ? GRAPH_COLORS.selected : "rgba(11,15,20,0.85)";
             let strokeWidth = isSelected ? 2.4 : 1.2;
@@ -552,6 +583,7 @@ export function GraphCanvas({
                   setTooltip(null);
                 }}
                 data-testid={`graph-node-${entity.seq}`}
+                data-temporal-status={temporalActive ? temporalStatus : undefined}
               >
                 <circle
                   r={r + 3}
@@ -565,7 +597,8 @@ export function GraphCanvas({
                   fill={fill}
                   stroke={stroke}
                   strokeWidth={strokeWidth}
-                  opacity={egoRole === "removed" ? 0.55 : 1}
+                  strokeDasharray={nodeDash}
+                  opacity={nodeOpacity}
                 />
                 {isPinned && (
                   <circle r={2.2} cx={r * 0.55} cy={-r * 0.55} fill="#f8fafc" />

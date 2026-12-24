@@ -330,16 +330,34 @@
     },
     "/v1/investigations/{id}/graph/diff": {
       "get": {
-        "summary": "Diff relationships and property assertions between two valid-time snapshots",
+        "summary": "Bi-temporal as-of graph diff with sorted entity/relationship deltas and renderable snapshots",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
           { "name": "from", "in": "query", "required": true, "schema": { "type": "string", "format": "date-time" } },
           { "name": "to", "in": "query", "required": true, "schema": { "type": "string", "format": "date-time" } },
-          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" }, "description": "Optional shared transaction-time ceiling" }
+          { "name": "axis", "in": "query", "schema": { "type": "string", "enum": ["valid", "valid_time", "known", "transaction_time"] }, "description": "Valid-time (default) or known/transaction-time axis" },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" }, "description": "Optional shared transaction-time ceiling when axis=valid" }
         ],
         "responses": {
-          "200": { "description": "Temporal graph diff" },
-          "400": { "description": "Missing or invalid from/to/known_at" },
+          "200": { "description": "Temporal graph diff (added/removed/unchanged counts + from/to snapshots)" },
+          "400": { "description": "Missing or invalid from/to/known_at/axis" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/graph/as-of": {
+      "get": {
+        "summary": "Bi-temporal as-of graph snapshot for Workbench time-travel scrubbing",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "valid_at", "in": "query", "schema": { "type": "string", "format": "date-time" }, "description": "Valid-time as-of (RFC3339). Required unless as_of is set." },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" }, "description": "Alias for valid_at" },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" }, "description": "Optional transaction-time ceiling" }
+        ],
+        "responses": {
+          "200": { "description": "Deterministic sorted entities + relationships active at the as-of instant" },
+          "400": { "description": "Missing or invalid valid_at / known_at" },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation" }
         }

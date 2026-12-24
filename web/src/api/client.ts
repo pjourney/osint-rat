@@ -57,6 +57,9 @@ import type {
   SnapshotsResponse,
   SourcesResponse,
   TemporalAxis,
+  TemporalAxisQuery,
+  GraphAsOfView,
+  GraphTemporalDiffView,
   UiBootstrap,
   WatchCondition,
   WatchEvaluationReport,
@@ -1072,6 +1075,50 @@ export class ApiClient {
     }
     return this.getJson<EgoDiffReport>(
       `/v1/investigations/${encodeURIComponent(id)}/graph/ego-diff?${params}`,
+    );
+  }
+
+  async graphAsOf(
+    id: string,
+    options: {
+      validAt: string;
+      knownAt?: string;
+      signal?: AbortSignal;
+    },
+  ): Promise<GraphAsOfView> {
+    const params = new URLSearchParams();
+    params.set("valid_at", options.validAt);
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    return this.getJson<GraphAsOfView>(
+      `/v1/investigations/${encodeURIComponent(id)}/graph/as-of?${params}`,
+      options.signal,
+    );
+  }
+
+  async graphDiff(
+    id: string,
+    from: string,
+    to: string,
+    options: {
+      axis?: TemporalAxisQuery;
+      knownAt?: string;
+      signal?: AbortSignal;
+    } = {},
+  ): Promise<GraphTemporalDiffView> {
+    const params = new URLSearchParams();
+    params.set("from", from);
+    params.set("to", to);
+    if (options.axis) {
+      params.set("axis", options.axis);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    return this.getJson<GraphTemporalDiffView>(
+      `/v1/investigations/${encodeURIComponent(id)}/graph/diff?${params}`,
+      options.signal,
     );
   }
 

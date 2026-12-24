@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  Clock3,
   Focus,
   GitBranch,
   Maximize2,
@@ -13,17 +14,21 @@ import {
 import type { ApiClient } from "../../api/client";
 import type {
   BridgesReport,
+  CaseEvent,
   CentralityReport,
   CommunityReport,
   CyclesReport,
   EgoDiffReport,
   Entity,
+  GraphAsOfView,
+  GraphTemporalDiffView,
   LinkPredictionReport,
   MotifsReport,
   PredictedLink,
   Relationship,
   SearchAroundView,
   ShortestPathsReport,
+  TemporalAxisQuery,
 } from "../../api/types";
 import { entityDisplay, kindOf } from "../../lib/format";
 import { ProvenanceBadge } from "../../components/ProvenanceBadge";
@@ -46,6 +51,12 @@ import {
   type MotifHighlightItem,
   type OverlayFlags,
 } from "./state";
+import {
+  extractTimelineAnchors,
+  formatTemporalDeltaPill,
+  mergeTemporalGraph,
+  type TemporalWorkbenchMode,
+} from "./temporalDiff";
 
 export type SuggestedLinkAuthorRequest = {
   fromId: string;
@@ -53,11 +64,14 @@ export type SuggestedLinkAuthorRequest = {
   provenance: "analytical";
 };
 
+type TimeTravelPanelMode = "as-of" | "diff";
+
 type Props = {
   client: ApiClient;
   caseId: string;
   entities: Entity[];
   relationships: Relationship[];
+  events?: CaseEvent[];
   selectedEntityId: string | null;
   onSelectEntity: (entityId: string | null) => void;
   pathSourceId: string | null;
@@ -87,6 +101,7 @@ export function GraphWorkbench({
   caseId,
   entities,
   relationships,
+  events = [],
   selectedEntityId,
   onSelectEntity,
   pathSourceId,
@@ -161,6 +176,159 @@ export function GraphWorkbench({
   const [predictBusy, setPredictBusy] = useState(false);
   const [predictError, setPredictError] = useState<string | null>(null);
   const [selectedSuggestedKey, setSelectedSuggestedKey] = useState<string | null>(null);
+  const [timeTravelEnabled, setTimeTravelEnabled] = useState(false);
+  const [timeTravelPanel, setTimeTravelPanel] = useState<TimeTravelPanelMode>("as-of");
+  const [temporalAxis, setTemporalAxis] = useState<"valid" | "known">("valid");
+  const [scrubIndex, setScrubIndex] = useState(0);
+  const [asOfStamp, setAsOfStamp] = useState("");
+  const [diffFrom, setDiffFrom] = useState("");
+  const [diffTo, setDiffTo] = useState("");
+  const [asOfSnapshot, setAsOfSnapshot] = useState<GraphAsOfView | null>(null);
+  const [temporalDiff, setTemporalDiff] = useState<GraphTemporalDiffView | null>(null);
+  const [temporalBusy, setTemporalBusy] = useState(false);
+  const [temporalError, setTemporalError] = useState<string | null>(null);
+
+  const timelineAnchors = useMemo(
+    () =>
+      extractTimelineAnchors({
+        entities,
+        relationships,
+        events,
+      }),
+    [entities, events, relationships],
+  );
+
+  const workbenchMode: TemporalWorkbenchMode = !timeTravelEnabled
+    ? "live"
+    : timeTravelPanel === "diff"
+      ? "diff"
+      : "as-of";
+
+  useEffect(() => {
+    if (timelineAnchors.length === 0) {
+      return;
+    }
+    const last = timelineAnchors.length - 1;
+    setScrubIndex((value) => Math.min(value, last));
+    if (!asOfStamp) {
+      setAsOfStamp(timelineAnchors[last] ?? "");
+    }
+    if (!diffFrom) {
+      setDiffFrom(timelineAnchors[0] ?? "");
+    }
+    if (!diffTo) {
+      setDiffTo(timelineAnchors[last] ?? "");
+    }
+  }, [asOfStamp, diffFrom, diffTo, timelineAnchors]);
+
+  useEffect(() => {
+    if (!timeTravelEnabled || timeTravelPanel !== "as-of") {
+      return;
+    }
+    const stamp = asOfStamp.trim();
+    if (!stamp) {
+      setAsOfSnapshot(null);
+      return;
+    }
+    const controller = new AbortController();
+    let cancelled = false;
+    setTemporalBusy(true);
+    setTemporalError(null);
+    const knownAt = temporalAxis === "known" ? stamp : undefined;
+    const validAt = stamp;
+    void client
+      .graphAsOf(caseId, {
+        validAt,
+        knownAt,
+        signal: controller.signal,
+      })
+      .then((snapshot) => {
+        if (!cancelled) {
+          setAsOfSnapshot(snapshot);
+          setFitToken((value) => value + 1);
+        }
+      })
+      .catch((err: unknown) => {
+        if (cancelled || controller.signal.aborted) {
+          return;
+        }
+        setAsOfSnapshot(null);
+        setTemporalError(err instanceof Error ? err.message : "As-of snapshot failed");
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setTemporalBusy(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [asOfStamp, caseId, client, temporalAxis, timeTravelEnabled, timeTravelPanel]);
+
+  useEffect(() => {
+    if (!timeTravelEnabled || timeTravelPanel !== "diff") {
+      return;
+    }
+    const from = diffFrom.trim();
+    const to = diffTo.trim();
+    if (!from || !to) {
+      setTemporalDiff(null);
+      return;
+    }
+    const controller = new AbortController();
+    let cancelled = false;
+    setTemporalBusy(true);
+    setTemporalError(null);
+    const axis: TemporalAxisQuery = temporalAxis === "known" ? "known" : "valid";
+    void client
+      .graphDiff(caseId, from, to, {
+        axis,
+        signal: controller.signal,
+      })
+      .then((report) => {
+        if (!cancelled) {
+          setTemporalDiff(report);
+          setFitToken((value) => value + 1);
+        }
+      })
+      .catch((err: unknown) => {
+        if (cancelled || controller.signal.aborted) {
+          return;
+        }
+        setTemporalDiff(null);
+        setTemporalError(err instanceof Error ? err.message : "As-of diff failed");
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setTemporalBusy(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [caseId, client, diffFrom, diffTo, temporalAxis, timeTravelEnabled, timeTravelPanel]);
+
+  const temporalMerge = useMemo(
+    () =>
+      mergeTemporalGraph({
+        mode: workbenchMode,
+        liveEntities: entities,
+        liveRelationships: relationships,
+        asOf: asOfSnapshot,
+        diff: temporalDiff,
+      }),
+    [asOfSnapshot, entities, relationships, temporalDiff, workbenchMode],
+  );
+
+  const resetTimeTravelToLive = useCallback(() => {
+    setTimeTravelEnabled(false);
+    setAsOfSnapshot(null);
+    setTemporalDiff(null);
+    setTemporalError(null);
+    setFitToken((value) => value + 1);
+  }, []);
 
   const entityById = useMemo(() => {
     const map = new Map<string, Entity>();
@@ -201,6 +369,20 @@ export function GraphWorkbench({
   const bridgeSets = useMemo(() => bridgeHighlight(bridges), [bridges]);
 
   const canvasNodes: CanvasNode[] = useMemo(() => {
+    if (timeTravelEnabled) {
+      return temporalMerge.nodes
+        .filter((node) => {
+          if (communityFilter === null) {
+            return true;
+          }
+          return communityMap.get(node.entity.id) === communityFilter;
+        })
+        .map((node) => ({
+          entity: node.entity,
+          communityId: communityMap.get(node.entity.id) ?? null,
+          temporalStatus: node.status,
+        }));
+    }
     if (focusMode && neighborhood) {
       const next: CanvasNode[] = [];
       for (const node of neighborhood.nodes) {
@@ -233,10 +415,27 @@ export function GraphWorkbench({
         entity,
         communityId: communityMap.get(entity.id) ?? null,
       }));
-  }, [communityFilter, communityMap, entities, entityById, focusMode, neighborhood]);
+  }, [
+    communityFilter,
+    communityMap,
+    entities,
+    entityById,
+    focusMode,
+    neighborhood,
+    temporalMerge.nodes,
+    timeTravelEnabled,
+  ]);
 
   const canvasEdges: CanvasEdge[] = useMemo(() => {
     const nodeIds = new Set(canvasNodes.map((node) => node.entity.id));
+    if (timeTravelEnabled) {
+      return temporalMerge.edges
+        .filter((edge) => nodeIds.has(edge.relationship.from_id) && nodeIds.has(edge.relationship.to_id))
+        .map((edge) => ({
+          relationship: edge.relationship,
+          temporalStatus: edge.status,
+        }));
+    }
     if (focusMode && neighborhood) {
       const edgeIds = new Set(neighborhood.edges.map((edge) => edge.id));
       return relationships
@@ -247,7 +446,14 @@ export function GraphWorkbench({
     return relationships
       .filter((rel) => nodeIds.has(rel.from_id) && nodeIds.has(rel.to_id))
       .map((relationship) => ({ relationship }));
-  }, [canvasNodes, focusMode, neighborhood, relationships]);
+  }, [
+    canvasNodes,
+    focusMode,
+    neighborhood,
+    relationships,
+    temporalMerge.edges,
+    timeTravelEnabled,
+  ]);
 
   const selectedSuggestedLead = useMemo((): PredictedLink | null => {
     if (!selectedSuggestedKey || !predictReport) {
@@ -629,6 +835,28 @@ export function GraphWorkbench({
 
           <div className="mx-1 h-4 w-px" style={{ background: "var(--border)" }} />
 
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-[3px] border px-2 py-1 text-[11px]"
+            style={{
+              borderColor: timeTravelEnabled ? "var(--accent)" : "var(--border)",
+              background: timeTravelEnabled ? "var(--accent-soft)" : "var(--bg-2)",
+              color: timeTravelEnabled ? "var(--text)" : "var(--text-muted)",
+            }}
+            onClick={() => {
+              if (timeTravelEnabled) {
+                resetTimeTravelToLive();
+              } else {
+                setTimeTravelEnabled(true);
+              }
+            }}
+            data-testid="time-travel-toggle"
+            aria-pressed={timeTravelEnabled}
+          >
+            <Clock3 size={13} />
+            Time Travel
+          </button>
+
           {(
             [
               ["centrality", "Centrality"],
@@ -666,6 +894,171 @@ export function GraphWorkbench({
             </span>
           </div>
         </div>
+
+        {timeTravelEnabled && (
+          <div
+            className="border-b px-3 py-2"
+            style={{
+              borderColor: "var(--border)",
+              background:
+                "linear-gradient(90deg, color-mix(in srgb, var(--bg-1) 88%, #0b1220), color-mix(in srgb, var(--bg-2) 82%, #132033))",
+            }}
+            data-testid="time-travel-strip"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className="mono text-[10px] uppercase tracking-[0.16em]"
+                style={{ color: "var(--text-faint)" }}
+              >
+                Temporal
+              </span>
+              {(
+                [
+                  ["as-of", "As-Of Snapshot"],
+                  ["diff", "As-Of Diff"],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className="rounded-[3px] border px-2 py-1 text-[11px]"
+                  style={{
+                    borderColor: timeTravelPanel === mode ? "var(--accent)" : "var(--border)",
+                    background: timeTravelPanel === mode ? "var(--accent-soft)" : "var(--bg-2)",
+                    color: timeTravelPanel === mode ? "var(--text)" : "var(--text-muted)",
+                  }}
+                  onClick={() => setTimeTravelPanel(mode)}
+                  data-testid={`time-travel-mode-${mode}`}
+                >
+                  {label}
+                </button>
+              ))}
+              <label
+                className="flex items-center gap-1 text-[11px]"
+                style={{ color: "var(--text-muted)" }}
+              >
+                Axis
+                <select
+                  className="rounded-[3px] border bg-transparent px-1.5 py-1 text-[11px]"
+                  style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+                  value={temporalAxis}
+                  onChange={(event) =>
+                    setTemporalAxis(event.target.value === "known" ? "known" : "valid")
+                  }
+                  data-testid="time-travel-axis"
+                >
+                  <option value="valid">Valid time</option>
+                  <option value="known">Known time</option>
+                </select>
+              </label>
+              {timeTravelPanel === "diff" && temporalDiff && (
+                <span
+                  className="rounded-[3px] border px-2 py-1 mono text-[10px]"
+                  style={{
+                    borderColor: "var(--border)",
+                    background: "var(--bg-2)",
+                    color: "var(--text-muted)",
+                  }}
+                  data-testid="time-travel-delta-pill"
+                >
+                  {formatTemporalDeltaPill(temporalMerge.summary)}
+                </span>
+              )}
+              <button
+                type="button"
+                className="ml-auto rounded-[3px] border px-2 py-1 text-[11px]"
+                style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}
+                onClick={resetTimeTravelToLive}
+                data-testid="time-travel-reset"
+              >
+                Reset to Live
+              </button>
+            </div>
+
+            {timeTravelPanel === "as-of" && (
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                {timelineAnchors.length > 0 && (
+                  <label className="flex min-w-[220px] flex-1 items-center gap-2 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                    Scrub
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(timelineAnchors.length - 1, 0)}
+                      value={Math.min(scrubIndex, Math.max(timelineAnchors.length - 1, 0))}
+                      onChange={(event) => {
+                        const index = Number(event.target.value);
+                        setScrubIndex(index);
+                        const stamp = timelineAnchors[index];
+                        if (stamp) {
+                          setAsOfStamp(stamp);
+                        }
+                      }}
+                      className="w-full"
+                      data-testid="time-travel-scrubber"
+                    />
+                  </label>
+                )}
+                <label className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  ISO
+                  <input
+                    className="ml-2 w-[220px] rounded-[3px] border bg-transparent px-2 py-1 text-[11px] mono"
+                    style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+                    value={asOfStamp}
+                    onChange={(event) => setAsOfStamp(event.target.value)}
+                    placeholder="2024-06-01T00:00:00Z"
+                    data-testid="time-travel-asof-input"
+                  />
+                </label>
+              </div>
+            )}
+
+            {timeTravelPanel === "diff" && (
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <label className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  T1
+                  <input
+                    className="ml-2 w-[200px] rounded-[3px] border bg-transparent px-2 py-1 text-[11px] mono"
+                    style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+                    value={diffFrom}
+                    onChange={(event) => setDiffFrom(event.target.value)}
+                    placeholder="2024-01-01T00:00:00Z"
+                    data-testid="time-travel-diff-from"
+                  />
+                </label>
+                <label className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  T2
+                  <input
+                    className="ml-2 w-[200px] rounded-[3px] border bg-transparent px-2 py-1 text-[11px] mono"
+                    style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+                    value={diffTo}
+                    onChange={(event) => setDiffTo(event.target.value)}
+                    placeholder="2024-12-01T00:00:00Z"
+                    data-testid="time-travel-diff-to"
+                  />
+                </label>
+                <div
+                  className="flex items-center gap-3 text-[10px]"
+                  style={{ color: "var(--text-faint)" }}
+                  data-testid="time-travel-legend"
+                >
+                  <span style={{ color: GRAPH_COLORS.added }}>+ added</span>
+                  <span style={{ color: GRAPH_COLORS.removed }}>− removed</span>
+                  <span style={{ color: GRAPH_COLORS.retained }}>= unchanged</span>
+                </div>
+              </div>
+            )}
+
+            {(temporalBusy || temporalError) && (
+              <div
+                className="mt-2 text-[11px]"
+                style={{ color: temporalError ? "var(--danger)" : "var(--text-faint)" }}
+                data-testid="time-travel-status"
+              >
+                {temporalBusy ? "Loading temporal graph…" : temporalError}
+              </div>
+            )}
+          </div>
+        )}
 
         {(pathError || searchError) && (
           <div
@@ -713,9 +1106,10 @@ export function GraphWorkbench({
             showBridges={overlays.bridges}
             bridgeNodeIds={bridgeSets.nodeIds}
             bridgeEdgeIds={bridgeSets.edgeIds}
-            egoDiffActive={egoActive}
+            egoDiffActive={egoActive && !timeTravelEnabled}
             nodeEgoRole={(id) => egoDiffNodeRole(id, egoReport)}
             edgeEgoRole={(id) => egoDiffEdgeRole(id, egoReport)}
+            temporalActive={timeTravelEnabled && workbenchMode !== "live"}
             pinnedIds={pinnedIds}
             pinnedPositions={pinnedPositions}
             onSelectNode={onSelectEntity}
