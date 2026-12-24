@@ -12,6 +12,7 @@ pub mod admiralty;
 pub mod agent;
 pub mod artifact;
 pub mod assertion;
+pub mod assertion_conflicts;
 pub mod audit;
 pub mod audit_studio;
 pub mod batch;
@@ -94,6 +95,22 @@ pub use artifact::{Artifact, ArtifactKind};
 pub use assertion::{
     ConflictingAssertion, NewPropertyAssertion, PropertyAssertion, PropertyConflict,
     detect_property_conflicts,
+};
+pub use assertion_conflicts::{
+    AssertionConflictCandidate, AssertionConflictError, AssertionConflictGroup,
+    AssertionConflictKeyCount, AssertionConflictKind, AssertionConflictNatoCount,
+    AssertionConflictPlan, AssertionConflictProvenance, AssertionConflictProvenanceCount,
+    AssertionConflictRecommendedWinner, AssertionConflictResolveOperation,
+    AssertionConflictResolveRequest, AssertionConflictResolveSpec, AssertionConflictResolveView,
+    AssertionConflictSeverity, AssertionConflictStudioRequest, AssertionConflictStudioSpec,
+    AssertionConflictStudioView, AssertionConflictSummary, DEFAULT_ASSERTION_CONFLICT_LIMIT,
+    MAX_ASSERTION_CONFLICT_KEY_LEN, MAX_ASSERTION_CONFLICT_PAYLOAD_BYTES,
+    MAX_ASSERTION_CONFLICT_QUERY_LEN, MAX_ASSERTION_CONFLICT_RATIONALE_LEN,
+    MIN_ASSERTION_CONFLICT_LIMIT, PlannedAnalystAssertion, ValidatedAssertionConflictOperation,
+    assertion_conflict_studio_json_for_leak_check, build_assertion_conflict_studio,
+    enforce_assertion_conflict_payload_cap, mark_assertion_conflict_applied,
+    normalize_assertion_value, plan_assertion_conflict_resolve,
+    validate_assertion_conflict_resolve_request, validate_assertion_conflict_studio_spec,
 };
 pub use audit::{
     AUDIT_CHAIN_GENESIS, AuditEntry, AuditKind, AuditVerifyReport, hash_audit_entry,

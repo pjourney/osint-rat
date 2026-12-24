@@ -95,6 +95,10 @@ import type {
   RelationshipStudioQuery,
   RelationshipStudioView,
   EvidenceVaultQuery,
+  AssertionConflictResolveRequest,
+  AssertionConflictResolveView,
+  AssertionConflictStudioQuery,
+  AssertionConflictStudioView,
   EvidenceVaultView,
   BulkTriageRequest,
   BulkTriageView,
@@ -1612,6 +1616,68 @@ export class ApiClient {
     const suffix = params.toString();
     return this.getJson<EvidenceVaultView>(
       `/v1/investigations/${encodeURIComponent(id)}/evidence/studio${suffix ? `?${suffix}` : ""}`,
+      signal,
+    );
+  }
+
+  async getAssertionConflictStudio(
+    id: string,
+    query: AssertionConflictStudioQuery = {},
+    signal?: AbortSignal,
+  ): Promise<AssertionConflictStudioView> {
+    const params = new URLSearchParams();
+    if (query.as_of) {
+      params.set("as_of", query.as_of);
+    }
+    if (query.known_at) {
+      params.set("known_at", query.known_at);
+    }
+    if (query.severity) {
+      params.set("severity", query.severity);
+    }
+    if (query.conflict_kind) {
+      params.set("conflict_kind", query.conflict_kind);
+    }
+    if (query.entity_kind) {
+      params.set("entity_kind", query.entity_kind);
+    }
+    if (query.key) {
+      params.set("key", query.key);
+    }
+    if (query.provenance) {
+      params.set("provenance", query.provenance);
+    }
+    if (query.q) {
+      params.set("q", query.q);
+    }
+    if (query.include_resolved !== undefined) {
+      params.set("include_resolved", String(query.include_resolved));
+    }
+    if (query.limit !== undefined) {
+      params.set("limit", String(query.limit));
+    }
+    if (query.marking_ceiling) {
+      params.set("marking_ceiling", query.marking_ceiling);
+    }
+    if (query.max_marking) {
+      params.set("max_marking", query.max_marking);
+    }
+    const suffix = params.toString();
+    return this.getJson<AssertionConflictStudioView>(
+      `/v1/investigations/${encodeURIComponent(id)}/assertions/studio${suffix ? `?${suffix}` : ""}`,
+      signal,
+    );
+  }
+
+  async resolveAssertionConflict(
+    id: string,
+    body: AssertionConflictResolveRequest,
+    signal?: AbortSignal,
+  ): Promise<AssertionConflictResolveView> {
+    return this.sendJson<AssertionConflictResolveView>(
+      `/v1/investigations/${encodeURIComponent(id)}/assertions/resolve`,
+      "POST",
+      body,
       signal,
     );
   }

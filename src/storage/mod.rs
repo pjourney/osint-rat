@@ -6,6 +6,7 @@
 
 mod activity;
 mod apply;
+mod assertion_conflicts;
 mod assertions;
 mod audit;
 mod bulk_triage;
@@ -34,6 +35,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 pub use apply::{ApplyContext, ApplySummary};
+pub use assertion_conflicts::candidate_from_assertion as candidate_from_assertion_conflict;
 pub use evidence::{NewFinding, NewSourceRecord};
 pub use hypotheses::LinkHypothesisEvidence;
 pub use pages::NewPage;

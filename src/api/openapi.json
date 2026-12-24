@@ -559,6 +559,65 @@
         }
       }
     },
+    "/v1/investigations/{id}/assertions/studio": {
+      "get": {
+        "summary": "Property Assertions & Conflict Resolution Studio (read-only)",
+        "description": "Applies marking_ceiling (alias max_marking) redaction first, then optional as_of / known_at, and groups active bi-temporal property assertions by (entity_id, attribute_key). Detects conflicts when two or more distinct normalized values exist. Returns investigation KPIs, deterministic conflict groups, candidate assertion details, and an advisory-only recommended_winner that is never auto-applied. Filters and q search run after redaction so hidden assertions cannot be probed. severity accepts high,medium,low. conflict_kind accepts ai_vs_collected,multi_collected,analyst_vs_collected,multi_ai,mixed. provenance accepts collected,extracted,analyst,ai. q max 200 characters. limit default 200, allowed 1..=500. Unknown filters, oversized q, invalid RFC3339, or invalid marking returns 400. Unknown investigation or investigation marking above the ceiling returns 404 without revealing hidden objects. Never writes SQLite.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "severity", "in": "query", "schema": { "type": "string" } },
+          { "name": "conflict_kind", "in": "query", "schema": { "type": "string" } },
+          { "name": "entity_kind", "in": "query", "schema": { "type": "string" } },
+          { "name": "key", "in": "query", "schema": { "type": "string" } },
+          { "name": "provenance", "in": "query", "schema": { "type": "string" } },
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 200 } },
+          { "name": "include_resolved", "in": "query", "schema": { "type": "boolean" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 200 } },
+          { "name": "marking_ceiling", "in": "query", "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "AssertionConflictStudioView with KPIs and TLP-safe conflict groups" },
+          "400": { "description": "Invalid severity, conflict_kind, provenance, include_resolved, q, limit, marking, or timestamp" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or investigation above ceiling" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/assertions/resolve": {
+      "post": {
+        "summary": "Audited property assertion conflict resolution",
+        "description": "Mandatory dry_run boolean. Payload cap 32 KiB. confirm_winner inserts an ANL assertion confirming the chosen value with rationale and optionally closes valid_to on competing active assertions. retire_assertion sets valid_to=now. Never deletes or rewrites original COL/EXT/AI assertions and never relabels AI as COL. dry_run true computes the exact preview with zero DB mutations. dry_run false executes inside a SQLite transaction and appends a SHA-256 assertion_conflict_resolved audit event. Missing or above-ceiling investigation/entity/assertion returns generic 404.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["dry_run", "operation"],
+                "properties": {
+                  "dry_run": { "type": "boolean" },
+                  "operation": { "type": "object" },
+                  "marking_ceiling": { "type": "string" },
+                  "max_marking": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "AssertionConflictResolveView preview or applied result with optional audit_event_id" },
+          "400": { "description": "Oversized/malformed JSON, missing dry_run, empty rationale, or invalid operation" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation, investigation above ceiling, or entity/assertion not visible" }
+        }
+      }
+    },
     "/v1/investigations/{id}/evidence/studio": {
       "get": {
         "summary": "Evidence Vault & Forensic Artifact Explorer Studio (read-only)",

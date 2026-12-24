@@ -69,6 +69,8 @@ pub enum AuditKind {
     BlueprintApply,
     /// Audited multi-entity bulk triage batch (marking, tags, confidence, notes, watchlists).
     BulkTriage,
+    /// Human-reviewed property assertion conflict resolution.
+    AssertionConflictResolved,
 }
 
 impl AuditKind {
@@ -117,6 +119,7 @@ impl AuditKind {
             AuditKind::NotebookExport => "notebook_export",
             AuditKind::BlueprintApply => "blueprint_apply",
             AuditKind::BulkTriage => "bulk_triage",
+            AuditKind::AssertionConflictResolved => "assertion_conflict_resolved",
         }
     }
 
@@ -181,6 +184,9 @@ impl AuditKind {
                 Ok(AuditKind::BlueprintApply)
             }
             "bulk_triage" | "triage_batch" | "bulk_triage_batch" => Ok(AuditKind::BulkTriage),
+            "assertion_conflict_resolved" | "assertion_conflict" | "conflict_resolved" => {
+                Ok(AuditKind::AssertionConflictResolved)
+            }
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -230,6 +236,7 @@ impl AuditKind {
             AuditKind::NotebookExport => "notebook export",
             AuditKind::BlueprintApply => "blueprint apply",
             AuditKind::BulkTriage => "bulk triage",
+            AuditKind::AssertionConflictResolved => "assertion conflict resolved",
         }
     }
 }

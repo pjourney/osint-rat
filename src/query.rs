@@ -61,6 +61,12 @@ use crate::model::{
     snapshot_as_of, stricter_marking, suggest_resolutions, summarize_pivot_for_case,
     tlp_distribution, validate_batch_decide, validate_investigation_schema, verify_audit_chain,
 };
+pub use crate::model::{
+    AssertionConflictError, AssertionConflictResolveSpec, AssertionConflictResolveView,
+    AssertionConflictStudioSpec, AssertionConflictStudioView, build_assertion_conflict_studio,
+    mark_assertion_conflict_applied, plan_assertion_conflict_resolve,
+    validate_assertion_conflict_resolve_request, validate_assertion_conflict_studio_spec,
+};
 use crate::model::{BatchDecideOutcome, BatchDecideOutcomeStatus, BatchDecideReport};
 pub use crate::model::{
     BulkTriageCounts, BulkTriageError, BulkTriageFieldDiff, BulkTriageItemDiff,
@@ -1928,6 +1934,67 @@ pub fn evidence_vault_view(
 pub fn evidence_vault_error_is_not_found(error: &EvidenceVaultError) -> bool {
     error.is_not_found()
 }
+
+/// Read-only property assertion conflict studio. Never writes SQLite.
+///
+/// Applies marking-ceiling redaction before conflict detection, grouping, KPI
+/// aggregation, and `q` search so hidden assertions cannot leak.
+pub fn assertion_conflict_studio_view(
+    data: &InvestigationData,
+    spec: &AssertionConflictStudioSpec,
+    reference_time: crate::model::Timestamp,
+) -> Result<AssertionConflictStudioView, AssertionConflictError> {
+    crate::model::build_assertion_conflict_studio(data, spec, reference_time)
+}
+
+/// True when an assertion-conflict error should be mapped to HTTP 404.
+pub fn assertion_conflict_error_is_not_found(error: &AssertionConflictError) -> bool {
+    error.is_not_found()
+}
+
+/// Dry-run or audited apply of a human-reviewed assertion conflict resolution.
+pub fn apply_assertion_conflict_resolve(
+    store: &mut Store,
+    investigation_id: Uuid,
+    spec: &AssertionConflictResolveSpec,
+    reference_time: crate::model::Timestamp,
+) -> Result<AssertionConflictResolveView, AssertionConflictApplyError> {
+    let data = store
+        .load_investigation(investigation_id)
+        .map_err(AssertionConflictApplyError::Store)?;
+    let plan = plan_assertion_conflict_resolve(&data, spec, reference_time)
+        .map_err(AssertionConflictApplyError::Plan)?;
+    if spec.dry_run {
+        return Ok(plan.view);
+    }
+    let (audit, inserted) = store
+        .apply_assertion_conflict_plan(investigation_id, &plan)
+        .map_err(AssertionConflictApplyError::Store)?;
+    let candidate = inserted
+        .as_ref()
+        .map(crate::storage::candidate_from_assertion_conflict);
+    Ok(mark_assertion_conflict_applied(
+        plan.view, audit.id, candidate,
+    ))
+}
+
+/// Apply failure: planner 400/404 versus store internals.
+#[derive(Debug)]
+pub enum AssertionConflictApplyError {
+    Plan(AssertionConflictError),
+    Store(color_eyre::eyre::Report),
+}
+
+impl std::fmt::Display for AssertionConflictApplyError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AssertionConflictApplyError::Plan(error) => write!(formatter, "{error}"),
+            AssertionConflictApplyError::Store(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for AssertionConflictApplyError {}
 
 /// Dry-run or audited apply of a multi-entity bulk triage batch.
 pub fn apply_bulk_triage(
