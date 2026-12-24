@@ -113,6 +113,7 @@ const INSPECTOR_VIEWS: ReadonlySet<AppView> = new Set([
   "evidenceVault",
   "assertionConflicts",
   "releaseReadiness",
+  "caseCompare",
   "snapshots",
   "playbooks",
   "proposals",

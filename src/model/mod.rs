@@ -19,6 +19,7 @@ pub mod batch;
 pub mod blueprints;
 pub mod bulk_triage;
 pub mod case_archive_studio;
+pub mod case_compare;
 pub mod case_timeline;
 pub mod collaboration;
 pub mod collector_studio;
@@ -157,6 +158,14 @@ pub use case_archive_studio::{
     MAX_ARCHIVE_IMPORT_BYTES, ProvenanceBreakdown, STUDIO_ARCHIVE_FORMAT_VERSION,
     STUDIO_SCHEMA_VERSION, enforce_archive_payload_cap,
     payload_sha256_hex as archive_payload_sha256_hex, provenance_breakdown, tlp_distribution,
+};
+pub use case_compare::{
+    CaseCompareAttributeDiff, CaseCompareDiffKind, CaseCompareEntitySide, CaseCompareError,
+    CaseCompareExclusiveEntity, CaseCompareKindBreakdown, CaseCompareKpis, CaseCompareMatchMode,
+    CaseCompareMatchReason, CaseCompareMatchedPair, CaseCompareRequest, CaseCompareSharedEvidence,
+    CaseCompareSpec, CaseCompareView, DEFAULT_CASE_COMPARE_LIMIT, MAX_CASE_COMPARE_LIMIT,
+    MAX_CASE_COMPARE_QUERY_LEN, MIN_CASE_COMPARE_LIMIT, build_case_compare,
+    case_compare_json_for_leak_check, reject_self_comparison, validate_case_compare_spec,
 };
 pub use case_timeline::{
     CaseTimelineEvent, CaseTimelineOptions, CaseTimelineReport, DEFAULT_TIMELINE_LIMIT,

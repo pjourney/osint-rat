@@ -33,6 +33,7 @@ import { RelationshipStudio } from "../relationships";
 import { EvidenceVaultStudio } from "../evidenceVault";
 import { AssertionConflictsStudio } from "../assertionConflicts";
 import { ReleaseReadinessStudio } from "../releaseReadiness";
+import { CaseCompareStudio } from "../caseCompare";
 import { BlueprintsStudio } from "../blueprints";
 import { AuditStudio } from "../audit";
 import { LineageStudio } from "../lineage";
@@ -601,6 +602,21 @@ export function StudioCanvas(props: StudioCanvasProps) {
           knownAt={props.knownAt ?? ""}
           onOpenStudio={props.onChangeView}
           onOpenGovernanceTab={props.onOpenGovernanceTab}
+        />
+      )}
+      {investigation && view === "caseCompare" && (
+        <CaseCompareStudio
+          client={client}
+          caseId={investigation.id}
+          cases={cases}
+          caseMarking={caseMarking}
+          onSelectEntity={props.onSelectEntity}
+          onOpenDossier360={props.onOpenDossier360}
+          onOpenGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+          }}
+          onOpenBridge={() => props.onChangeView("intel")}
         />
       )}
       {investigation && view === "assertionConflicts" && (

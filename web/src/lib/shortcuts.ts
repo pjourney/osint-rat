@@ -42,6 +42,7 @@ export const NAV_CHORDS: Readonly<Record<string, AppView>> = {
   "9": "evidenceVault",
   "0": "assertionConflicts",
   "-": "releaseReadiness",
+  "=": "caseCompare",
 };
 
 export type ChordPrefix = "g";
@@ -138,6 +139,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: "g 9", description: "Evidence Vault & Forensic Artifact Explorer Studio" },
       { keys: "g 0", description: "Property Assertions & Conflict Resolution Studio" },
       { keys: "g -", description: "Case Executive Readiness & Release Gate Studio" },
+      { keys: "g =", description: "Cross-Case Investigation Diff & Overlap Comparison Studio" },
     ],
   },
   {

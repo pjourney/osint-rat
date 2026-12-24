@@ -27,11 +27,11 @@ use crate::model::{
     ArchiveImportPreview, AssertionConflictResolveRequest, AssertionConflictResolveView,
     AssertionConflictStudioRequest, AssertionConflictStudioView, AuditKind, AuditStudioOptions,
     AuditStudioView, BlueprintApplyReport, BlueprintApplyRequest, BlueprintStudioView,
-    BulkTriageRequest, BulkTriageView, CaseStudioView, CaseTimelineAxis, CaseTimelineOptions,
-    CoOccurrenceOptions, CollectorSnapshotFilter, CollectorStudioOptions, CollectorStudioView,
-    CompareEntitiesRequest, CompareEntitiesView, Confidence, CorroborationReport,
-    CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions, DEFAULT_BUCKET_SECS,
-    DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
+    BulkTriageRequest, BulkTriageView, CaseCompareRequest, CaseCompareView, CaseStudioView,
+    CaseTimelineAxis, CaseTimelineOptions, CoOccurrenceOptions, CollectorSnapshotFilter,
+    CollectorStudioOptions, CollectorStudioView, CompareEntitiesRequest, CompareEntitiesView,
+    Confidence, CorroborationReport, CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions,
+    DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
     DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES,
     DEFAULT_MIN_COMMON_NEIGHBORS, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
     DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, Dossier360Options,
@@ -72,11 +72,11 @@ use crate::model::{
     parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
     plan_stix_import, plan_structured_ingest, redact_investigation, snapshot_as_of,
     validate_assertion_conflict_resolve_request, validate_assertion_conflict_studio_spec,
-    validate_blueprint_apply_request, validate_bulk_triage_request, validate_compare_spec,
-    validate_evidence_vault_spec, validate_health_studio_spec, validate_investigation_schema,
-    validate_pathfinding_spec, validate_relationship_studio_spec, validate_release_readiness_spec,
-    validate_schema_definition, validate_stix21_bundle, validate_temporal_replay_spec,
-    validate_visual_query_spec,
+    validate_blueprint_apply_request, validate_bulk_triage_request, validate_case_compare_spec,
+    validate_compare_spec, validate_evidence_vault_spec, validate_health_studio_spec,
+    validate_investigation_schema, validate_pathfinding_spec, validate_relationship_studio_spec,
+    validate_release_readiness_spec, validate_schema_definition, validate_stix21_bundle,
+    validate_temporal_replay_spec, validate_visual_query_spec,
 };
 use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, apply_assertion_conflict_resolve,
@@ -85,19 +85,20 @@ use crate::query::{
     assertion_conflict_error_is_not_found, assertion_conflict_studio_view,
     audit_studio_error_is_not_found, audit_studio_view, batch_decide_proposals,
     blueprint_studio_view, bridges_view, build_custody_release_payload, build_dossier_export,
-    build_notebook_export, case_studio_view, case_timeline_view, centrality_view,
-    co_occurrence_view, collector_studio_view, common_neighbors_view, communities_view,
-    compare_entities_view, compare_error_is_not_found, components_view, custody_audit_view,
-    custody_release_preview_view, custody_signature_verify_view, cycles_view, decide_proposal,
-    delta_error_is_not_found, dossier_360_error_is_not_found, dossier_360_view,
-    dossier_preview_view, effective_view_marking, ego_diff_view, entity_merge_view,
-    entity_merge_views, evaluate_watches_view, evidence_vault_error_is_not_found,
-    evidence_vault_view, geo_studio_view, geo_view, graph_as_of_view, graph_temporal_diff_view,
-    graph_workbench_view, health_studio_error_is_not_found, health_studio_view,
-    lineage_studio_error_is_not_found, lineage_studio_view, link_predict_error_is_not_found,
-    list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
-    notebook_preview_view, object_explorer_view_for_ref, operations_overview_view,
-    parse_entity_seed, parse_notebook_document, pathfinding_error_is_not_found, pathfinding_view,
+    build_notebook_export, case_compare_error_is_not_found, case_compare_view, case_studio_view,
+    case_timeline_view, centrality_view, co_occurrence_view, collector_studio_view,
+    common_neighbors_view, communities_view, compare_entities_view, compare_error_is_not_found,
+    components_view, custody_audit_view, custody_release_preview_view,
+    custody_signature_verify_view, cycles_view, decide_proposal, delta_error_is_not_found,
+    dossier_360_error_is_not_found, dossier_360_view, dossier_preview_view, effective_view_marking,
+    ego_diff_view, entity_merge_view, entity_merge_views, evaluate_watches_view,
+    evidence_vault_error_is_not_found, evidence_vault_view, geo_studio_view, geo_view,
+    graph_as_of_view, graph_temporal_diff_view, graph_workbench_view,
+    health_studio_error_is_not_found, health_studio_view, lineage_studio_error_is_not_found,
+    lineage_studio_view, link_predict_error_is_not_found, list_collector_snapshots_view,
+    list_objects, motif_error_is_not_found, motifs_view, notebook_preview_view,
+    object_explorer_view_for_ref, operations_overview_view, parse_entity_seed,
+    parse_notebook_document, pathfinding_error_is_not_found, pathfinding_view,
     pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
     portfolio_matrix_error_is_bad_request, portfolio_matrix_view, proposal_studio_view,
     propose_actions, relationship_studio_error_is_not_found, relationship_studio_view,
@@ -393,6 +394,10 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/readiness/studio",
             get(release_readiness_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/compare-case/{other_id}/studio",
+            get(case_compare_handler),
         )
         .route(
             "/v1/investigations/{id}/graph/as-of",
@@ -2737,6 +2742,73 @@ async fn release_readiness_handler(
     match release_readiness_view(&data, &spec, reference_time) {
         Ok(view) => Ok(Json(view)),
         Err(error) if release_readiness_error_is_not_found(&error) => {
+            Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
+        }
+        Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct CaseCompareQuery {
+    marking_ceiling: Option<String>,
+    max_marking: Option<String>,
+    match_mode: Option<String>,
+    entity_kind: Option<String>,
+    q: Option<String>,
+    limit: Option<String>,
+}
+
+async fn case_compare_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, other_id)): Path<(String, String)>,
+    Query(query): Query<CaseCompareQuery>,
+) -> ApiResult<Json<CaseCompareView>> {
+    authorize(&headers, &state.token)?;
+    let request = CaseCompareRequest {
+        marking_ceiling: query.marking_ceiling,
+        max_marking: query.max_marking,
+        match_mode: query.match_mode,
+        entity_kind: query.entity_kind,
+        q: query.q,
+        limit: query.limit,
+    };
+    let spec = validate_case_compare_spec(&request).map_err(|error| {
+        if error.is_not_found() {
+            ApiError::not_found(color_eyre::eyre::eyre!(error))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!(error))
+        }
+    })?;
+    let store = state.store.lock().await;
+    let left = store
+        .require_investigation(&id)
+        .map_err(|_| ApiError::not_found(color_eyre::eyre::eyre!("investigation not found")))?;
+    let right = store
+        .require_investigation(&other_id)
+        .map_err(|_| ApiError::not_found(color_eyre::eyre::eyre!("investigation not found")))?;
+    if spec
+        .marking_ceiling
+        .is_some_and(|ceiling| left.marking.exceeds(ceiling) || right.marking.exceeds(ceiling))
+    {
+        return Err(ApiError::not_found(color_eyre::eyre::eyre!(
+            "investigation not found"
+        )));
+    }
+    if left.id == right.id {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "cannot compare an investigation with itself"
+        )));
+    }
+    let left_data = store
+        .load_investigation(left.id)
+        .map_err(ApiError::internal)?;
+    let right_data = store
+        .load_investigation(right.id)
+        .map_err(ApiError::internal)?;
+    match case_compare_view(&left_data, &right_data, &spec) {
+        Ok(view) => Ok(Json(view)),
+        Err(error) if case_compare_error_is_not_found(&error) => {
             Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
         }
         Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
@@ -15406,6 +15478,197 @@ mod tests {
         let missing_case = client
             .get(format!(
                 "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/readiness/studio"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing case");
+        assert_eq!(missing_case.status(), reqwest::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn case_compare_redacts_validates_and_404s_hidden_cases() {
+        let mut store = Store::open_in_memory().expect("store");
+        let left = store.create_investigation("Left Case", "").expect("left");
+        let right = store.create_investigation("Right Case", "").expect("right");
+        let hidden = store
+            .create_investigation("Hidden Red", "")
+            .expect("hidden");
+        store
+            .set_marking(left.id, Marking::TlpGreen)
+            .expect("left green");
+        store
+            .set_marking(right.id, Marking::TlpGreen)
+            .expect("right green");
+        store
+            .set_marking(hidden.id, Marking::TlpRed)
+            .expect("hidden red");
+        let left_context = ApplyContext {
+            investigation_id: left.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut left_batch = EvidenceBatch::new();
+        let left_key = left_batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        left_batch.entity(EntityKind::Domain, "shared.example", Some(left_key));
+        left_batch.entity(EntityKind::Domain, "left-only.example", Some(left_key));
+        let red = left_batch.entity(EntityKind::Domain, "secret-red.example", Some(left_key));
+        left_batch.annotate(&red, "marking", "tlp:red");
+        store
+            .apply_batch(left_context, &left_batch)
+            .expect("left apply");
+        let right_context = ApplyContext {
+            investigation_id: right.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut right_batch = EvidenceBatch::new();
+        let right_key = right_batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        right_batch.entity(EntityKind::Domain, "shared.example", Some(right_key));
+        right_batch.entity(EntityKind::Domain, "right-only.example", Some(right_key));
+        store
+            .apply_batch(right_context, &right_batch)
+            .expect("right apply");
+        let hidden_context = ApplyContext {
+            investigation_id: hidden.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut hidden_batch = EvidenceBatch::new();
+        let hidden_key =
+            hidden_batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        hidden_batch.entity(EntityKind::Domain, "hidden.example", Some(hidden_key));
+        store
+            .apply_batch(hidden_context, &hidden_batch)
+            .expect("hidden apply");
+        let left_id = left.id;
+        let right_id = right.id;
+        let hidden_id = hidden.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!(
+                "{base}/v1/investigations/{left_id}/compare-case/{right_id}/studio"
+            ))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let ok = client
+            .get(format!(
+                "{base}/v1/investigations/{left_id}/compare-case/{right_id}/studio?marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("ok");
+        assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let ok_bytes = ok.bytes().await.expect("bytes");
+        let ok_text = String::from_utf8_lossy(&ok_bytes);
+        assert!(!ok_text.contains("secret-red.example"));
+        let ok_body: serde_json::Value = serde_json::from_slice(&ok_bytes).expect("json");
+        assert_eq!(ok_body["passive_only"], true);
+        assert_eq!(ok_body["zero_writeback"], true);
+        assert_eq!(ok_body["tlp_enforced"], true);
+        assert_eq!(ok_body["kpis"]["shared_entity_count"], 1);
+        assert_eq!(ok_body["match_mode"], "normalized");
+
+        let hidden_search = client
+            .get(format!(
+                "{base}/v1/investigations/{left_id}/compare-case/{right_id}/studio?marking_ceiling=tlp:green&q=secret-red"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hidden search");
+        assert_eq!(hidden_search.status(), reqwest::StatusCode::OK);
+        let hidden_bytes = hidden_search.bytes().await.expect("hidden bytes");
+        let hidden_body: serde_json::Value =
+            serde_json::from_slice(&hidden_bytes).expect("hidden json");
+        assert_eq!(hidden_body["kpis"]["shared_entity_count"], 0);
+        assert_eq!(hidden_body["left_only"].as_array().map(Vec::len), Some(0));
+
+        let self_compare = client
+            .get(format!(
+                "{base}/v1/investigations/{left_id}/compare-case/{left_id}/studio"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("self");
+        assert_eq!(self_compare.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_mode = client
+            .get(format!(
+                "{base}/v1/investigations/{left_id}/compare-case/{right_id}/studio?match_mode=fuzzy"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad mode");
+        assert_eq!(bad_mode.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_kind = client
+            .get(format!(
+                "{base}/v1/investigations/{left_id}/compare-case/{right_id}/studio?entity_kind=not-a-kind"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad kind");
+        assert_eq!(bad_kind.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_limit = client
+            .get(format!(
+                "{base}/v1/investigations/{left_id}/compare-case/{right_id}/studio?limit=0"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad limit");
+        assert_eq!(bad_limit.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let hidden_right = client
+            .get(format!(
+                "{base}/v1/investigations/{left_id}/compare-case/{hidden_id}/studio?marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hidden right");
+        assert_eq!(hidden_right.status(), reqwest::StatusCode::NOT_FOUND);
+        let hidden_text = hidden_right.text().await.expect("hidden text");
+        assert!(!hidden_text.contains("Hidden Red"));
+        assert!(!hidden_text.contains("hidden.example"));
+
+        let hidden_left = client
+            .get(format!(
+                "{base}/v1/investigations/{hidden_id}/compare-case/{right_id}/studio?marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hidden left");
+        assert_eq!(hidden_left.status(), reqwest::StatusCode::NOT_FOUND);
+        let hidden_left_text = hidden_left.text().await.expect("hidden left text");
+        assert!(!hidden_left_text.contains("Hidden Red"));
+        assert!(!hidden_left_text.contains("hidden.example"));
+
+        let hidden_self = client
+            .get(format!(
+                "{base}/v1/investigations/{hidden_id}/compare-case/{hidden_id}/studio?marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hidden self");
+        assert_eq!(hidden_self.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let missing_case = client
+            .get(format!(
+                "{base}/v1/investigations/{left_id}/compare-case/00000000-0000-0000-0000-000000000099/studio"
             ))
             .header("Authorization", "Bearer secret-token")
             .send()

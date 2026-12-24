@@ -75,6 +75,10 @@ pub use crate::model::{
     validate_bulk_triage_request,
 };
 pub use crate::model::{
+    CaseCompareError, CaseCompareSpec, CaseCompareView, build_case_compare, reject_self_comparison,
+    validate_case_compare_spec,
+};
+pub use crate::model::{
     EvidenceVaultError, EvidenceVaultSpec, EvidenceVaultView, build_evidence_vault,
     validate_evidence_vault_spec,
 };
@@ -1966,6 +1970,23 @@ pub fn release_readiness_view(
 
 /// True when a release-readiness error should be mapped to HTTP 404.
 pub fn release_readiness_error_is_not_found(error: &crate::model::ReleaseReadinessError) -> bool {
+    error.is_not_found()
+}
+
+/// Read-only cross-case investigation diff and overlap comparison. Never writes SQLite.
+///
+/// Applies marking-ceiling redaction to **both** investigations before matching,
+/// overlap scoring, attribute diffing, KPI computation, or `q` filtering.
+pub fn case_compare_view(
+    left: &InvestigationData,
+    right: &InvestigationData,
+    spec: &crate::model::CaseCompareSpec,
+) -> Result<crate::model::CaseCompareView, crate::model::CaseCompareError> {
+    crate::model::build_case_compare(left, right, spec)
+}
+
+/// True when a case-compare error should be mapped to HTTP 404.
+pub fn case_compare_error_is_not_found(error: &crate::model::CaseCompareError) -> bool {
     error.is_not_found()
 }
 
