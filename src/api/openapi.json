@@ -752,8 +752,12 @@
           }
         },
         "responses": {
-          "200": { "description": "Matching entities" },
-          "400": { "description": "Parse or validation error" },
+          "200": {
+            "description": "Matching entities (`matches`: array of OqlMatch with entity_id, kind, value, label, degree, created_at). Passive-only; never probes the network or mutates the case."
+          },
+          "400": {
+            "description": "Bad OQL syntax, invalid max_marking, invalid as_of/known_at (RFC3339), or known_at without as_of"
+          },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation" }
         }
@@ -814,8 +818,12 @@
           { "name": "max_marking", "in": "query", "required": false, "schema": { "type": "string" } }
         ],
         "responses": {
-          "200": { "description": "View plus matches" },
-          "400": { "description": "Parse or validation error" },
+          "200": {
+            "description": "SavedView plus matches. Caller max_marking is intersected with the view default via stricter_marking (cannot widen)."
+          },
+          "400": {
+            "description": "Invalid max_marking, invalid as_of/known_at (RFC3339), or known_at without as_of"
+          },
           "401": { "description": "Unauthorized" },
           "404": { "description": "Unknown investigation or view" }
         }

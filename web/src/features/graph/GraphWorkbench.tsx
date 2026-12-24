@@ -58,6 +58,7 @@ import {
   egoDiffSummary,
   emptyHighlight,
   motifHighlight,
+  oqlMatchHighlight,
   pathHighlight,
   predicateChain,
   suggestedLinkHighlight,
@@ -107,6 +108,9 @@ type Props = {
   onEgoDiffRequestConsumed: () => void;
   searchAroundRequest: { entityId: string } | null;
   onSearchAroundRequestConsumed: () => void;
+  /** Highlight OQL match entity ids and focus the first (from OQL Studio). */
+  oqlHighlightRequest?: { entityIds: string[] } | null;
+  onOqlHighlightRequestConsumed?: () => void;
   externalOverlayToggle: keyof OverlayFlags | null;
   onExternalOverlayToggleConsumed: () => void;
   fitRequestToken: number;
@@ -139,6 +143,8 @@ export function GraphWorkbench({
   onEgoDiffRequestConsumed,
   searchAroundRequest,
   onSearchAroundRequestConsumed,
+  oqlHighlightRequest = null,
+  onOqlHighlightRequestConsumed,
   externalOverlayToggle,
   onExternalOverlayToggleConsumed,
   fitRequestToken,
@@ -602,6 +608,8 @@ export function GraphWorkbench({
     );
   }, [predictReport, selectedSuggestedKey]);
 
+  const [oqlHighlightIds, setOqlHighlightIds] = useState<string[] | null>(null);
+
   const highlight = useMemo(() => {
     if (selectedSuggestedLead) {
       return suggestedLinkHighlight(selectedSuggestedLead);
@@ -612,8 +620,11 @@ export function GraphWorkbench({
     if (pathReport?.paths.length) {
       return pathHighlight(pathReport.paths, 0);
     }
+    if (oqlHighlightIds && oqlHighlightIds.length > 0) {
+      return oqlMatchHighlight(oqlHighlightIds);
+    }
     return emptyHighlight();
-  }, [pathReport, selectedMotif, selectedSuggestedLead]);
+  }, [oqlHighlightIds, pathReport, selectedMotif, selectedSuggestedLead]);
 
   const suggestedCanvasEdges = useMemo(() => {
     if (!overlays.suggestedLinks || !predictReport) {
@@ -894,10 +905,29 @@ export function GraphWorkbench({
     if (!searchAroundRequest) {
       return;
     }
+    setOqlHighlightIds(null);
     setAnchorId(searchAroundRequest.entityId);
     void runSearchAround(searchAroundRequest.entityId);
     onSearchAroundRequestConsumed();
   }, [onSearchAroundRequestConsumed, runSearchAround, searchAroundRequest]);
+
+  useEffect(() => {
+    if (!oqlHighlightRequest || oqlHighlightRequest.entityIds.length === 0) {
+      return;
+    }
+    const ids = [...oqlHighlightRequest.entityIds];
+    setOqlHighlightIds(ids);
+    setFocusMode(false);
+    setNeighborhood(null);
+    setSelectedMotif(null);
+    setPathReport(null);
+    const focusId = ids[0];
+    if (focusId) {
+      onSelectEntity(focusId);
+    }
+    setFitToken((value) => value + 1);
+    onOqlHighlightRequestConsumed?.();
+  }, [oqlHighlightRequest, onOqlHighlightRequestConsumed, onSelectEntity]);
 
   useEffect(() => {
     if (!egoDiffRequest) {

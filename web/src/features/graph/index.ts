@@ -8,6 +8,7 @@ export {
   bridgeHighlight,
   egoDiffSummary,
   suggestedLinkHighlight,
+  oqlMatchHighlight,
   toggleOverlay,
 } from "./state";
 export type { OverlayFlags } from "./state";

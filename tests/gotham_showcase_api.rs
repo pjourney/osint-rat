@@ -270,6 +270,185 @@ async fn gotham_showcase_ui_api_smoke_suite() {
         "{graph_diff}"
     );
 
+    // Interactive OQL Studio backend: deterministic execution, max_marking filter, SavedView CRUD.
+    let oql_ok = client
+        .post(format!("{base}/v1/investigations/{case}/oql"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            serde_json::json!({
+                "query": "kind = domain ORDER BY label ASC LIMIT 25"
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .expect("oql");
+    assert_eq!(oql_ok.status(), reqwest::StatusCode::OK);
+    let oql_body: serde_json::Value =
+        serde_json::from_slice(&oql_ok.bytes().await.expect("bytes")).expect("json");
+    let oql_matches = oql_body["matches"].as_array().expect("oql matches array");
+    assert!(
+        !oql_matches.is_empty(),
+        "showcase should yield domain OQL matches: {oql_body}"
+    );
+    assert!(
+        oql_matches.iter().all(|item| item["kind"] == "domain"),
+        "OQL kind filter must be deterministic: {oql_body}"
+    );
+
+    let oql_bad_syntax = client
+        .post(format!("{base}/v1/investigations/{case}/oql"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(serde_json::json!({ "query": "kind = domian" }).to_string())
+        .send()
+        .await
+        .expect("oql bad syntax");
+    assert_eq!(oql_bad_syntax.status(), reqwest::StatusCode::BAD_REQUEST);
+
+    let oql_bad_marking = client
+        .post(format!("{base}/v1/investigations/{case}/oql"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            serde_json::json!({
+                "query": "degree >= 0 LIMIT 5",
+                "max_marking": "tlp:purple"
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .expect("oql bad marking");
+    assert_eq!(oql_bad_marking.status(), reqwest::StatusCode::BAD_REQUEST);
+
+    let oql_bad_as_of = client
+        .post(format!("{base}/v1/investigations/{case}/oql"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            serde_json::json!({
+                "query": "degree >= 0 LIMIT 5",
+                "as_of": "not-a-timestamp"
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .expect("oql bad as_of");
+    assert_eq!(oql_bad_as_of.status(), reqwest::StatusCode::BAD_REQUEST);
+
+    let oql_open = client
+        .post(format!("{base}/v1/investigations/{case}/oql"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            serde_json::json!({
+                "query": "degree >= 0 LIMIT 200"
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .expect("oql open");
+    assert_eq!(oql_open.status(), reqwest::StatusCode::OK);
+    let oql_open_body: serde_json::Value =
+        serde_json::from_slice(&oql_open.bytes().await.expect("bytes")).expect("json");
+    let open_matches = oql_open_body["matches"].as_array().expect("open matches");
+
+    let oql_ceiling = client
+        .post(format!("{base}/v1/investigations/{case}/oql"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            serde_json::json!({
+                "query": "degree >= 0 LIMIT 200",
+                "max_marking": "tlp:clear"
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .expect("oql ceiling");
+    assert_eq!(oql_ceiling.status(), reqwest::StatusCode::OK);
+    let oql_ceiling_body: serde_json::Value =
+        serde_json::from_slice(&oql_ceiling.bytes().await.expect("bytes")).expect("json");
+    let ceiling_matches = oql_ceiling_body["matches"]
+        .as_array()
+        .expect("ceiling matches");
+    assert!(
+        ceiling_matches.len() <= open_matches.len(),
+        "max_marking redaction must not invent matches: open={} ceiling={}",
+        open_matches.len(),
+        ceiling_matches.len()
+    );
+
+    let save_view = client
+        .post(format!("{base}/v1/investigations/{case}/views"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            serde_json::json!({
+                "name": "gotham-oql-domains",
+                "description": "Showcase OQL Studio saved view",
+                "query": "kind = domain LIMIT 25",
+                "default_max_marking": "tlp:green"
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .expect("save view");
+    assert_eq!(save_view.status(), reqwest::StatusCode::OK);
+    let saved: serde_json::Value =
+        serde_json::from_slice(&save_view.bytes().await.expect("bytes")).expect("json");
+    assert_eq!(saved["name"], "gotham-oql-domains");
+    assert_eq!(saved["query"], "kind = domain LIMIT 25");
+
+    let (status, listed_views) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/views"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(
+        listed_views["views"]
+            .as_array()
+            .expect("views")
+            .iter()
+            .any(|view| view["name"] == "gotham-oql-domains"),
+        "saved view must list: {listed_views}"
+    );
+
+    let (status, run_view) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/views/gotham-oql-domains/run"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK);
+    assert!(
+        !run_view["matches"]
+            .as_array()
+            .expect("run matches")
+            .is_empty(),
+        "run saved view: {run_view}"
+    );
+
+    let delete_view = client
+        .delete(format!(
+            "{base}/v1/investigations/{case}/views/gotham-oql-domains"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .send()
+        .await
+        .expect("delete view");
+    assert_eq!(delete_view.status(), reqwest::StatusCode::OK);
+
     let (status, matrix) = get_json(
         &client,
         &base,
