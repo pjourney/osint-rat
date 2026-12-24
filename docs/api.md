@@ -47,6 +47,8 @@ token = ""
 | `GET` | `/v1/investigations/{id}/graph/bridges?as_of=…` | Bridges and articulation points |
 | `GET` | `/v1/investigations/{id}/graph/centrality?top=&directed=&as_of=&known_at=&max_marking=` | PageRank, betweenness, k-core (optional marking ceiling) |
 | `GET` | `/v1/investigations/{id}/graph/communities?min_size=&as_of=&known_at=&max_marking=` | Deterministic Label Propagation communities + modularity |
+| `GET` | `/v1/investigations/{id}/analytics/pattern-of-life?entity_id=&tz_offset_minutes=&bucket_secs=&z_threshold=&as_of=&max_marking=` | Cadence / quiet gaps / burst anomalies. `bucket_secs=0`, bad `tz_offset_minutes`, or non-positive/NaN `z_threshold` → **400** |
+| `GET` | `/v1/investigations/{id}/analytics/co-occurrence?window_secs=&min_count=&limit=&as_of=&max_marking=` | Temporal co-occurrence pairs (analytical lead only; never auto-links). `window_secs=0` → **400** |
 | `GET` | `/v1/investigations/{id}/graph/diff?from=…&to=…&known_at=…` | Bi-temporal graph/property diff |
 | `GET` | `/v1/investigations/{id}/diff?from=…&to=…` or `?base_source=…&head_source=…` or `?collector=dns&latest=true` (+ optional `max_marking`) | Passive collector snapshot delta (`SnapshotDelta`). Invalid mode mix → **400**; unknown case/source → **404** |
 | `GET` | `/v1/investigations/{id}/hypotheses` | Competing hypotheses |

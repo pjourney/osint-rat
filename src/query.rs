@@ -8,16 +8,18 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::model::{
-    AgentAction, BridgesReport, CentralityReport, CentralitySort, CommonNeighborsReport,
-    CommunityReport, ComponentsReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
-    DeltaError, EntityKind, InvestigationData, Marking, MatchEvidence, ObjectView, OqlEvalContext,
-    OqlMatch, PageRankParams, PathDirection, PivotLookupReport, PivotOptions, PivotReport,
+    AgentAction, BridgesReport, CentralityReport, CentralitySort, CoOccurrenceOptions,
+    CoOccurrenceReport, CommonNeighborsReport, CommunityReport, ComponentsReport, DEFAULT_MAX_HOPS,
+    DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES, DeltaError, EntityKind, InvestigationData, Marking,
+    MatchEvidence, ObjectView, OqlEvalContext, OqlMatch, PageRankParams, PathDirection,
+    PatternOfLifeOptions, PatternOfLifeReport, PivotLookupReport, PivotOptions, PivotReport,
     PropertyConflict, Proposal, RefKind, SearchAroundQuery, SearchAroundResult, SearchItemKind,
     ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalQuery, Timestamp, Workspace,
-    case_overlaps, centrality_report, common_neighbors, connected_components, cross_case_overlaps,
-    detect_communities, detect_property_conflicts, diff_snapshot, evaluate_oql,
-    find_bridges_and_articulations, parse_oql, pivot_lookup, redact_investigation, search_around,
-    shortest_paths, snapshot_as_of, stricter_marking, suggest_resolutions,
+    case_overlaps, centrality_report, co_occurrence_report, common_neighbors, connected_components,
+    cross_case_overlaps, detect_communities, detect_property_conflicts, diff_snapshot,
+    evaluate_oql, find_bridges_and_articulations, parse_oql, pattern_of_life_report, pivot_lookup,
+    redact_investigation, search_around, shortest_paths, snapshot_as_of, stricter_marking,
+    suggest_resolutions,
 };
 use crate::storage::{SearchOptions, SearchPage, Store};
 
@@ -385,6 +387,22 @@ pub fn communities_view(workspace: &Workspace, min_size: Option<usize>) -> Commu
         }
     }
     enrich_communities(workspace, report)
+}
+
+/// Pattern-of-life / cadence / burst report for a projected workspace.
+pub fn pattern_of_life_view(
+    workspace: &Workspace,
+    options: PatternOfLifeOptions,
+) -> Result<PatternOfLifeReport> {
+    pattern_of_life_report(&workspace.data, options).map_err(|error| eyre!("{error}"))
+}
+
+/// Temporal co-occurrence pairs for a projected workspace (analytical lead only).
+pub fn co_occurrence_view(
+    workspace: &Workspace,
+    options: CoOccurrenceOptions,
+) -> Result<CoOccurrenceReport> {
+    co_occurrence_report(&workspace.data, options).map_err(|error| eyre!("{error}"))
 }
 
 fn enrich_centrality(workspace: &Workspace, report: CentralityReport) -> CentralityReportView {

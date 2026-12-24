@@ -246,6 +246,61 @@ fn cooccur_huge_window_is_a_user_error() {
 }
 
 #[test]
+fn graph_pattern_of_life_and_co_occurrence_json() {
+    let (_dir, config, data) = sandbox();
+    import_demo(&config, &data);
+    let pol = run(
+        &config,
+        &data,
+        &["--json", "graph", "pattern-of-life", "Example Corp"],
+    );
+    assert!(pol.status.success(), "{}", stderr(&pol));
+    let pol_json: serde_json::Value = serde_json::from_str(&stdout(&pol)).expect("pol");
+    assert_eq!(pol_json["analytical_lead_only"], true);
+    assert!(pol_json["hour_of_day"].as_array().is_some(), "{pol_json}");
+    let bad_bucket = run(
+        &config,
+        &data,
+        &[
+            "graph",
+            "pattern-of-life",
+            "Example Corp",
+            "--bucket-secs",
+            "0",
+        ],
+    );
+    assert!(!bad_bucket.status.success());
+    let co = run(
+        &config,
+        &data,
+        &[
+            "--json",
+            "graph",
+            "co-occurrence",
+            "Example Corp",
+            "--min-count",
+            "1",
+        ],
+    );
+    assert!(co.status.success(), "{}", stderr(&co));
+    let co_json: serde_json::Value = serde_json::from_str(&stdout(&co)).expect("co");
+    assert_eq!(co_json["never_auto_link"], true);
+    assert_eq!(co_json["never_writes_store"], true);
+    let bad_window = run(
+        &config,
+        &data,
+        &[
+            "graph",
+            "co-occurrence",
+            "Example Corp",
+            "--window-secs",
+            "0",
+        ],
+    );
+    assert!(!bad_window.status.success());
+}
+
+#[test]
 fn config_json_returns_paths() {
     let (_dir, config, data) = sandbox();
     let output = run(&config, &data, &["--json", "config"]);

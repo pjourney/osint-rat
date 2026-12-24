@@ -412,7 +412,7 @@ pub enum Command {
         #[arg(long)]
         known_at: Option<String>,
     },
-    /// Graph intelligence: shortest paths, common neighbors, components, bridges.
+    /// Graph intelligence: paths, centrality, communities, pattern-of-life, co-occurrence.
     Graph {
         #[command(subcommand)]
         command: GraphCommand,
@@ -619,6 +619,57 @@ pub enum GraphCommand {
         /// Omit communities smaller than this size from the listing.
         #[arg(long)]
         min_size: Option<usize>,
+        /// Valid-time as-of (RFC3339).
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339).
+        #[arg(long)]
+        known_at: Option<String>,
+        /// Marking ceiling (`tlp-clear` … `tlp-red`); redacts before analysis.
+        #[arg(long)]
+        max_marking: Option<String>,
+    },
+    /// Cadence, quiet gaps, and burst / anomaly pattern-of-life report.
+    #[command(name = "pattern-of-life")]
+    PatternOfLife {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Restrict to one entity (`E-n`, UUID, value, or label).
+        #[arg(long)]
+        entity: Option<String>,
+        /// Local timezone offset in minutes from UTC (`-720`..=`840`; default 0).
+        #[arg(long)]
+        tz_offset: Option<i32>,
+        /// Burst bucket width in seconds (default 86400; reject 0).
+        #[arg(long)]
+        bucket_secs: Option<u64>,
+        /// Burst z-score threshold (default 2.0; must be finite and > 0).
+        #[arg(long)]
+        z_threshold: Option<f64>,
+        /// Valid-time as-of (RFC3339).
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Transaction-time ceiling (RFC3339).
+        #[arg(long)]
+        known_at: Option<String>,
+        /// Marking ceiling (`tlp-clear` … `tlp-red`); redacts before analysis.
+        #[arg(long)]
+        max_marking: Option<String>,
+    },
+    /// Temporal co-occurrence pairs (analytical lead only; never auto-links).
+    #[command(name = "co-occurrence")]
+    CoOccurrence {
+        /// Investigation name, UUID, or unique UUID prefix.
+        investigation: String,
+        /// Co-occurrence window in seconds (default 3600; reject 0).
+        #[arg(long)]
+        window_secs: Option<u64>,
+        /// Minimum co-occurrence count to include a pair (default 2).
+        #[arg(long)]
+        min_count: Option<usize>,
+        /// Maximum pairs to list (default 25).
+        #[arg(long)]
+        limit: Option<usize>,
         /// Valid-time as-of (RFC3339).
         #[arg(long)]
         as_of: Option<String>,
@@ -4698,6 +4749,44 @@ fn graph_command(cli: &Cli, command: &GraphCommand) -> Result<()> {
             known_at.as_deref(),
             max_marking.as_deref(),
         ),
+        GraphCommand::PatternOfLife {
+            investigation,
+            entity,
+            tz_offset,
+            bucket_secs,
+            z_threshold,
+            as_of,
+            known_at,
+            max_marking,
+        } => graph_pattern_of_life_command(
+            cli,
+            investigation,
+            entity.as_deref(),
+            *tz_offset,
+            *bucket_secs,
+            *z_threshold,
+            as_of.as_deref(),
+            known_at.as_deref(),
+            max_marking.as_deref(),
+        ),
+        GraphCommand::CoOccurrence {
+            investigation,
+            window_secs,
+            min_count,
+            limit,
+            as_of,
+            known_at,
+            max_marking,
+        } => graph_co_occurrence_command(
+            cli,
+            investigation,
+            *window_secs,
+            *min_count,
+            *limit,
+            as_of.as_deref(),
+            known_at.as_deref(),
+            max_marking.as_deref(),
+        ),
         GraphCommand::Diff {
             investigation,
             from,
@@ -5074,6 +5163,184 @@ fn graph_communities_command(
         );
     }
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn graph_pattern_of_life_command(
+    cli: &Cli,
+    query: &str,
+    entity: Option<&str>,
+    tz_offset: Option<i32>,
+    bucket_secs: Option<u64>,
+    z_threshold: Option<f64>,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+    max_marking: Option<&str>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let workspace = load_workspace_as_of_redacted(
+        &runtime.store,
+        investigation.id,
+        as_of,
+        known_at,
+        max_marking,
+    )?;
+    let entity_id = match entity {
+        Some(raw) => Some(crate::query::parse_entity_seed(&workspace, raw).map_err(user_err)?),
+        None => None,
+    };
+    let options = crate::model::PatternOfLifeOptions {
+        entity_id,
+        tz_offset_minutes: tz_offset.unwrap_or(0),
+        bucket_secs: bucket_secs.unwrap_or(crate::model::DEFAULT_BUCKET_SECS),
+        z_threshold: z_threshold.unwrap_or(crate::model::DEFAULT_Z_THRESHOLD),
+        gap_threshold_secs: None,
+    };
+    let report = crate::query::pattern_of_life_view(&workspace, options).map_err(user_err)?;
+    if cli.json {
+        return print_json(&report);
+    }
+    let entity_label = match report.entity_id {
+        Some(id) => workspace
+            .ref_of(id)
+            .map(|reference| reference.to_string())
+            .unwrap_or_else(|| id.to_string()),
+        None => "case".to_string(),
+    };
+    println!(
+        "PATTERN-OF-LIFE  scope={entity_label}  observations={}  tz_offset={}  entropy={:.3} bits",
+        report.observation_count, report.tz_offset_minutes, report.cadence_entropy_bits
+    );
+    println!("  hour  {}", sparkline_u64(&report.hour_of_day));
+    println!("  dow   {}  (Mon..Sun)", sparkline_u64(&report.day_of_week));
+    if !report.peak_hours.is_empty() {
+        let peaks: Vec<String> = report
+            .peak_hours
+            .iter()
+            .map(|hour| format!("{hour:02}h"))
+            .collect();
+        println!("  peak_hours  {}", peaks.join(","));
+    }
+    if !report.peak_days.is_empty() {
+        const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        let peaks: Vec<&str> = report
+            .peak_days
+            .iter()
+            .filter_map(|day| DAYS.get(*day as usize).copied())
+            .collect();
+        println!("  peak_days   {}", peaks.join(","));
+    }
+    if let Some(span) = report.active_span {
+        println!(
+            "  span  {} → {}  days={}  n={}",
+            span.first.to_rfc3339(),
+            span.last.to_rfc3339(),
+            span.active_days,
+            span.total_observations
+        );
+    }
+    if report.quiet_gaps.is_empty() {
+        println!("  quiet_gaps  (none)");
+    } else {
+        println!("  quiet_gaps  {}", report.quiet_gaps.len());
+        for gap in report.quiet_gaps.iter().take(8) {
+            println!(
+                "    {} → {}  ({}s)",
+                gap.start.to_rfc3339(),
+                gap.end.to_rfc3339(),
+                gap.duration_secs
+            );
+        }
+    }
+    if report.bursts.is_empty() {
+        println!("  bursts  (none)");
+    } else {
+        println!("  bursts  {}", report.bursts.len());
+        for burst in report.bursts.iter().take(8) {
+            println!(
+                "    {}  count={}  z={:.2}  mean={:.2}  entities={}",
+                burst.bucket_start.to_rfc3339(),
+                burst.count,
+                burst.z_score,
+                burst.baseline_mean,
+                burst.entity_ids.len()
+            );
+        }
+    }
+    println!("  note  analytical lead only; never writes the store");
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn graph_co_occurrence_command(
+    cli: &Cli,
+    query: &str,
+    window_secs: Option<u64>,
+    min_count: Option<usize>,
+    limit: Option<usize>,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+    max_marking: Option<&str>,
+) -> Result<()> {
+    let runtime = Runtime::load(cli)?;
+    let investigation = runtime.store.require_investigation(query)?;
+    let workspace = load_workspace_as_of_redacted(
+        &runtime.store,
+        investigation.id,
+        as_of,
+        known_at,
+        max_marking,
+    )?;
+    let options = crate::model::CoOccurrenceOptions {
+        window_secs: window_secs.unwrap_or(crate::model::DEFAULT_WINDOW_SECS),
+        min_co_occurrences: min_count.unwrap_or(crate::model::DEFAULT_MIN_CO_OCCURRENCES),
+        limit: limit.unwrap_or(crate::model::DEFAULT_CO_OCCURRENCE_LIMIT),
+    };
+    let report = crate::query::co_occurrence_view(&workspace, options).map_err(user_err)?;
+    if cli.json {
+        return print_json(&report);
+    }
+    println!(
+        "CO-OCCURRENCE  window={}s  min_count={}  pairs={}  (analytical lead; never auto-links)",
+        report.window_secs, report.min_co_occurrences, report.pair_count
+    );
+    for pair in &report.pairs {
+        let left = workspace
+            .ref_of(pair.entity_a)
+            .map(|reference| reference.to_string())
+            .unwrap_or_else(|| pair.entity_a.to_string());
+        let right = workspace
+            .ref_of(pair.entity_b)
+            .map(|reference| reference.to_string())
+            .unwrap_or_else(|| pair.entity_b.to_string());
+        println!(
+            "  {left} ↔ {right}  co={}  a={}  b={}  jaccard={:.3}  minΔ={}s  {} → {}",
+            pair.co_occurrence_count,
+            pair.entity_a_count,
+            pair.entity_b_count,
+            pair.jaccard,
+            pair.min_delta_secs,
+            pair.first_co_occurrence.to_rfc3339(),
+            pair.last_co_occurrence.to_rfc3339()
+        );
+    }
+    Ok(())
+}
+
+fn sparkline_u64(counts: &[u64]) -> String {
+    const BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    let max = counts.iter().copied().max().unwrap_or(0);
+    if max == 0 {
+        return counts.iter().map(|_| BARS[0]).collect();
+    }
+    counts
+        .iter()
+        .map(|count| {
+            let index = ((*count as f64 / max as f64) * (BARS.len() - 1) as f64).round() as usize;
+            BARS[index.min(BARS.len() - 1)]
+        })
+        .collect()
 }
 
 fn graph_diff_command(
@@ -5927,6 +6194,60 @@ mod tests {
             Some(Command::Graph {
                 command: GraphCommand::Communities {
                     min_size: Some(2),
+                    ..
+                }
+            })
+        ));
+        let graph_pol = Cli::try_parse_from([
+            "os-int",
+            "graph",
+            "pattern-of-life",
+            "Case",
+            "--entity",
+            "E-1",
+            "--tz-offset",
+            "60",
+            "--bucket-secs",
+            "3600",
+            "--z-threshold",
+            "2.5",
+            "--max-marking",
+            "tlp-green",
+        ])
+        .expect("graph pattern-of-life");
+        assert!(matches!(
+            graph_pol.command,
+            Some(Command::Graph {
+                command: GraphCommand::PatternOfLife {
+                    entity: Some(ref entity),
+                    tz_offset: Some(60),
+                    bucket_secs: Some(3600),
+                    z_threshold: Some(z),
+                    max_marking: Some(ref marking),
+                    ..
+                }
+            }) if entity == "E-1" && (z - 2.5).abs() < f64::EPSILON && marking == "tlp-green"
+        ));
+        let graph_co = Cli::try_parse_from([
+            "os-int",
+            "graph",
+            "co-occurrence",
+            "Case",
+            "--window-secs",
+            "1800",
+            "--min-count",
+            "3",
+            "--limit",
+            "10",
+        ])
+        .expect("graph co-occurrence");
+        assert!(matches!(
+            graph_co.command,
+            Some(Command::Graph {
+                command: GraphCommand::CoOccurrence {
+                    window_secs: Some(1800),
+                    min_count: Some(3),
+                    limit: Some(10),
                     ..
                 }
             })
