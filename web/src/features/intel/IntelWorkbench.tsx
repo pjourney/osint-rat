@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ApiClient } from "../../api/client";
 import type { Entity, Marking, PivotReport } from "../../api/types";
 import { MarkingPill } from "../../components/MarkingPill";
+import { GraphAnalyticsStudio } from "../analytics";
 import {
   BridgeMatrixPanel,
   type BridgeJumpTarget,
@@ -21,7 +22,7 @@ type Props = {
   onOpenHypotheses?: () => void;
 };
 
-type IntelTab = "pattern" | "cooccur" | "predict" | "pivot" | "matrix";
+type IntelTab = "pattern" | "cooccur" | "predict" | "structure" | "pivot" | "matrix";
 
 const MARKING_OPTIONS: Marking[] = [
   "tlp:clear",
@@ -102,18 +103,20 @@ export function IntelWorkbench({
             Analytical leads only
           </div>
           <h1 className="text-[15px] font-semibold tracking-tight">
-            Pattern-of-Life, Link Discovery & Cross-Case Pivot
+            Pattern-of-Life, Structure & Cross-Case Pivot
           </h1>
           <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
-            Cadence, missing-edge leads, co-occurrence, and marking-ceiling pivot — never auto-links.
+            Cadence, structural analytics, missing-edge leads, and marking-ceiling pivot — never
+            auto-links.
           </p>
         </div>
-        <div className="flex gap-1" data-testid="intel-tabs">
+        <div className="flex flex-wrap gap-1" data-testid="intel-tabs">
           {(
             [
               ["pattern", "Pattern-of-Life"],
               ["cooccur", "Co-Occurrence"],
               ["predict", "Link Discovery"],
+              ["structure", "Network Analytics"],
               ["pivot", "Cross-Case Pivot"],
               ["matrix", "Bridge Matrix"],
             ] as Array<[IntelTab, string]>
@@ -166,6 +169,20 @@ export function IntelWorkbench({
               onSelectEntity={onSelectEntity}
               onHighlightInGraph={onHighlightInGraph}
               onOpenHypotheses={onOpenHypotheses}
+            />
+          </section>
+        )}
+
+        {tab === "structure" && (
+          <section data-testid="intel-structure-pane">
+            <GraphAnalyticsStudio
+              client={client}
+              caseId={caseId}
+              entities={entities}
+              caseMarking={caseMarking}
+              onSelectEntity={onSelectEntity}
+              onOpenInGraph={onOpenInGraph}
+              onHighlightInGraph={onHighlightInGraph}
             />
           </section>
         )}

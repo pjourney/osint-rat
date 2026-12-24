@@ -260,6 +260,108 @@ async fn gotham_showcase_ui_api_smoke_suite() {
         "{predict_bad_marking}"
     );
 
+    // Graph Structural Analytics Studio backends: centrality / communities / bridges /
+    // motifs / cycles / path honor max_marking and reject invalid ceilings.
+    let (status, centrality) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/graph/centrality?top=10&max_marking=tlp:amber"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{centrality}");
+    assert!(centrality["entities"].is_array(), "{centrality}");
+    assert!(
+        centrality["entity_count"].as_u64().is_some(),
+        "{centrality}"
+    );
+
+    let (status, communities) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/graph/communities?min_size=1&max_marking=tlp:amber"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{communities}");
+    assert!(communities["communities"].is_array(), "{communities}");
+
+    let (status, bridges) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/graph/bridges?max_marking=tlp:clear"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{bridges}");
+    assert!(bridges["bridges"].is_array(), "{bridges}");
+    assert!(bridges["articulation_points"].is_array(), "{bridges}");
+
+    let (status, motifs) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/graph/motifs?limit=10&max_marking=tlp:amber"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{motifs}");
+    assert!(motifs["triangles"].is_array(), "{motifs}");
+    assert!(motifs["stars"].is_array(), "{motifs}");
+
+    let (status, cycles) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/graph/cycles?limit=10&max_marking=tlp:amber"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{cycles}");
+    assert!(cycles["cycles"].is_array(), "{cycles}");
+
+    let seed_ref = centrality["entities"][0]["reference"]
+        .as_str()
+        .expect("centrality seed reference under amber ceiling");
+    let (status, path_ceiling) = get_json(
+        &client,
+        &base,
+        token,
+        &format!(
+            "/v1/investigations/{case}/graph/path?from={seed_ref}&to={seed_ref}&max_marking=tlp:amber"
+        ),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{path_ceiling}");
+    assert!(path_ceiling["paths"].is_array(), "{path_ceiling}");
+    assert_eq!(path_ceiling["paths"][0]["hops"], 0, "{path_ceiling}");
+
+    let (status, structure_bad_marking) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/graph/bridges?max_marking=not-a-marking"),
+    )
+    .await;
+    assert_eq!(
+        status,
+        reqwest::StatusCode::BAD_REQUEST,
+        "{structure_bad_marking}"
+    );
+
+    let (status, path_bad_marking) = get_json(
+        &client,
+        &base,
+        token,
+        &format!(
+            "/v1/investigations/{case}/graph/path?from={seed_ref}&to={seed_ref}&max_marking=purple"
+        ),
+    )
+    .await;
+    assert_eq!(
+        status,
+        reqwest::StatusCode::BAD_REQUEST,
+        "{path_bad_marking}"
+    );
+
     let (status, as_of) = get_json(
         &client,
         &base,

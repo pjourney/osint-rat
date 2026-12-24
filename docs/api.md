@@ -57,11 +57,11 @@ token = ""
 | `GET` | `/v1/investigations/{id}/entities/{entity_id}/conflicts` | Unresolved property conflicts (competing active values) |
 | `GET` | `/v1/investigations/{id}/search-around?seed=E-1&hops=2&as_of=…&known_at=…` | Search Around (optional bi-temporal as-of) |
 | `GET` | `/v1/investigations/{id}/search?q=example.com&kind=entity&limit=50&cursor=…` | Full-text search (FTS5) across entities, sources, findings, notes, events |
-| `GET` | `/v1/investigations/{id}/graph/path?from=E-1&to=E-2&directed=false&max_hops=8&max_paths=3&as_of=…` | Shortest simple paths |
-| `GET` | `/v1/investigations/{id}/graph/common?left=E-1&right=E-2&as_of=…` | Common neighbors (Jaccard, Adamic–Adar) |
+| `GET` | `/v1/investigations/{id}/graph/path?from=E-1&to=E-2&directed=false&max_hops=8&max_paths=3&as_of=…&max_marking=` | Shortest simple paths (optional TLP ceiling). Invalid `as_of` / `known_at` / `max_marking` → **400**; unknown entity or investigation → **404** |
+| `GET` | `/v1/investigations/{id}/graph/common?left=E-1&right=E-2&as_of=…&max_marking=` | Common neighbors (Jaccard, Adamic–Adar; optional TLP ceiling) |
 | `GET` | `/v1/investigations/{id}/graph/predict?entity_id=&min_common=&limit=&max_marking=&as_of=` | Deterministic missing-edge link prediction (Adamic–Adar / Jaccard / preferential attachment). Analytical lead only (`provenance: ANL`); response flags `analytical_lead_only` / `never_auto_link` / `never_writes_store`. Invalid `limit` / `min_common` / `max_marking` / timestamp → **400**; unknown entity or investigation → **404** |
-| `GET` | `/v1/investigations/{id}/graph/components?as_of=…` | Weakly connected components |
-| `GET` | `/v1/investigations/{id}/graph/bridges?as_of=…` | Bridges and articulation points |
+| `GET` | `/v1/investigations/{id}/graph/components?as_of=…&max_marking=` | Weakly connected components (optional TLP ceiling) |
+| `GET` | `/v1/investigations/{id}/graph/bridges?as_of=…&max_marking=` | Bridges and articulation points (optional TLP ceiling) |
 | `GET` | `/v1/investigations/{id}/graph/centrality?top=&directed=&as_of=&known_at=&max_marking=` | PageRank, betweenness, k-core (optional marking ceiling) |
 | `GET` | `/v1/investigations/{id}/graph/communities?min_size=&as_of=&known_at=&max_marking=` | Deterministic Label Propagation communities + modularity |
 | `GET` | `/v1/investigations/{id}/graph/motifs?min_star_degree=&min_shared_pivots=&limit=&as_of=&known_at=&max_marking=` | Triangles / stars / shared-pivot bicliques. Out-of-range bounds → **400** |
