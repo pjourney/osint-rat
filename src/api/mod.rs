@@ -23,7 +23,8 @@ use crate::config::{ApiConfig, Config, DEFAULT_API_BIND};
 use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
-    AchMatrix, AgentAction, Alert, AlertStatus, ArchiveExportPreview, ArchiveImportCommitReport,
+    AchMatrix, AchSensitivityRequest, AchSensitivityView, AchSimulateRequest, AchSimulateView,
+    AgentAction, Alert, AlertStatus, ArchiveExportPreview, ArchiveImportCommitReport,
     ArchiveImportPreview, AssertionConflictResolveRequest, AssertionConflictResolveView,
     AssertionConflictStudioRequest, AssertionConflictStudioView, AuditKind, AuditStudioOptions,
     AuditStudioView, BlueprintApplyReport, BlueprintApplyRequest, BlueprintStudioView,
@@ -62,15 +63,16 @@ use crate::model::{
     WatchEvaluationReport, WatchRule, WatchSeverity, WorkbenchAxis, WorkbenchLayoutsOptions,
     WorkbenchLayoutsView, WorkbenchRedactionSummary, Workspace, ach_matrix,
     analyze_corroboration_as_of, build_ingest_batch, build_stix_import_batch, build_stix_preview,
-    bundle_payload_text, enforce_assertion_conflict_payload_cap, enforce_blueprint_payload_cap,
-    enforce_bulk_triage_payload_cap, enforce_compare_payload_cap, enforce_notebook_payload_cap,
-    enforce_pathfinding_payload_cap, lock_stix_import_provenance, materialize_geo_studio_as_of,
-    parse_audit_studio_limit, parse_collector_studio_kind, parse_geo_studio_radius_km,
-    parse_ingest_provenance, parse_min_confidence, parse_provenance_csv,
-    parse_resolution_studio_entity_kind, parse_resolution_studio_min_score, parse_timeline_limit,
-    parse_tracks_csv, parse_views_studio_kind, parse_workbench_hops, parse_workbench_kinds,
-    parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
-    plan_stix_import, plan_structured_ingest, redact_investigation, snapshot_as_of,
+    bundle_payload_text, enforce_ach_simulate_payload_cap, enforce_assertion_conflict_payload_cap,
+    enforce_blueprint_payload_cap, enforce_bulk_triage_payload_cap, enforce_compare_payload_cap,
+    enforce_notebook_payload_cap, enforce_pathfinding_payload_cap, lock_stix_import_provenance,
+    materialize_geo_studio_as_of, parse_audit_studio_limit, parse_collector_studio_kind,
+    parse_geo_studio_radius_km, parse_ingest_provenance, parse_min_confidence,
+    parse_provenance_csv, parse_resolution_studio_entity_kind, parse_resolution_studio_min_score,
+    parse_timeline_limit, parse_tracks_csv, parse_views_studio_kind, parse_workbench_hops,
+    parse_workbench_kinds, parse_workbench_path_pair, parse_workbench_predicates,
+    parse_workbench_provenances, plan_stix_import, plan_structured_ingest, redact_investigation,
+    snapshot_as_of, validate_ach_sensitivity_spec, validate_ach_simulate_request,
     validate_assertion_conflict_resolve_request, validate_assertion_conflict_studio_spec,
     validate_blueprint_apply_request, validate_bulk_triage_request, validate_case_compare_spec,
     validate_compare_spec, validate_evidence_vault_spec, validate_health_studio_spec,
@@ -79,9 +81,10 @@ use crate::model::{
     validate_temporal_replay_spec, validate_visual_query_spec,
 };
 use crate::query::{
-    GraphAsOfView, GraphTemporalDiffView, SearchAroundView, apply_assertion_conflict_resolve,
-    apply_bulk_triage, apply_investigation_blueprint, archive_export_preview_view,
-    archive_import_commit_view, archive_import_preview_view, archive_studio_error_is_bad_request,
+    GraphAsOfView, GraphTemporalDiffView, SearchAroundView, ach_sensitivity_error_is_not_found,
+    ach_sensitivity_view, ach_simulate_view, apply_assertion_conflict_resolve, apply_bulk_triage,
+    apply_investigation_blueprint, archive_export_preview_view, archive_import_commit_view,
+    archive_import_preview_view, archive_studio_error_is_bad_request,
     assertion_conflict_error_is_not_found, assertion_conflict_studio_view,
     audit_studio_error_is_not_found, audit_studio_view, batch_decide_proposals,
     blueprint_studio_view, bridges_view, build_custody_release_payload, build_dossier_export,
@@ -436,6 +439,14 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/snapshots/delta",
             get(snapshots_diff_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/ach/sensitivity",
+            get(ach_sensitivity_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/ach/simulate",
+            post(ach_simulate_handler),
         )
         .route(
             "/v1/investigations/{id}/hypotheses",
@@ -3434,6 +3445,87 @@ async fn hypotheses_matrix_handler(
         &data.hypotheses,
         &data.hypothesis_evidence,
     )))
+}
+
+#[derive(Debug, Deserialize)]
+struct AchSensitivityQuery {
+    marking_ceiling: Option<String>,
+    max_marking: Option<String>,
+    nato_weighted: Option<String>,
+    q: Option<String>,
+}
+
+async fn ach_sensitivity_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<AchSensitivityQuery>,
+) -> ApiResult<Json<AchSensitivityView>> {
+    authorize(&headers, &state.token)?;
+    let request = AchSensitivityRequest {
+        marking_ceiling: query.marking_ceiling,
+        max_marking: query.max_marking,
+        nato_weighted: query.nato_weighted,
+        q: query.q,
+    };
+    let spec = validate_ach_sensitivity_spec(&request).map_err(|error| {
+        if error.is_not_found() {
+            ApiError::not_found(color_eyre::eyre::eyre!(error))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!(error))
+        }
+    })?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(|_| ApiError::not_found(color_eyre::eyre::eyre!("investigation not found")))?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    match ach_sensitivity_view(&data, &spec) {
+        Ok(view) => Ok(Json(view)),
+        Err(error) if ach_sensitivity_error_is_not_found(&error) => {
+            Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
+        }
+        Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
+}
+
+async fn ach_simulate_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> ApiResult<Json<AchSimulateView>> {
+    authorize(&headers, &state.token)?;
+    enforce_ach_simulate_payload_cap(body.len())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let request: AchSimulateRequest = serde_json::from_slice(&body).map_err(|error| {
+        ApiError::bad_request(color_eyre::eyre::eyre!(
+            "malformed ach simulate JSON: {error}"
+        ))
+    })?;
+    let spec = validate_ach_simulate_request(&request).map_err(|error| {
+        if error.is_not_found() {
+            ApiError::not_found(color_eyre::eyre::eyre!(error))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!(error))
+        }
+    })?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(|_| ApiError::not_found(color_eyre::eyre::eyre!("investigation not found")))?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    match ach_simulate_view(&data, &spec) {
+        Ok(view) => Ok(Json(view)),
+        Err(error) if ach_sensitivity_error_is_not_found(&error) => {
+            Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
+        }
+        Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -15669,6 +15761,199 @@ mod tests {
         let missing_case = client
             .get(format!(
                 "{base}/v1/investigations/{left_id}/compare-case/00000000-0000-0000-0000-000000000099/studio"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing case");
+        assert_eq!(missing_case.status(), reqwest::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn ach_sensitivity_and_simulate_redact_validate_and_stay_read_only() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("ACH Sensitivity", "")
+            .expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark green");
+        let visible = store
+            .add_hypothesis(
+                investigation.id,
+                "Visible hypothesis",
+                "",
+                Marking::TlpGreen,
+                Provenance::Analyst,
+            )
+            .expect("visible hypothesis");
+        let rival = store
+            .add_hypothesis(
+                investigation.id,
+                "Rival hypothesis",
+                "",
+                Marking::TlpGreen,
+                Provenance::Analyst,
+            )
+            .expect("rival hypothesis");
+        let hidden = store
+            .add_hypothesis(
+                investigation.id,
+                "Secret hypothesis",
+                "",
+                Marking::TlpRed,
+                Provenance::Analyst,
+            )
+            .expect("hidden hypothesis");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "Visible DNS"));
+        store.apply_batch(context, &batch).expect("apply");
+        let loaded = store.load_investigation(investigation.id).expect("load");
+        let source_id = loaded.sources[0].id;
+        store
+            .score_hypothesis_evidence(
+                investigation.id,
+                LinkHypothesisEvidence {
+                    hypothesis_id: visible.id,
+                    evidence_kind: EvidenceKind::Source,
+                    evidence_id: source_id,
+                    stance: EvidenceStance::Supports,
+                    weight: EvidenceWeight::High,
+                    rationale: String::new(),
+                    provenance: Provenance::Analyst,
+                },
+            )
+            .expect("score visible");
+        store
+            .score_hypothesis_evidence(
+                investigation.id,
+                LinkHypothesisEvidence {
+                    hypothesis_id: rival.id,
+                    evidence_kind: EvidenceKind::Source,
+                    evidence_id: source_id,
+                    stance: EvidenceStance::Refutes,
+                    weight: EvidenceWeight::High,
+                    rationale: String::new(),
+                    provenance: Provenance::Analyst,
+                },
+            )
+            .expect("score rival");
+        store
+            .score_hypothesis_evidence(
+                investigation.id,
+                LinkHypothesisEvidence {
+                    hypothesis_id: hidden.id,
+                    evidence_kind: EvidenceKind::Source,
+                    evidence_id: source_id,
+                    stance: EvidenceStance::Supports,
+                    weight: EvidenceWeight::High,
+                    rationale: String::new(),
+                    provenance: Provenance::Analyst,
+                },
+            )
+            .expect("score hidden");
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/ach/sensitivity"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let ok = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/ach/sensitivity?marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("ok");
+        assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let ok_bytes = ok.bytes().await.expect("bytes");
+        let ok_text = String::from_utf8_lossy(&ok_bytes);
+        assert!(!ok_text.contains("Secret hypothesis"));
+        assert!(!ok_text.contains(&hidden.id.to_string()));
+        let ok_body: serde_json::Value = serde_json::from_slice(&ok_bytes).expect("json");
+        assert_eq!(ok_body["passive_only"], true);
+        assert_eq!(ok_body["zero_writeback"], true);
+        assert_eq!(ok_body["tlp_enforced"], true);
+        assert_eq!(ok_body["stress_tests"].as_array().expect("stress").len(), 5);
+        assert!(ok_body["robustness_score"].as_u64().is_some());
+
+        let bad_bool = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/ach/sensitivity?nato_weighted=maybe"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad bool");
+        assert_eq!(bad_bool.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let above = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/ach/sensitivity?marking_ceiling=tlp:clear"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("above");
+        assert_eq!(above.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let simulate = client
+            .post(format!("{base}/v1/investigations/{id}/ach/simulate"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"marking_ceiling\":\"tlp:green\",\"excluded_evidence_ids\":[\"{source_id}\"],\"nato_weighted\":false}}"
+            ))
+            .send()
+            .await
+            .expect("simulate");
+        assert_eq!(simulate.status(), reqwest::StatusCode::OK);
+        let simulate_bytes = simulate.bytes().await.expect("simulate bytes");
+        let simulate_body: serde_json::Value =
+            serde_json::from_slice(&simulate_bytes).expect("simulate json");
+        assert_eq!(simulate_body["zero_writeback"], true);
+        assert_eq!(simulate_body["excluded_evidence_count"], 1);
+
+        let hidden_ref = client
+            .post(format!("{base}/v1/investigations/{id}/ach/simulate"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(format!(
+                "{{\"marking_ceiling\":\"tlp:green\",\"rating_overrides\":[{{\"evidence_id\":\"{source_id}\",\"hypothesis_id\":\"{}\",\"rating\":\"consistent\"}}]}}",
+                hidden.id
+            ))
+            .send()
+            .await
+            .expect("hidden ref");
+        assert_eq!(hidden_ref.status(), reqwest::StatusCode::NOT_FOUND);
+        let hidden_text = hidden_ref.text().await.expect("hidden text");
+        assert!(!hidden_text.contains("Secret hypothesis"));
+
+        let oversized = "x".repeat(crate::model::MAX_ACH_SIMULATE_PAYLOAD_BYTES + 8);
+        let too_big = client
+            .post(format!("{base}/v1/investigations/{id}/ach/simulate"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(oversized)
+            .send()
+            .await
+            .expect("too big");
+        assert_eq!(too_big.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let missing_case = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/ach/sensitivity"
             ))
             .header("Authorization", "Bearer secret-token")
             .send()

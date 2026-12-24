@@ -979,6 +979,7 @@ export type AppView =
   | "assertionConflicts"
   | "releaseReadiness"
   | "caseCompare"
+  | "achSensitivity"
   | "blueprints"
   | "auditChain";
 
@@ -4493,4 +4494,111 @@ export interface CaseCompareQuery {
   entity_kind?: string;
   q?: string;
   limit?: number;
+}
+
+export type AchImpactTier = "critical_flip" | "high_leverage" | "moderate" | "non_diagnostic";
+
+export type AchFragilityVerdict = "robust" | "sensitive" | "fragile" | "insufficient_data";
+
+export type AchStressScenarioId =
+  | "baseline"
+  | "no_ai_evidence"
+  | "high_reliability_only"
+  | "nato_weighted"
+  | "deception_stress";
+
+export type AchOverrideRating = "consistent" | "inconsistent" | "neutral";
+
+export interface AchSensitivityHypothesisScore {
+  hypothesis_id: string;
+  title: string;
+  inconsistency_score: number;
+  consistency_count: number;
+  support_score: number;
+  rank: number;
+}
+
+export interface AchLeaveOneOutRow {
+  evidence_id: string;
+  evidence_kind: string;
+  label: string;
+  provenance: Provenance;
+  nato_grade?: string | null;
+  diagnosticity_score: number;
+  flips_leader: boolean;
+  new_leader_id?: string | null;
+  new_leader_title?: string | null;
+  lead_margin_delta: number;
+  impact_tier: AchImpactTier;
+}
+
+export interface AchStressTestResult {
+  scenario_id: AchStressScenarioId;
+  leader_id?: string | null;
+  leader_title?: string | null;
+  leader_changed: boolean;
+  lead_margin: number;
+  included_evidence_count: number;
+  ranking: AchSensitivityHypothesisScore[];
+}
+
+export interface AchSensitivityView {
+  investigation_id: string;
+  marking_ceiling?: Marking | null;
+  nato_weighted: boolean;
+  q?: string | null;
+  baseline_ranking: AchSensitivityHypothesisScore[];
+  baseline_leader_id?: string | null;
+  baseline_leader_title?: string | null;
+  lead_margin: number;
+  leave_one_out: AchLeaveOneOutRow[];
+  stress_tests: AchStressTestResult[];
+  robustness_score: number;
+  fragility_verdict: AchFragilityVerdict;
+  visible_hypothesis_count: number;
+  visible_evidence_count: number;
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
+}
+
+export interface AchSensitivityQuery {
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
+  nato_weighted?: boolean;
+  q?: string;
+}
+
+export interface AchRatingOverride {
+  evidence_id: string;
+  hypothesis_id: string;
+  rating: AchOverrideRating;
+}
+
+export interface AchSimulateRequest {
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
+  excluded_evidence_ids?: string[];
+  exclude_provenances?: string[];
+  min_nato_reliability?: string;
+  nato_weighted?: boolean;
+  rating_overrides?: AchRatingOverride[];
+}
+
+export interface AchSimulateView {
+  investigation_id: string;
+  marking_ceiling?: Marking | null;
+  nato_weighted: boolean;
+  baseline_ranking: AchSensitivityHypothesisScore[];
+  simulated_ranking: AchSensitivityHypothesisScore[];
+  leader_changed: boolean;
+  baseline_leader?: AchSensitivityHypothesisScore | null;
+  simulated_leader?: AchSensitivityHypothesisScore | null;
+  lead_margin_before: number;
+  lead_margin_after: number;
+  applied_override_count: number;
+  excluded_evidence_count: number;
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
 }

@@ -103,6 +103,7 @@ describe("reduceChord", () => {
       "0": "assertionConflicts",
       "-": "releaseReadiness",
       "=": "caseCompare",
+      "[": "achSensitivity",
     };
     for (const [second, view] of Object.entries(expected)) {
       const pending = reduceChord(createChordState(), key("g"), {

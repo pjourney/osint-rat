@@ -8,6 +8,7 @@
 //! `analyst`, `analytical`, and `agent`. Analytical derivations stay unverified. Agent inference
 //! stays `agent` after a proposal is accepted.
 
+pub mod ach_sensitivity;
 pub mod admiralty;
 pub mod agent;
 pub mod artifact;
@@ -86,6 +87,16 @@ pub mod watch;
 pub mod workbench;
 pub mod workspace;
 
+pub use ach_sensitivity::{
+    AchFragilityVerdict, AchImpactTier, AchLeaveOneOutRow, AchRatingOverride,
+    AchRatingOverrideRequest, AchSensitivityError, AchSensitivityHypothesisScore,
+    AchSensitivityRequest, AchSensitivitySpec, AchSensitivityView, AchSimulateRequest,
+    AchSimulateSpec, AchSimulateView, AchStressScenarioId, AchStressTestResult,
+    MAX_ACH_EXCLUDED_EVIDENCE, MAX_ACH_RATING_OVERRIDES, MAX_ACH_SENSITIVITY_QUERY_LEN,
+    MAX_ACH_SIMULATE_PAYLOAD_BYTES, ach_sensitivity_json_for_leak_check, build_ach_sensitivity,
+    enforce_ach_simulate_payload_cap, simulate_ach_scenario, validate_ach_sensitivity_spec,
+    validate_ach_simulate_request,
+};
 pub use admiralty::{
     AdmiraltyError, AdmiraltyRating, ClaimKind, CorroborationClaim, CorroborationReport,
     CorroborationStatus, InfoCredibility, ORIGIN_GROUP_FIELD, SourceReliability,
