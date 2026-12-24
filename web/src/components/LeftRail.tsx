@@ -8,6 +8,7 @@ import {
   GitBranch,
   Globe2,
   Inbox,
+  LayoutDashboard,
   Network,
   Scale,
   Shield,
@@ -25,6 +26,7 @@ type NavItem = {
 const ITEMS: NavItem[] = [
   { id: "workspace", label: "Workspace", icon: Boxes, ready: true },
   { id: "ontology", label: "Ontology", icon: Binary, ready: true },
+  { id: "triad", label: "Triad", icon: LayoutDashboard, ready: true },
   { id: "timeline", label: "Timeline", icon: Timer, ready: true },
   { id: "graph", label: "Graph", icon: Network, ready: true },
   { id: "map", label: "Map", icon: Globe2, ready: true },

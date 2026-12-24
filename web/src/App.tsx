@@ -34,6 +34,7 @@ import { IntelWorkbench } from "./features/intel";
 import { OqlConsole } from "./features/oql";
 import { pendingCount, ProposalQueue } from "./features/proposals";
 import { TimelineView } from "./features/timeline";
+import { TriadWorkspace } from "./features/triad";
 import { AuditView } from "./views/AuditView";
 import { OntologyView } from "./views/OntologyView";
 import { OverviewView } from "./views/OverviewView";
@@ -259,6 +260,7 @@ export default function App() {
       view === "timeline" ||
       view === "graph" ||
       view === "map" ||
+      view === "triad" ||
       view === "ach" ||
       view === "oql" ||
       view === "intel" ||
@@ -548,6 +550,25 @@ export default function App() {
                 }}
               />
             )}
+            {activeInvestigation && view === "triad" && (
+              <TriadWorkspace
+                client={client}
+                caseId={activeInvestigation.id}
+                entities={bundle.entities}
+                relationships={bundle.relationships}
+                events={bundle.events}
+                findings={bundle.findings}
+                sources={bundle.sources}
+                onSelectEntity={setSelectedEntityId}
+                onExpandView={(next) => {
+                  setView(next);
+                  if (next === "graph" && selectedEntityId) {
+                    setSearchAroundRequest({ entityId: selectedEntityId });
+                    setFitRequestToken((value) => value + 1);
+                  }
+                }}
+              />
+            )}
             {activeInvestigation && view === "ach" && (
               <AchMatrixView
                 client={client}
@@ -632,7 +653,7 @@ export default function App() {
             onClose={() => setSelectedEntityId(null)}
             onSelectNeighbor={(entityId) => {
               setSelectedEntityId(entityId);
-              if (view !== "graph") {
+              if (view !== "graph" && view !== "triad" && view !== "map") {
                 setView("ontology");
               }
             }}
