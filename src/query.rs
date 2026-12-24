@@ -12,25 +12,29 @@ use crate::model::{
     AbsorbedEntitySnapshot, AgentAction, AuditChainHealth, BridgesReport, CaseOperationalSummary,
     CentralityReport, CentralitySort, ChangedProperty, CoOccurrenceOptions, CoOccurrenceReport,
     CollectorSnapshot, CollectorSnapshotFilter, CommonNeighborsReport, CommunityReport,
-    ComponentsReport, Confidence, CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS,
-    DEFAULT_MIN_CASES, DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, EgoDiffOptions, EgoDiffReport,
-    Entity, EntityKind, EntityMergeRecord, EntityMergeStatus, InvestigationData, LinkPredictError,
-    LinkPredictOptions, LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence,
-    MotifError, MotifsOptions, MotifsReport, ObjectExplorerPivotSummary, ObjectExplorerView,
-    ObjectView, OntologySchema, OperationsKpis, OperationsOverviewView, OqlEvalContext, OqlMatch,
-    PageKind, PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport,
-    PivotLookupReport, PivotMatrixReport, PivotOptions, PivotReport, PropertyConflict, Proposal,
-    ProposalStatus, Provenance, RecentAuditActivityItem, RefKind, Relationship,
-    SchemaConformanceReport, SchemaValidationOptions, SearchAroundQuery, SearchAroundResult,
-    SearchItemKind, ShortestPathsReport, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis,
-    TemporalQuery, Timestamp, UnmergeResult, WatchCondition, WatchEvaluationReport, Workspace,
-    build_match_query, build_object_explorer_for_entity, build_schema_conformance_report,
-    case_overlaps, centrality_report, co_occurrence_report, common_neighbors, connected_components,
-    cross_case_matrix, cross_case_overlaps, detect_communities, detect_cycles, detect_motifs,
+    ComponentsReport, Confidence, CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions,
+    CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
+    DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, EgoDiffOptions, EgoDiffReport, Entity, EntityKind,
+    EntityMergeRecord, EntityMergeStatus, InvestigationData, LinkPredictError, LinkPredictOptions,
+    LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence, MotifError,
+    MotifsOptions, MotifsReport, ObjectExplorerPivotSummary, ObjectExplorerView, ObjectView,
+    OntologySchema, OperationsKpis, OperationsOverviewView, OqlEvalContext, OqlMatch, PageKind,
+    PageRankParams, PathDirection, PatternOfLifeOptions, PatternOfLifeReport, PivotLookupReport,
+    PivotMatrixReport, PivotOptions, PivotReport, PropertyConflict, Proposal, ProposalStatus,
+    Provenance, RecentAuditActivityItem, RedactionCounts, RedactionManifest, RefKind, Relationship,
+    ReleaseExportView, ReleasePreviewView, SchemaConformanceReport, SchemaValidationOptions,
+    SearchAroundQuery, SearchAroundResult, SearchItemKind, ShortestPathsReport,
+    SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery,
+    Timestamp, UnmergeResult, WatchCondition, WatchEvaluationReport, Workspace, build_match_query,
+    build_object_explorer_for_entity, build_schema_conformance_report,
+    case_exceeds_release_ceiling, case_overlaps, centrality_report, co_occurrence_report,
+    common_neighbors, connected_components, cross_case_matrix, cross_case_overlaps,
+    custody_audit_report_view, detect_communities, detect_cycles, detect_motifs,
     detect_property_conflicts, diff_graph_as_of, diff_snapshot, ego_diff, evaluate_oql,
     find_bridges_and_articulations, list_collector_snapshots, marking_from_fields, parse_oql,
-    pattern_of_life_report, pivot_lookup, predict_missing_links, redact_investigation,
-    search_around, shortest_paths, snapshot_as_of, stricter_marking, suggest_resolutions,
+    pattern_of_life_report, payload_sha256_hex, pivot_lookup, predict_missing_links,
+    redact_investigation, release_filename, release_preview_view, search_around, shortest_paths,
+    signature_verify_view, snapshot_as_of, stricter_marking, suggest_resolutions,
     summarize_pivot_for_case, validate_investigation_schema, verify_audit_chain,
 };
 use crate::storage::{
@@ -1952,6 +1956,180 @@ pub fn list_collector_snapshots_view(
 /// Maps a [`DeltaError`] to HTTP-ish status: unknown sources → not found; else bad request.
 pub fn delta_error_is_not_found(error: &DeltaError) -> bool {
     error.is_not_found()
+}
+
+/// Hash-chain custody inspector (`GET …/custody/audit`).
+pub fn custody_audit_view(
+    investigation_id: Uuid,
+    entries: &[crate::model::AuditEntry],
+    limit: Option<usize>,
+) -> Result<CustodyAuditReportView> {
+    custody_audit_report_view(investigation_id, entries, limit).map_err(|error| eyre!(error))
+}
+
+/// Marking-ceiling release dry-run (`POST …/custody/release/preview`).
+pub fn custody_release_preview_view(
+    data: &InvestigationData,
+    ceiling: Marking,
+    format: CustodyReleaseFormat,
+) -> ReleasePreviewView {
+    release_preview_view(data, ceiling, format)
+}
+
+/// Builds a redacted release payload (no audit write).
+///
+/// Refuses when the case marking exceeds the ceiling. Callers must record
+/// `custody_release_export` before returning the view to a client.
+pub fn build_custody_release_payload(
+    data: &InvestigationData,
+    ceiling: Marking,
+    format: CustodyReleaseFormat,
+) -> Result<BuiltCustodyRelease, String> {
+    if case_exceeds_release_ceiling(data, ceiling) {
+        return Err(format!(
+            "case marking {} exceeds release ceiling {}; refuse export",
+            data.investigation.marking.label(),
+            ceiling.label()
+        ));
+    }
+    let preview = release_preview_view(data, ceiling, format);
+    let body = render_custody_release_body(data, ceiling, format)?;
+    let digest = payload_sha256_hex(&body);
+    let filename = release_filename(&data.investigation.name, ceiling, format);
+    let redaction_summary =
+        preview
+            .redaction_summary
+            .clone()
+            .unwrap_or_else(|| RedactionManifest {
+                max_marking: ceiling,
+                redacted_at: crate::model::now(),
+                total_redacted: 0,
+                counts: RedactionCounts::default(),
+            });
+    Ok(BuiltCustodyRelease {
+        investigation_id: data.investigation.id,
+        ceiling,
+        format: format.as_str().to_string(),
+        filename,
+        content_type: format.content_type().to_string(),
+        payload_sha256: digest,
+        byte_length: body.len() as u64,
+        payload: body,
+        redaction_summary,
+        kept: preview.kept,
+        redacted: preview.redacted,
+    })
+}
+
+/// Intermediate custody release payload before the audit row id is attached.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuiltCustodyRelease {
+    pub investigation_id: Uuid,
+    pub ceiling: Marking,
+    pub format: String,
+    pub filename: String,
+    pub content_type: String,
+    pub payload_sha256: String,
+    pub byte_length: u64,
+    pub payload: String,
+    pub redaction_summary: RedactionManifest,
+    pub kept: crate::model::ReleaseObjectCounts,
+    pub redacted: crate::model::ReleaseObjectCounts,
+}
+
+impl BuiltCustodyRelease {
+    pub fn into_view(self, audit_entry_id: Uuid) -> ReleaseExportView {
+        ReleaseExportView {
+            investigation_id: self.investigation_id,
+            ceiling: self.ceiling,
+            format: self.format,
+            filename: self.filename,
+            content_type: self.content_type,
+            payload_sha256: self.payload_sha256,
+            byte_length: self.byte_length,
+            payload: self.payload,
+            redaction_summary: self.redaction_summary,
+            kept: self.kept,
+            redacted: self.redacted,
+            audit_entry_id,
+        }
+    }
+}
+
+/// Stateless Ed25519 signed-release verification (`POST /v1/custody/verify`).
+pub fn custody_signature_verify_view(
+    attestation_json: Option<&str>,
+    payload: Option<&str>,
+    signature_hex: Option<&str>,
+    public_key: &str,
+) -> Result<SignatureVerifyView> {
+    signature_verify_view(attestation_json, payload, signature_hex, public_key)
+        .map_err(|error| eyre!(error))
+}
+
+fn render_custody_release_body(
+    data: &InvestigationData,
+    ceiling: Marking,
+    format: CustodyReleaseFormat,
+) -> Result<String, String> {
+    match format {
+        CustodyReleaseFormat::Json => {
+            let (redacted, manifest) = redact_investigation(data, ceiling);
+            let audit_entry_count = redacted.audit.len() as u64;
+            let audit_chain_head = redacted.audit.last().map(|entry| entry.hash.clone());
+            let archive = crate::exchange::ArchiveManifest {
+                format: "os-int-investigation".into(),
+                format_version: crate::exchange::FORMAT_VERSION,
+                exported_at: crate::model::now().to_rfc3339(),
+                audit_chain_head: if audit_entry_count == 0 {
+                    None
+                } else {
+                    audit_chain_head
+                },
+                audit_entry_count: Some(audit_entry_count),
+                redaction: Some(manifest),
+                data: redacted,
+            };
+            serde_json::to_string_pretty(&archive)
+                .map_err(|error| format!("failed to serialize release JSON: {error}"))
+        }
+        CustodyReleaseFormat::Stix => Ok(crate::export::export_investigation(
+            data,
+            &crate::export::ExportOptions {
+                max_marking: Some(ceiling),
+                as_of: None,
+            },
+            crate::export::ExportFormat::Stix,
+        )
+        .0),
+        CustodyReleaseFormat::Graphml => Ok(crate::export::export_investigation(
+            data,
+            &crate::export::ExportOptions {
+                max_marking: Some(ceiling),
+                as_of: None,
+            },
+            crate::export::ExportFormat::GraphMl,
+        )
+        .0),
+        CustodyReleaseFormat::Csv => Ok(crate::export::export_investigation(
+            data,
+            &crate::export::ExportOptions {
+                max_marking: Some(ceiling),
+                as_of: None,
+            },
+            crate::export::ExportFormat::CsvNodes,
+        )
+        .0),
+        CustodyReleaseFormat::Html => Ok(crate::export::export_investigation(
+            data,
+            &crate::export::ExportOptions {
+                max_marking: Some(ceiling),
+                as_of: None,
+            },
+            crate::export::ExportFormat::Html,
+        )
+        .0),
+    }
 }
 
 fn object_summary(

@@ -53,6 +53,8 @@ pub enum AuditKind {
     EntityUnmerged,
     /// Structured evidence ingest commit (CSV / JSON / STIX Import Studio).
     IngestCommit,
+    /// Marking-ceiling custody release export (Custody & Release Studio).
+    CustodyReleaseExport,
 }
 
 impl AuditKind {
@@ -92,6 +94,7 @@ impl AuditKind {
             AuditKind::ActionRejected => "action_rejected",
             AuditKind::EntityUnmerged => "entity_unmerged",
             AuditKind::IngestCommit => "ingest_commit",
+            AuditKind::CustodyReleaseExport => "custody_release_export",
         }
     }
 
@@ -135,6 +138,9 @@ impl AuditKind {
             "finding_created" => Ok(AuditKind::FindingCreated),
             "action_rejected" | "proposal_rejected" => Ok(AuditKind::ActionRejected),
             "ingest_commit" | "ingest" | "structured_ingest" => Ok(AuditKind::IngestCommit),
+            "custody_release_export" | "custody_release" | "release_export" => {
+                Ok(AuditKind::CustodyReleaseExport)
+            }
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -175,6 +181,7 @@ impl AuditKind {
             AuditKind::ActionRejected => "rejected Action",
             AuditKind::EntityUnmerged => "unmerged",
             AuditKind::IngestCommit => "ingest commit",
+            AuditKind::CustodyReleaseExport => "custody release export",
         }
     }
 }

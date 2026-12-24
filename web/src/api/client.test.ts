@@ -98,6 +98,142 @@ describe("ApiClient", () => {
     expect(actual.entry_count).toBe(2);
   });
 
+  it("loads custody audit, preview, export, and verify endpoints", async () => {
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/custody/audit")) {
+        return new Response(
+          JSON.stringify({
+            investigation_id: "case-1",
+            valid: true,
+            entry_count: 1,
+            genesis_hash: "GENESIS",
+            head_hash: "head",
+            entries: [],
+            truncated: false,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.includes("/custody/release/preview")) {
+        expect(init?.method).toBe("POST");
+        return new Response(
+          JSON.stringify({
+            investigation_id: "case-1",
+            ceiling: "tlp:clear",
+            case_marking: "tlp:clear",
+            format: "json",
+            case_exceeds_ceiling: false,
+            kept: {
+              entities: 1,
+              relationships: 0,
+              evidence: 0,
+              findings: 0,
+              property_assertions: 0,
+              audit_entries: 0,
+            },
+            redacted: {
+              entities: 0,
+              relationships: 0,
+              evidence: 0,
+              findings: 0,
+              property_assertions: 0,
+              audit_entries: 0,
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.includes("/custody/release/export")) {
+        return new Response(
+          JSON.stringify({
+            investigation_id: "case-1",
+            ceiling: "tlp:clear",
+            format: "json",
+            filename: "out.json",
+            content_type: "application/json",
+            payload_sha256: "abc",
+            byte_length: 2,
+            payload: "{}",
+            redaction_summary: {
+              max_marking: "tlp:clear",
+              redacted_at: "2024-01-01T00:00:00Z",
+              total_redacted: 0,
+              counts: {
+                entities: 0,
+                relationships: 0,
+                sources: 0,
+                snapshots: 0,
+                findings: 0,
+                notes: 0,
+                events: 0,
+                property_assertions: 0,
+                resolution_rejections: 0,
+                audit_entries: 0,
+              },
+            },
+            kept: {
+              entities: 1,
+              relationships: 0,
+              evidence: 0,
+              findings: 0,
+              property_assertions: 0,
+              audit_entries: 0,
+            },
+            redacted: {
+              entities: 0,
+              relationships: 0,
+              evidence: 0,
+              findings: 0,
+              property_assertions: 0,
+              audit_entries: 0,
+            },
+            audit_entry_id: "ae-1",
+          }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/v1/custody/verify")) {
+        return new Response(
+          JSON.stringify({
+            valid: true,
+            key_fingerprint: "fp",
+            public_key: "pub",
+            payload_sha256: "sha",
+            reason: null,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+    const client = new ApiClient({
+      token: "secret",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const audit = await client.getCustodyAudit("case-1", { limit: 50 });
+    expect(audit.valid).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/v1/investigations/case-1/custody/audit?limit=50",
+      expect.any(Object),
+    );
+    const preview = await client.previewCustodyRelease("case-1", {
+      ceiling: "tlp:clear",
+      format: "json",
+    });
+    expect(preview.kept.entities).toBe(1);
+    const exported = await client.exportCustodyRelease("case-1", {
+      ceiling: "tlp:clear",
+      format: "json",
+      reason: "share",
+    });
+    expect(exported.filename).toBe("out.json");
+    const verified = await client.verifyCustodySignature({
+      public_key: "pub",
+      attestation: { signature: "x" },
+    });
+    expect(verified.valid).toBe(true);
+  });
+
   it("calls ACH, OQL, analytics, and pivot contracts", async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);

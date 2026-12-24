@@ -1460,7 +1460,91 @@ export type GovernanceTab =
   | "merges"
   | "schema"
   | "release"
-  | "ingest";
+  | "ingest"
+  | "custody";
+
+export type CustodyReleaseFormat = "json" | "stix" | "graphml" | "csv" | "html";
+
+export interface CustodyAuditEntryView {
+  sequence_index: number;
+  seq: number;
+  id: string;
+  action: string;
+  actor: string;
+  timestamp: string;
+  summary: string;
+  prev_hash: string;
+  entry_hash: string;
+}
+
+export interface CustodyAuditReportView {
+  investigation_id: string;
+  valid: boolean;
+  entry_count: number;
+  genesis_hash: string;
+  head_hash: string;
+  first_broken_index?: number | null;
+  failure_reason?: string | null;
+  entries: CustodyAuditEntryView[];
+  truncated: boolean;
+}
+
+export interface ReleaseObjectCounts {
+  entities: number;
+  relationships: number;
+  evidence: number;
+  findings: number;
+  property_assertions: number;
+  audit_entries: number;
+}
+
+export interface ReleasePreviewView {
+  investigation_id: string;
+  ceiling: Marking;
+  case_marking: Marking;
+  format: string;
+  case_exceeds_ceiling: boolean;
+  reason?: string | null;
+  kept: ReleaseObjectCounts;
+  redacted: ReleaseObjectCounts;
+  redaction_summary?: RedactionManifest | null;
+}
+
+export interface ReleaseExportView {
+  investigation_id: string;
+  ceiling: Marking;
+  format: string;
+  filename: string;
+  content_type: string;
+  payload_sha256: string;
+  byte_length: number;
+  payload: string;
+  redaction_summary: RedactionManifest;
+  kept: ReleaseObjectCounts;
+  redacted: ReleaseObjectCounts;
+  audit_entry_id: string;
+}
+
+export interface SignatureVerifyView {
+  valid: boolean;
+  key_fingerprint: string;
+  public_key: string;
+  payload_sha256: string;
+  reason?: string | null;
+}
+
+export interface CustodyReleaseRequest {
+  ceiling: Marking;
+  format: CustodyReleaseFormat;
+  reason?: string;
+}
+
+export interface CustodyVerifyRequest {
+  attestation?: unknown;
+  payload?: string;
+  signature_hex?: string;
+  public_key: string;
+}
 
 export type StructuredIngestFormat = "csv" | "json" | "stix";
 

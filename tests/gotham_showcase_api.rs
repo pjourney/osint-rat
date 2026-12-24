@@ -400,6 +400,80 @@ async fn gotham_showcase_ui_api_smoke_suite() {
         "{ingest_body}"
     );
 
+    let (status, custody_audit) = get_json(
+        &client,
+        &base,
+        token,
+        &format!("/v1/investigations/{case}/custody/audit?limit=25"),
+    )
+    .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{custody_audit}");
+    assert_eq!(custody_audit["valid"], true, "{custody_audit}");
+    assert!(custody_audit["entry_count"].as_u64().unwrap_or(0) >= 1);
+    assert_eq!(custody_audit["genesis_hash"], "GENESIS");
+    assert!(custody_audit["entries"].is_array());
+
+    let custody_preview = client
+        .post(format!(
+            "{base}/v1/investigations/{case}/custody/release/preview"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            serde_json::json!({
+                "ceiling": "tlp:red",
+                "format": "json"
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .expect("custody preview");
+    assert_eq!(custody_preview.status(), reqwest::StatusCode::OK);
+    let preview_body: serde_json::Value =
+        serde_json::from_slice(&custody_preview.bytes().await.expect("bytes")).expect("json");
+    assert_eq!(
+        preview_body["case_exceeds_ceiling"], false,
+        "{preview_body}"
+    );
+    assert!(preview_body["kept"].is_object());
+    assert!(preview_body["redacted"].is_object());
+
+    let custody_export = client
+        .post(format!(
+            "{base}/v1/investigations/{case}/custody/release/export"
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            serde_json::json!({
+                "ceiling": "tlp:red",
+                "format": "html",
+                "reason": "gotham showcase custody smoke"
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .expect("custody export");
+    assert_eq!(custody_export.status(), reqwest::StatusCode::CREATED);
+    let export_body: serde_json::Value =
+        serde_json::from_slice(&custody_export.bytes().await.expect("bytes")).expect("json");
+    assert_eq!(export_body["format"], "html");
+    assert!(
+        export_body["payload_sha256"]
+            .as_str()
+            .unwrap_or_default()
+            .len()
+            == 64
+    );
+    assert!(
+        !export_body["payload"]
+            .as_str()
+            .unwrap_or_default()
+            .is_empty()
+    );
+
     let spa = client.get(format!("{base}/")).send().await.expect("spa");
     assert_eq!(spa.status(), reqwest::StatusCode::OK);
     let content_type = spa

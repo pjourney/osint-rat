@@ -247,4 +247,35 @@ impl Store {
         transaction.commit()?;
         Ok(entry)
     }
+
+    /// Records a Custody & Release Studio marking-ceiling export.
+    ///
+    /// Details must not include private key material. Typical keys: `ceiling`, `format`,
+    /// `payload_sha256`, `byte_length`, `filename`, and optional `reason`.
+    pub fn record_custody_release_export(
+        &mut self,
+        investigation_id: Uuid,
+        details: Fields,
+    ) -> Result<AuditEntry> {
+        self.assert_can_mutate(investigation_id)?;
+        let identity = self.identity.clone();
+        let format = details.get("format").unwrap_or("unknown").to_string();
+        let ceiling = details.get("ceiling").unwrap_or("unmarked").to_string();
+        let digest = details
+            .get("payload_sha256")
+            .unwrap_or("unknown digest")
+            .to_string();
+        let transaction = self.connection_mut().transaction()?;
+        let entry = append_audit_on(
+            &transaction,
+            investigation_id,
+            &identity,
+            AuditKind::CustodyReleaseExport,
+            &format!("Custody release export ({format} @ {ceiling}, sha256={digest})"),
+            details,
+            Vec::new(),
+        )?;
+        transaction.commit()?;
+        Ok(entry)
+    }
 }

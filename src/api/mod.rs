@@ -23,41 +23,46 @@ use chrono::{DateTime, SubsecRound, Utc};
 
 use crate::model::{
     AchMatrix, AgentAction, Alert, AlertStatus, AuditKind, CoOccurrenceOptions,
-    CollectorSnapshotFilter, Confidence, CorroborationReport, CyclesOptions, DEFAULT_BUCKET_SECS,
-    DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
-    DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES,
-    DEFAULT_MIN_COMMON_NEIGHBORS, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
-    DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, EgoDiffOptions, Entity,
-    EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields, Finding, GeoView, Hypothesis,
-    HypothesisEvidence, HypothesisStatus, IngestCommitReport, IngestEntityRef, IngestPreviewReport,
-    InvestigationData, LinkPredictOptions, LinkPredictRankBy, MAX_BUCKET_SECS,
+    CollectorSnapshotFilter, Confidence, CorroborationReport, CustodyAuditReportView,
+    CustodyReleaseFormat, CyclesOptions, DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT,
+    DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH, DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES,
+    DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES, DEFAULT_MIN_COMMON_NEIGHBORS,
+    DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE, DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS,
+    DEFAULT_Z_THRESHOLD, EgoDiffOptions, Entity, EntityKind, EvidenceKind, EvidenceStance,
+    EvidenceWeight, Fields, Finding, GeoView, Hypothesis, HypothesisEvidence, HypothesisStatus,
+    IngestCommitReport, IngestEntityRef, IngestPreviewReport, InvestigationData,
+    LinkPredictOptions, LinkPredictRankBy, MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES,
     MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS, MAX_PREDICT_LIMIT, MAX_TZ_OFFSET_MINUTES,
     MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions,
     ObjectExplorerView, OntologySchema, OntologySchemaPage, OntologySchemaSaveResult,
-    PatternOfLifeOptions, Proposal, ProposalStatus, Provenance, Relationship, ResolutionRejection,
-    SavedView, SchemaConformanceReport, SchemaValidationOptions, SnapshotDelta,
-    SnapshotDeltaOptions, StructuredIngestFormat, StructuredIngestOptions, TemporalAxis,
-    TemporalQuery, Timestamp, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity,
-    Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
-    parse_ingest_provenance, plan_structured_ingest, redact_investigation, snapshot_as_of,
-    validate_investigation_schema, validate_schema_definition,
+    PatternOfLifeOptions, Proposal, ProposalStatus, Provenance, Relationship, ReleaseExportView,
+    ReleasePreviewView, ResolutionRejection, SavedView, SchemaConformanceReport,
+    SchemaValidationOptions, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
+    StructuredIngestFormat, StructuredIngestOptions, TemporalAxis, TemporalQuery, Timestamp,
+    WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity, Workspace, ach_matrix,
+    analyze_corroboration_as_of, build_ingest_batch, parse_ingest_provenance,
+    plan_structured_ingest, redact_investigation, snapshot_as_of, validate_investigation_schema,
+    validate_schema_definition,
 };
 use crate::query::{
-    GraphAsOfView, GraphTemporalDiffView, SearchAroundView, bridges_view, centrality_view,
-    co_occurrence_view, common_neighbors_view, communities_view, components_view, cycles_view,
-    decide_proposal, delta_error_is_not_found, effective_view_marking, ego_diff_view,
-    entity_merge_view, entity_merge_views, evaluate_watches_view, geo_view, graph_as_of_view,
-    graph_temporal_diff_view, link_predict_error_is_not_found, list_collector_snapshots_view,
-    list_objects, motif_error_is_not_found, motifs_view, object_explorer_view_for_ref,
-    operations_overview_view, parse_entity_seed, pattern_of_life_view, pivot_lookup_view,
-    pivot_matrix_view, pivot_overlaps_view, propose_actions, resolution_suggestion_views,
-    run_oql_view, schema_conformance_view, search_all_cases_view, search_around_view,
-    search_case_view, shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
+    GraphAsOfView, GraphTemporalDiffView, SearchAroundView, bridges_view,
+    build_custody_release_payload, centrality_view, co_occurrence_view, common_neighbors_view,
+    communities_view, components_view, custody_audit_view, custody_release_preview_view,
+    custody_signature_verify_view, cycles_view, decide_proposal, delta_error_is_not_found,
+    effective_view_marking, ego_diff_view, entity_merge_view, entity_merge_views,
+    evaluate_watches_view, geo_view, graph_as_of_view, graph_temporal_diff_view,
+    link_predict_error_is_not_found, list_collector_snapshots_view, list_objects,
+    motif_error_is_not_found, motifs_view, object_explorer_view_for_ref, operations_overview_view,
+    parse_entity_seed, pattern_of_life_view, pivot_lookup_view, pivot_matrix_view,
+    pivot_overlaps_view, propose_actions, resolution_suggestion_views, run_oql_view,
+    schema_conformance_view, search_all_cases_view, search_around_view, search_case_view,
+    shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
 const OPENAPI_JSON: &str = include_str!("openapi.json");
-const API_MAX_BODY_BYTES: usize = 1024 * 1024;
+/// Global JSON body cap (2 MiB) — custody verify accepts up to this size.
+const API_MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Clone)]
 struct ApiState {
@@ -424,6 +429,19 @@ pub fn router_with_ui(
             "/v1/investigations/{id}/ingest/commit",
             post(ingest_commit_handler),
         )
+        .route(
+            "/v1/investigations/{id}/custody/audit",
+            get(custody_audit_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/custody/release/preview",
+            post(custody_release_preview_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/custody/release/export",
+            post(custody_release_export_handler),
+        )
+        .route("/v1/custody/verify", post(custody_verify_handler))
         .layer(DefaultBodyLimit::max(API_MAX_BODY_BYTES))
         .with_state(state);
     let ui = crate::ui::ui_router(crate::ui::UiState {
@@ -3594,6 +3612,175 @@ async fn ingest_commit_handler(
             schema_warnings: preview.schema_warnings,
         }),
     ))
+}
+
+#[derive(Debug, Deserialize)]
+struct CustodyAuditQuery {
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CustodyReleaseBody {
+    ceiling: String,
+    format: String,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CustodyVerifyBody {
+    #[serde(default)]
+    attestation: Option<serde_json::Value>,
+    #[serde(default)]
+    payload: Option<String>,
+    #[serde(default)]
+    signature_hex: Option<String>,
+    public_key: String,
+    /// Rejected when present — private keys are never accepted over HTTP.
+    #[serde(default)]
+    private_key: Option<serde_json::Value>,
+    #[serde(default)]
+    secret_key_hex: Option<String>,
+}
+
+async fn custody_audit_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<CustodyAuditQuery>,
+) -> ApiResult<Json<CustodyAuditReportView>> {
+    authorize(&headers, &state.token)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let entries = store
+        .list_audit(investigation.id)
+        .map_err(ApiError::internal)?;
+    let report = custody_audit_view(investigation.id, &entries, query.limit)
+        .map_err(ApiError::bad_request)?;
+    Ok(Json(report))
+}
+
+async fn custody_release_preview_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<CustodyReleaseBody>, JsonRejection>,
+) -> ApiResult<Json<ReleasePreviewView>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let ceiling = Marking::parse(&body.ceiling)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let format = CustodyReleaseFormat::parse(&body.format)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    Ok(Json(custody_release_preview_view(&data, ceiling, format)))
+}
+
+async fn custody_release_export_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<CustodyReleaseBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<ReleaseExportView>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let ceiling = Marking::parse(&body.ceiling)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let format = CustodyReleaseFormat::parse(&body.format)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?;
+    let reason = body
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            ApiError::bad_request(color_eyre::eyre::eyre!(
+                "analyst reason is required for custody release export"
+            ))
+        })?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let built = match build_custody_release_payload(&data, ceiling, format) {
+        Ok(payload) => payload,
+        Err(message) if message.contains("exceeds release ceiling") => {
+            return Err(ApiError {
+                status: StatusCode::FORBIDDEN,
+                message,
+            });
+        }
+        Err(message) => {
+            return Err(ApiError::bad_request(color_eyre::eyre::eyre!(message)));
+        }
+    };
+    let mut details = Fields::new();
+    details.push("ceiling", ceiling.as_str());
+    details.push("format", format.as_str());
+    details.push("payload_sha256", &built.payload_sha256);
+    details.push("byte_length", built.byte_length.to_string());
+    details.push("filename", &built.filename);
+    details.push("reason", reason);
+    let entry = store
+        .record_custody_release_export(investigation.id, details)
+        .map_err(map_authoring_store_error)?;
+    Ok((StatusCode::CREATED, Json(built.into_view(entry.id))))
+}
+
+async fn custody_verify_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    body: Result<Json<CustodyVerifyBody>, JsonRejection>,
+) -> ApiResult<Json<SignatureVerifyView>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    if body.private_key.is_some() || body.secret_key_hex.is_some() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "private key material is refused; supply only a public key"
+        )));
+    }
+    let attestation_owned = match body.attestation.as_ref() {
+        Some(value) => Some(
+            serde_json::to_string(value)
+                .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error)))?,
+        ),
+        None => None,
+    };
+    let total_len = attestation_owned
+        .as_ref()
+        .map(|value| value.len())
+        .unwrap_or(0)
+        + body.payload.as_ref().map(|value| value.len()).unwrap_or(0)
+        + body
+            .signature_hex
+            .as_ref()
+            .map(|value| value.len())
+            .unwrap_or(0)
+        + body.public_key.len();
+    if total_len > MAX_CUSTODY_VERIFY_BYTES {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "verify request is {total_len} bytes; maximum is {MAX_CUSTODY_VERIFY_BYTES} bytes"
+        )));
+    }
+    let report = custody_signature_verify_view(
+        attestation_owned.as_deref(),
+        body.payload.as_deref(),
+        body.signature_hex.as_deref(),
+        &body.public_key,
+    )
+    .map_err(ApiError::bad_request)?;
+    Ok(Json(report))
 }
 
 async fn approve_proposal_handler(
@@ -8034,5 +8221,259 @@ mod tests {
                 .any(|entry| entry["kind"] == "ingest_commit"),
             "expected ingest_commit audit: {audit_body}"
         );
+    }
+
+    #[tokio::test]
+    async fn custody_release_studio_audit_preview_export_and_verify() {
+        use crate::model::{
+            SignOptions, generate_keypair, load_private_key, sign_target, verify_attestation_crypto,
+        };
+        use std::io::Write;
+
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Custody Studio", "")
+            .expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark green");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let key = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let domain = batch.entity(EntityKind::Domain, "clear.example", Some(key));
+        let ip = batch.entity(EntityKind::Ip, "203.0.113.9", Some(key));
+        batch.relate(&domain, relation::RESOLVES_TO, &ip, Some(key));
+        store.apply_batch(context, &batch).expect("apply");
+
+        let case_id = investigation.id.to_string();
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{case_id}/custody/audit"))
+            .send()
+            .await
+            .expect("unauth");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let audit = client
+            .get(format!(
+                "{base}/v1/investigations/{case_id}/custody/audit?limit=50"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("audit");
+        assert_eq!(audit.status(), reqwest::StatusCode::OK);
+        let audit_body: serde_json::Value =
+            serde_json::from_slice(&audit.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(audit_body["valid"], true);
+        assert!(audit_body["entry_count"].as_u64().unwrap() >= 1);
+        assert_eq!(audit_body["genesis_hash"], "GENESIS");
+        assert!(!audit_body["entries"].as_array().unwrap().is_empty());
+        assert!(audit_body["head_hash"].as_str().unwrap().len() == 64);
+
+        let preview = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/custody/release/preview"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "ceiling": "tlp:green",
+                    "format": "json"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("preview");
+        assert_eq!(preview.status(), reqwest::StatusCode::OK);
+        let preview_body: serde_json::Value =
+            serde_json::from_slice(&preview.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(preview_body["case_exceeds_ceiling"], false);
+        assert_eq!(preview_body["format"], "json");
+
+        let clear_refuse = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/custody/release/export"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "ceiling": "tlp:clear",
+                    "format": "json",
+                    "reason": "should refuse green case"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("refuse");
+        assert_eq!(clear_refuse.status(), reqwest::StatusCode::FORBIDDEN);
+
+        let missing_reason = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/custody/release/export"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "ceiling": "tlp:green",
+                    "format": "stix"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("missing reason");
+        assert_eq!(missing_reason.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let export = client
+            .post(format!(
+                "{base}/v1/investigations/{case_id}/custody/release/export"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "ceiling": "tlp:green",
+                    "format": "json",
+                    "reason": "partner handoff"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("export");
+        assert_eq!(export.status(), reqwest::StatusCode::CREATED);
+        let export_body: serde_json::Value =
+            serde_json::from_slice(&export.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(export_body["format"], "json");
+        assert!(export_body["payload_sha256"].as_str().unwrap().len() == 64);
+        assert!(export_body["byte_length"].as_u64().unwrap() > 0);
+        assert!(!export_body["payload"].as_str().unwrap().is_empty());
+        assert!(!export_body["filename"].as_str().unwrap().is_empty());
+        let expected_digest = hex::encode(Sha256::digest(
+            export_body["payload"].as_str().unwrap().as_bytes(),
+        ));
+        assert_eq!(export_body["payload_sha256"], expected_digest);
+        assert_eq!(
+            export_body["kept"]["entities"].as_u64().unwrap()
+                + export_body["redacted"]["entities"].as_u64().unwrap(),
+            preview_body["kept"]["entities"].as_u64().unwrap()
+                + preview_body["redacted"]["entities"].as_u64().unwrap()
+        );
+
+        let audit_after = client
+            .get(format!("{base}/v1/investigations/{case_id}/custody/audit"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("audit after");
+        let audit_after_body: serde_json::Value =
+            serde_json::from_slice(&audit_after.bytes().await.expect("bytes")).expect("json");
+        assert!(
+            audit_after_body["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["action"] == "custody_release_export"),
+            "expected custody_release_export: {audit_after_body}"
+        );
+
+        let directory = tempfile::tempdir().expect("tempdir");
+        let key_path = directory.path().join("analyst.key");
+        let (_, public) = generate_keypair(&key_path, "analyst", false).expect("keygen");
+        let private = load_private_key(&key_path).expect("load private");
+        let payload_path = directory.path().join("release.json");
+        {
+            let mut file = std::fs::File::create(&payload_path).expect("create");
+            file.write_all(export_body["payload"].as_str().unwrap().as_bytes())
+                .expect("write");
+        }
+        let attestation_path = directory.path().join("release-attestation.json");
+        let attestation = sign_target(
+            &payload_path,
+            &private,
+            SignOptions {
+                signer_label: "analyst".into(),
+                investigation_id: Some(investigation.id),
+                max_marking: Some(Marking::TlpGreen),
+                audit_chain_tip: audit_after_body["head_hash"].as_str().map(str::to_string),
+                signed_at: None,
+            },
+            &attestation_path,
+        )
+        .expect("sign");
+        let crypto = verify_attestation_crypto(&attestation, &public);
+        assert!(crypto.valid, "{:?}", crypto.issues);
+
+        let verify_ok = client
+            .post(format!("{base}/v1/custody/verify"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "attestation": attestation,
+                    "public_key": public.public_key_hex
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("verify ok");
+        assert_eq!(verify_ok.status(), reqwest::StatusCode::OK);
+        let verify_body: serde_json::Value =
+            serde_json::from_slice(&verify_ok.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(verify_body["valid"], true);
+        assert_eq!(verify_body["key_fingerprint"], public.key_fingerprint);
+
+        let mut tampered = attestation.clone();
+        tampered.signature_hex = "00".repeat(64);
+        let verify_bad = client
+            .post(format!("{base}/v1/custody/verify"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "attestation": tampered,
+                    "public_key": public.public_key_hex
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("verify bad");
+        assert_eq!(verify_bad.status(), reqwest::StatusCode::OK);
+        let verify_bad_body: serde_json::Value =
+            serde_json::from_slice(&verify_bad.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(verify_bad_body["valid"], false);
+        assert!(!verify_bad_body["reason"].as_str().unwrap().is_empty());
+
+        let private_refused = client
+            .post(format!("{base}/v1/custody/verify"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "payload": "hello",
+                    "signature_hex": "aa",
+                    "public_key": public.public_key_hex,
+                    "secret_key_hex": private.secret_key_hex
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("private refused");
+        assert_eq!(private_refused.status(), reqwest::StatusCode::BAD_REQUEST);
     }
 }

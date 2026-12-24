@@ -1471,6 +1471,137 @@
         }
       }
     },
+    "/v1/investigations/{id}/custody/audit": {
+      "get": {
+        "summary": "Hash-chain custody inspector (verify + newest-first timeline)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 1000 },
+            "description": "Max timeline rows (default 200, max 1000). Newest first."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CustodyAuditReportView (valid, entry_count, genesis_hash, head_hash, first_broken_index, failure_reason, entries, truncated)"
+          },
+          "400": { "description": "Invalid limit" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/custody/release/preview": {
+      "post": {
+        "summary": "Dry-run TLP marking-ceiling release impact (kept vs redacted counts)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["ceiling", "format"],
+                "properties": {
+                  "ceiling": { "type": "string", "description": "TLP ceiling (tlp:clear, tlp:green, …)" },
+                  "format": {
+                    "type": "string",
+                    "enum": ["json", "stix", "graphml", "csv", "html"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ReleasePreviewView. When case_exceeds_ceiling is true, kept/redacted are zero and reason explains the refuse."
+          },
+          "400": { "description": "Invalid ceiling or format" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/custody/release/export": {
+      "post": {
+        "summary": "Generate a deterministic TLP-redacted release bundle and append custody_release_export audit",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["ceiling", "format", "reason"],
+                "properties": {
+                  "ceiling": { "type": "string" },
+                  "format": {
+                    "type": "string",
+                    "enum": ["json", "stix", "graphml", "csv", "html"]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "Non-empty analyst rationale recorded in the audit log"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "ReleaseExportView (payload UTF-8, payload_sha256, filename, content_type, redaction_summary, audit_entry_id). Never includes signing keys."
+          },
+          "400": { "description": "Invalid ceiling/format or missing reason" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Case marking exceeds release ceiling, or reader role" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/custody/verify": {
+      "post": {
+        "summary": "Stateless Ed25519 verification of a signed release attestation or payload+signature+public_key",
+        "description": "Never accepts private key material. Request body capped at 2 MiB.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["public_key"],
+                "properties": {
+                  "attestation": {
+                    "type": "object",
+                    "description": "ReleaseAttestation JSON (schema v1 ed25519-sha256)"
+                  },
+                  "payload": {
+                    "type": "string",
+                    "description": "Raw payload bytes (UTF-8) signed under DOMAIN_PREFIX when attestation is omitted"
+                  },
+                  "signature_hex": { "type": "string" },
+                  "public_key": {
+                    "type": "string",
+                    "description": "Trusted public key hex or .pub JSON (never a private key)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "SignatureVerifyView (valid, key_fingerprint, public_key, payload_sha256, reason)"
+          },
+          "400": { "description": "Malformed input, private key present, or oversize body" },
+          "401": { "description": "Unauthorized" }
+        }
+      }
+    },
     "/v1/investigations/{id}/export": {
       "get": {
         "summary": "Export investigation archive JSON or interoperability formats (STIX / GraphML / CSV / HTML)",

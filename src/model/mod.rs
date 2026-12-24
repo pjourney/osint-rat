@@ -18,6 +18,7 @@ pub mod collaboration;
 pub mod common;
 pub mod cooccur;
 pub mod custody;
+pub mod custody_studio;
 pub mod delta;
 pub mod entity;
 pub mod event;
@@ -89,7 +90,15 @@ pub use custody::{
     ManifestFileEntry, PrivateKeyFile, PublicKeyFile, ReleaseAttestation,
     SCHEMA_VERSION as RELEASE_SCHEMA_VERSION, SignOptions, VerificationIssue, VerificationReport,
     VerifyOptions, default_attestation_path, generate_keypair, key_fingerprint, load_attestation,
-    load_private_key, load_trusted_public_key, sign_target, verify_target,
+    load_private_key, load_trusted_public_key, sign_target, verify_attestation_crypto,
+    verify_signed_payload, verify_target,
+};
+pub use custody_studio::{
+    CustodyAuditEntryView, CustodyAuditReportView, CustodyReleaseFormat,
+    DEFAULT_CUSTODY_AUDIT_LIMIT, MAX_CUSTODY_AUDIT_LIMIT, MAX_CUSTODY_VERIFY_BYTES,
+    ReleaseExportView, ReleaseObjectCounts, ReleasePreviewView, SignatureVerifyView,
+    case_exceeds_release_ceiling, custody_audit_report_view, fingerprint_public_key_hex,
+    payload_sha256_hex, release_filename, release_preview_view, signature_verify_view,
 };
 pub use delta::{
     CollectorSnapshot, CollectorSnapshotCounts, CollectorSnapshotFilter, DeltaAssertion,
