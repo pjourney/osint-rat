@@ -1373,7 +1373,80 @@ export type GovernanceTab =
   | "watchlists"
   | "resolution"
   | "schema"
-  | "release";
+  | "release"
+  | "ingest";
+
+export type StructuredIngestFormat = "csv" | "json" | "stix";
+
+export type IngestEntityStatus = "new" | "existing";
+
+export interface IngestEntityPreview {
+  kind: string;
+  value: string;
+  label?: string | null;
+  marking: string;
+  notes?: string | null;
+  status: IngestEntityStatus;
+  existing_id?: string | null;
+  existing_ref?: string | null;
+}
+
+export interface IngestRelationshipPreview {
+  from_kind: string;
+  from_value: string;
+  relation: string;
+  to_kind: string;
+  to_value: string;
+  marking: string;
+  notes?: string | null;
+  already_present: boolean;
+}
+
+export interface IngestRowError {
+  line?: number | null;
+  message: string;
+}
+
+export interface IngestPreviewReport {
+  format: string;
+  source_label: string;
+  provenance: string;
+  new_entities: IngestEntityPreview[];
+  existing_entities: IngestEntityPreview[];
+  new_relationships: IngestRelationshipPreview[];
+  row_errors: IngestRowError[];
+  skipped_warnings: string[];
+  schema_warnings: string[];
+}
+
+export interface IngestEntityRef {
+  id: string;
+  short_ref: string;
+  kind: string;
+  value: string;
+  status: IngestEntityStatus;
+}
+
+export interface IngestCommitReport {
+  created_entities: number;
+  matched_existing_entities: number;
+  created_relationships: number;
+  source_id: string;
+  entity_refs: IngestEntityRef[];
+  format: string;
+  source_label: string;
+  provenance: string;
+  skipped_warnings: string[];
+  schema_warnings: string[];
+}
+
+export interface StructuredIngestRequest {
+  format: StructuredIngestFormat;
+  payload: string;
+  source_label: string;
+  provenance?: "external" | "analyst";
+  default_marking?: Marking;
+}
 
 /** Passive collector run ledger row (`GET …/snapshots`). */
 export interface CollectorSnapshotCounts {

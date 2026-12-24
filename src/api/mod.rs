@@ -29,15 +29,17 @@ use crate::model::{
     DEFAULT_MIN_COMMON_NEIGHBORS, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
     DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, EgoDiffOptions, Entity,
     EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields, Finding, GeoView, Hypothesis,
-    HypothesisEvidence, HypothesisStatus, InvestigationData, LinkPredictOptions, LinkPredictRankBy,
-    MAX_BUCKET_SECS, MAX_MIN_COMMON_NEIGHBORS, MAX_PREDICT_LIMIT, MAX_TZ_OFFSET_MINUTES,
+    HypothesisEvidence, HypothesisStatus, IngestCommitReport, IngestEntityRef, IngestPreviewReport,
+    InvestigationData, LinkPredictOptions, LinkPredictRankBy, MAX_BUCKET_SECS,
+    MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS, MAX_PREDICT_LIMIT, MAX_TZ_OFFSET_MINUTES,
     MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions,
     ObjectExplorerView, OntologySchema, OntologySchemaPage, OntologySchemaSaveResult,
     PatternOfLifeOptions, Proposal, ProposalStatus, Provenance, Relationship, ResolutionRejection,
     SavedView, SchemaConformanceReport, SchemaValidationOptions, SnapshotDelta,
-    SnapshotDeltaOptions, TemporalAxis, TemporalQuery, Timestamp, WatchCondition,
-    WatchEvaluationReport, WatchRule, WatchSeverity, Workspace, ach_matrix,
-    analyze_corroboration_as_of, redact_investigation, snapshot_as_of,
+    SnapshotDeltaOptions, StructuredIngestFormat, StructuredIngestOptions, TemporalAxis,
+    TemporalQuery, Timestamp, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity,
+    Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
+    parse_ingest_provenance, plan_structured_ingest, redact_investigation, snapshot_as_of,
     validate_investigation_schema, validate_schema_definition,
 };
 use crate::query::{
@@ -52,7 +54,7 @@ use crate::query::{
     search_all_cases_view, search_around_view, search_case_view, shortest_paths_view,
     snapshot_delta_view,
 };
-use crate::storage::{LinkHypothesisEvidence, NewFinding, SearchPage, Store};
+use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
 const OPENAPI_JSON: &str = include_str!("openapi.json");
 const API_MAX_BODY_BYTES: usize = 1024 * 1024;
@@ -404,6 +406,14 @@ pub fn router_with_ui(
         .route(
             "/v1/investigations/{id}/report",
             get(report_investigation_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/ingest/preview",
+            post(ingest_preview_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/ingest/commit",
+            post(ingest_commit_handler),
         )
         .layer(DefaultBodyLimit::max(API_MAX_BODY_BYTES))
         .with_state(state);
@@ -3242,6 +3252,183 @@ async fn create_finding_handler(
         )
         .map_err(map_authoring_store_error)?;
     Ok((StatusCode::CREATED, Json(finding)))
+}
+
+#[derive(Debug, Deserialize)]
+struct StructuredIngestBody {
+    format: String,
+    payload: String,
+    source_label: String,
+    #[serde(default)]
+    provenance: Option<String>,
+    #[serde(default)]
+    default_marking: Option<String>,
+}
+
+fn parse_structured_ingest_body(body: StructuredIngestBody) -> ApiResult<StructuredIngestOptions> {
+    if body.payload.len() > MAX_INGEST_PAYLOAD_BYTES {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "ingest payload is {} bytes; maximum is {MAX_INGEST_PAYLOAD_BYTES} bytes",
+            body.payload.len()
+        )));
+    }
+    let format = StructuredIngestFormat::parse(&body.format)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.message)))?;
+    let provenance = parse_ingest_provenance(body.provenance.as_deref())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.message)))?;
+    let default_marking = parse_optional_marking(body.default_marking.as_deref())?;
+    Ok(StructuredIngestOptions {
+        format,
+        payload: body.payload,
+        source_label: body.source_label,
+        provenance,
+        default_marking,
+    })
+}
+
+async fn ingest_preview_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<StructuredIngestBody>, JsonRejection>,
+) -> ApiResult<Json<IngestPreviewReport>> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let options = parse_structured_ingest_body(body)?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let report = plan_structured_ingest(&data, &options)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.message)))?;
+    Ok(Json(report))
+}
+
+async fn ingest_commit_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    body: Result<Json<StructuredIngestBody>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<IngestCommitReport>)> {
+    authorize(&headers, &state.token)?;
+    let Json(body) = body.map_err(ApiError::malformed_json)?;
+    let options = parse_structured_ingest_body(body)?;
+    let mut store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let preview = plan_structured_ingest(&data, &options)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.message)))?;
+    if preview.has_row_errors() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "structured ingest has {} row error(s); fix them or dry-run via /ingest/preview",
+            preview.row_errors.len()
+        )));
+    }
+    if !preview.has_new_work() {
+        return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+            "structured ingest has nothing new to commit"
+        )));
+    }
+    let content_hash = Some(hex::encode(Sha256::digest(options.payload.as_bytes())));
+    let batch = build_ingest_batch(&preview, &options, content_hash)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!(error.message)))?;
+    let summary = store
+        .apply_batch(
+            ApplyContext {
+                investigation_id: investigation.id,
+                page_id: None,
+                job_id: None,
+            },
+            &batch,
+        )
+        .map_err(map_authoring_store_error)?;
+    let source_id = summary.source_ids.first().copied().ok_or_else(|| {
+        ApiError::internal(color_eyre::eyre::eyre!(
+            "structured ingest apply produced no source"
+        ))
+    })?;
+    let after = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let mut entity_refs = Vec::new();
+    for planned in preview
+        .new_entities
+        .iter()
+        .chain(preview.existing_entities.iter())
+    {
+        let Some(entity) = after
+            .entities
+            .iter()
+            .find(|entity| entity.kind.as_str() == planned.kind && entity.value == planned.value)
+        else {
+            continue;
+        };
+        entity_refs.push(IngestEntityRef {
+            id: entity.id,
+            short_ref: entity.short_ref().to_string(),
+            kind: planned.kind.clone(),
+            value: planned.value.clone(),
+            status: planned.status,
+        });
+    }
+    let created_relationships = summary.new_relationships;
+    let mut details = Fields::new();
+    details.push("format", options.format.as_str());
+    details.push("source_label", options.source_label.trim());
+    details.push("provenance", options.provenance.as_str());
+    details.push("entity_count", preview.new_entities.len().to_string());
+    details.push(
+        "relationship_count",
+        preview
+            .new_relationships
+            .iter()
+            .filter(|item| !item.already_present)
+            .count()
+            .to_string(),
+    );
+    details.push(
+        "matched_existing",
+        preview.existing_entities.len().to_string(),
+    );
+    let mut targets = vec![source_id];
+    targets.extend(entity_refs.iter().map(|item| item.id));
+    store
+        .append_audit(
+            investigation.id,
+            AuditKind::IngestCommit,
+            &format!(
+                "Structured ingest ({}) from {}: {} new entit(y/ies), {} relationship(s)",
+                options.format.as_str(),
+                options.source_label.trim(),
+                preview.new_entities.len(),
+                created_relationships
+            ),
+            details,
+            targets,
+        )
+        .map_err(map_authoring_store_error)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(IngestCommitReport {
+            created_entities: summary.new_entities,
+            matched_existing_entities: preview.existing_entities.len(),
+            created_relationships,
+            source_id,
+            entity_refs,
+            format: options.format.as_str().to_string(),
+            source_label: options.source_label.trim().to_string(),
+            provenance: options.provenance.as_str().to_string(),
+            skipped_warnings: preview.skipped_warnings,
+            schema_warnings: preview.schema_warnings,
+        }),
+    ))
 }
 
 async fn approve_proposal_handler(
@@ -7107,5 +7294,216 @@ mod tests {
         assert!(kinds.contains(&"entity_created"));
         assert!(kinds.contains(&"relationship_created"));
         assert!(kinds.contains(&"finding_created"));
+    }
+
+    #[tokio::test]
+    async fn structured_ingest_preview_and_commit_are_audited() {
+        let store = seeded_store();
+        let investigation = store
+            .list_investigations()
+            .expect("list")
+            .into_iter()
+            .next()
+            .expect("one");
+        let case_id = investigation.investigation.id.to_string();
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .post(format!("{base}/v1/investigations/{case_id}/ingest/preview"))
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "format": "csv",
+                    "source_label": "feed",
+                    "payload": "kind,value\ndomain,new.example\n"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let missing = client
+            .post(format!(
+                "{base}/v1/investigations/missing-case/ingest/preview"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "format": "csv",
+                    "source_label": "feed",
+                    "payload": "kind,value\ndomain,new.example\n"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("missing");
+        assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let col_rejected = client
+            .post(format!("{base}/v1/investigations/{case_id}/ingest/preview"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "format": "json",
+                    "source_label": "bad-col",
+                    "provenance": "collected",
+                    "payload": "{\"entities\":[{\"kind\":\"domain\",\"value\":\"x.example\"}]}"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("col");
+        assert_eq!(col_rejected.status(), reqwest::StatusCode::BAD_REQUEST);
+        let col_body: serde_json::Value =
+            serde_json::from_slice(&col_rejected.bytes().await.expect("bytes")).expect("json");
+        assert!(
+            col_body["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("collected"),
+            "{col_body}"
+        );
+
+        let ai_rejected = client
+            .post(format!("{base}/v1/investigations/{case_id}/ingest/commit"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "format": "json",
+                    "source_label": "bad-ai",
+                    "provenance": "agent",
+                    "payload": "{\"entities\":[{\"kind\":\"domain\",\"value\":\"y.example\"}]}"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("ai");
+        assert_eq!(ai_rejected.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let preview = client
+            .post(format!("{base}/v1/investigations/{case_id}/ingest/preview"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "format": "csv",
+                    "source_label": "csv-feed",
+                    "provenance": "external",
+                    "default_marking": "tlp:green",
+                    "payload": "kind,value,label\ndomain,Example.COM,Existing\ndomain,fresh.example,Fresh\nbogus,x,\n"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("preview");
+        assert_eq!(preview.status(), reqwest::StatusCode::OK);
+        let preview_body: serde_json::Value =
+            serde_json::from_slice(&preview.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(
+            preview_body["existing_entities"].as_array().unwrap().len(),
+            1
+        );
+        assert_eq!(preview_body["new_entities"].as_array().unwrap().len(), 1);
+        assert!(!preview_body["row_errors"].as_array().unwrap().is_empty());
+
+        let refuse = client
+            .post(format!("{base}/v1/investigations/{case_id}/ingest/commit"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "format": "csv",
+                    "source_label": "csv-feed",
+                    "payload": "kind,value\ndomain,fresh.example\nbogus,x\n"
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("refuse");
+        assert_eq!(refuse.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let stix_payload = r#"{
+          "type":"bundle","id":"bundle--ingest","objects":[
+            {"type":"domain-name","id":"domain-name--a","value":"stix.example"},
+            {"type":"ipv4-addr","id":"ipv4-addr--a","value":"198.51.100.7"},
+            {"type":"relationship","id":"relationship--a","relationship_type":"resolves-to",
+             "source_ref":"domain-name--a","target_ref":"ipv4-addr--a"},
+            {"type":"campaign","id":"campaign--a","name":"skip-me"}
+          ]
+        }"#;
+        let commit = client
+            .post(format!("{base}/v1/investigations/{case_id}/ingest/commit"))
+            .header("Authorization", "Bearer secret-token")
+            .header("content-type", "application/json")
+            .body(
+                serde_json::json!({
+                    "format": "stix",
+                    "source_label": "stix-bundle",
+                    "provenance": "ext",
+                    "payload": stix_payload
+                })
+                .to_string(),
+            )
+            .send()
+            .await
+            .expect("commit");
+        assert_eq!(commit.status(), reqwest::StatusCode::CREATED);
+        let commit_body: serde_json::Value =
+            serde_json::from_slice(&commit.bytes().await.expect("bytes")).expect("json");
+        assert!(commit_body["created_entities"].as_u64().unwrap() >= 2);
+        assert!(commit_body["created_relationships"].as_u64().unwrap() >= 1);
+        assert!(commit_body["source_id"].as_str().is_some());
+        assert!(!commit_body["entity_refs"].as_array().unwrap().is_empty());
+        assert!(
+            commit_body["skipped_warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item.as_str().unwrap_or_default().contains("campaign"))
+        );
+
+        let entities = client
+            .get(format!("{base}/v1/investigations/{case_id}/entities"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("entities");
+        let entities_body: serde_json::Value =
+            serde_json::from_slice(&entities.bytes().await.expect("bytes")).expect("json");
+        assert!(
+            entities_body["entities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["value"] == "stix.example" && item["provenance"] == "external")
+        );
+
+        let audit = client
+            .get(format!("{base}/v1/investigations/{case_id}/audit"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("audit");
+        let audit_body: serde_json::Value =
+            serde_json::from_slice(&audit.bytes().await.expect("bytes")).expect("json");
+        assert!(
+            audit_body["audit"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["kind"] == "ingest_commit"),
+            "expected ingest_commit audit: {audit_body}"
+        );
     }
 }

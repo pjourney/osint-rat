@@ -109,6 +109,8 @@ token = ""
 | `GET` | `/v1/investigations/{id}/audit/verify` | Verify the SHA-256 audit hash chain (`valid`, `entry_count`, `head_hash`, `first_broken_index`, `error`) |
 | `GET` | `/v1/investigations/{id}/export?format=archive\|stix\|graphml\|csv_nodes\|csv_edges\|html&max_marking=…&as_of=…` | Archive JSON (Format 5, default) or interoperability body. Optional `max_marking` / `as_of`; invalid values → **400**. Content-Types: `application/json`, `application/stix+json;version=2.1`, `application/graphml+xml`, `text/csv; charset=utf-8`, `text/html; charset=utf-8` |
 | `GET` | `/v1/investigations/{id}/report?max_marking=tlp-green` | Markdown report. Optional `max_marking` adds a Redaction Notice; invalid values → **400** |
+| `POST` | `/v1/investigations/{id}/ingest/preview` | **Structured Evidence Ingest dry-run** (`format`: `csv`\|`json`\|`stix`, `payload`, `source_label`, optional `provenance` / `default_marking`). Read-only planner: classifies new vs existing entities, relationships, `row_errors`, `skipped_warnings`, and V15 `schema_warnings`. Provenance is **EXT/ANL only** (default `external`); `collected`/`agent` → **400**. Payload max 1 MiB; max 500 entities / 1000 relationships. Unknown case → **404** |
+| `POST` | `/v1/investigations/{id}/ingest/commit` | Commit the same planner through `apply_batch` + immutable `ingest_commit` audit (`format`, `source_label`, entity/relationship counts). Refuses with **400** when `row_errors` is non-empty or nothing new remains. Returns `IngestCommitReport` (`created_entities`, `matched_existing_entities`, `created_relationships`, `source_id`, `entity_refs`). **201** |
 
 `{id}` is a name, UUID, or unique UUID prefix (same as the CLI).
 

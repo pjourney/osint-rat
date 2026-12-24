@@ -1451,6 +1451,67 @@
           "404": { "description": "Unknown investigation" }
         }
       }
+    },
+    "/v1/investigations/{id}/ingest/preview": {
+      "post": {
+        "summary": "Dry-run structured evidence ingest (CSV / JSON / STIX 2.1). Read-only; mutates nothing.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["format", "payload", "source_label"],
+                "properties": {
+                  "format": { "type": "string", "description": "csv|json|stix" },
+                  "payload": { "type": "string", "description": "Raw CSV / JSON / STIX text (max 1 MiB)" },
+                  "source_label": { "type": "string" },
+                  "provenance": { "type": "string", "description": "external|analyst (EXT/ANL). Default external. COL/AI rejected." },
+                  "default_marking": { "type": "string", "description": "Optional TLP default for unmarked rows" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "IngestPreviewReport (new/existing entities, relationships, row_errors, schema_warnings)" },
+          "400": { "description": "Invalid format/provenance/marking/oversized payload" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
+    },
+    "/v1/investigations/{id}/ingest/commit": {
+      "post": {
+        "summary": "Commit structured evidence ingest after dry-run planning. Audited (ingest_commit). Provenance EXT/ANL only.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["format", "payload", "source_label"],
+                "properties": {
+                  "format": { "type": "string", "description": "csv|json|stix" },
+                  "payload": { "type": "string" },
+                  "source_label": { "type": "string" },
+                  "provenance": { "type": "string", "description": "external|analyst (default external)" },
+                  "default_marking": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "IngestCommitReport with source_id and entity_refs" },
+          "400": { "description": "Row errors, nothing new, invalid provenance, or oversized payload" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Reader cannot mutate" },
+          "404": { "description": "Unknown investigation" }
+        }
+      }
     }
   },
   "components": {

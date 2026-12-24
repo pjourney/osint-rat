@@ -51,6 +51,8 @@ pub enum AuditKind {
     FindingCreated,
     ActionRejected,
     EntityUnmerged,
+    /// Structured evidence ingest commit (CSV / JSON / STIX Import Studio).
+    IngestCommit,
 }
 
 impl AuditKind {
@@ -89,6 +91,7 @@ impl AuditKind {
             AuditKind::FindingCreated => "finding_created",
             AuditKind::ActionRejected => "action_rejected",
             AuditKind::EntityUnmerged => "entity_unmerged",
+            AuditKind::IngestCommit => "ingest_commit",
         }
     }
 
@@ -131,6 +134,7 @@ impl AuditKind {
             "relationship_created" | "link_created" => Ok(AuditKind::RelationshipCreated),
             "finding_created" => Ok(AuditKind::FindingCreated),
             "action_rejected" | "proposal_rejected" => Ok(AuditKind::ActionRejected),
+            "ingest_commit" | "ingest" | "structured_ingest" => Ok(AuditKind::IngestCommit),
             other => Err(format!("unknown audit kind {other:?}")),
         }
     }
@@ -170,6 +174,7 @@ impl AuditKind {
             AuditKind::FindingCreated => "finding created",
             AuditKind::ActionRejected => "rejected Action",
             AuditKind::EntityUnmerged => "unmerged",
+            AuditKind::IngestCommit => "ingest commit",
         }
     }
 }

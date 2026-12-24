@@ -292,6 +292,54 @@ async fn gotham_showcase_ui_api_smoke_suite() {
     assert!(global_search["hits"].is_array(), "{global_search}");
     assert!(global_search["total"].is_number(), "{global_search}");
 
+    let ingest_payload = r#"{"entities":[{"kind":"domain","value":"dry-run.example"},{"kind":"ip","value":"203.0.113.50"}],"relationships":[{"from_kind":"domain","from_value":"dry-run.example","relation":"resolves_to","to_kind":"ip","to_value":"203.0.113.50"}]}"#;
+    let ingest_preview = client
+        .post(format!("{base}/v1/investigations/{case}/ingest/preview"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(
+            serde_json::json!({
+                "format": "json",
+                "source_label": "gotham-showcase-dry-run",
+                "provenance": "external",
+                "payload": ingest_payload
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .expect("ingest preview");
+    assert_eq!(
+        ingest_preview.status(),
+        reqwest::StatusCode::OK,
+        "ingest preview"
+    );
+    let ingest_body: serde_json::Value =
+        serde_json::from_slice(&ingest_preview.bytes().await.expect("ingest bytes"))
+            .expect("ingest json");
+    assert!(
+        ingest_body["new_entities"]
+            .as_array()
+            .expect("new_entities")
+            .len()
+            >= 2,
+        "{ingest_body}"
+    );
+    assert!(
+        !ingest_body["new_relationships"]
+            .as_array()
+            .expect("new_relationships")
+            .is_empty(),
+        "{ingest_body}"
+    );
+    assert!(
+        ingest_body["row_errors"]
+            .as_array()
+            .expect("row_errors")
+            .is_empty(),
+        "{ingest_body}"
+    );
+
     let spa = client.get(format!("{base}/")).send().await.expect("spa");
     assert_eq!(spa.status(), reqwest::StatusCode::OK);
     let content_type = spa
