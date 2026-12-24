@@ -27,6 +27,8 @@ import type {
   HypothesisEvidence,
   HypothesisEvidenceResponse,
   HypothesisStatus,
+  IngestCommitReport,
+  IngestPreviewReport,
   Investigation,
   InvestigationsResponse,
   LinkPredictionReport,
@@ -61,6 +63,7 @@ import type {
   SnapshotDelta,
   SnapshotsResponse,
   SourcesResponse,
+  StructuredIngestRequest,
   TemporalAxis,
   TemporalAxisQuery,
   GraphAsOfView,
@@ -275,6 +278,28 @@ export class ApiClient {
   async verifyAudit(id: string): Promise<AuditVerifyReport> {
     return this.getJson<AuditVerifyReport>(
       `/v1/investigations/${encodeURIComponent(id)}/audit/verify`,
+    );
+  }
+
+  async previewIngest(
+    id: string,
+    input: StructuredIngestRequest,
+  ): Promise<IngestPreviewReport> {
+    return this.sendJson<IngestPreviewReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/ingest/preview`,
+      "POST",
+      input,
+    );
+  }
+
+  async commitIngest(
+    id: string,
+    input: StructuredIngestRequest,
+  ): Promise<IngestCommitReport> {
+    return this.sendJson<IngestCommitReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/ingest/commit`,
+      "POST",
+      input,
     );
   }
 

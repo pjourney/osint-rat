@@ -426,6 +426,13 @@ export default function App() {
         run: () => openGovernanceTab("schema"),
       },
       {
+        id: "gov:ingest",
+        label: "Open Ingest Studio",
+        hint: "governance · structured CSV / JSON / STIX import",
+        group: "Governance",
+        run: () => openGovernanceTab("ingest"),
+      },
+      {
         id: "gov:release",
         label: "Open Release Studio",
         hint: "governance",

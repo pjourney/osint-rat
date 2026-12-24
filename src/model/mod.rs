@@ -29,6 +29,7 @@ pub mod graph_intel;
 pub mod hypothesis;
 pub mod identity;
 pub mod ids;
+pub mod ingest;
 pub mod investigation;
 pub mod job;
 pub mod link_predict;
@@ -132,6 +133,13 @@ pub use hypothesis::{
 };
 pub use identity::Identity;
 pub use ids::{RefKind, ShortRef, find_refs, parse_ref_list};
+pub use ingest::{
+    IngestCommitReport, IngestEntityPreview, IngestEntityRef, IngestEntityStatus,
+    IngestPreviewReport, IngestRelationshipPreview, IngestRowError, MAX_INGEST_ENTITIES,
+    MAX_INGEST_PAYLOAD_BYTES, MAX_INGEST_RELATIONSHIPS, StructuredIngestError,
+    StructuredIngestFormat, StructuredIngestOptions, build_ingest_batch, parse_ingest_provenance,
+    plan_structured_ingest,
+};
 pub use investigation::{Investigation, InvestigationSummary};
 pub use job::{JobRecord, JobStatus};
 pub use link_predict::{

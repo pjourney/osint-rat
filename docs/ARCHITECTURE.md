@@ -58,6 +58,7 @@ A useful order:
 | `files.rs` | Investigation directory layout and content-addressed snapshot storage. |
 | `collectors/` | `Collector` trait plus built-ins: DNS, RDAP, HTTP, TLS, certificate transparency, IP intelligence, repository, file, email, username, subdomain, optional API wrappers, and `[[collectors.external]]` sidecars. `diagnose` turns observations into structured readings. Collectors return a `CollectionOutput` and never touch the database. |
 | `ingest/` | STIX 2.1, MISP, CSV/JSON observables, and Evidence Batch parsing. Untrusted files are size-capped; malformed input is an error, not a panic. Timestamps and coordinates are parsed without panicking. |
+| `model/ingest.rs` | Structured Evidence Ingestion planner for the Gotham Import Studio (`csv` / `json` / `stix`). Pure dry-run against `InvestigationData` (dedupe, row errors, schema warnings) plus `EvidenceBatch` construction for commit. Provenance locked to EXT/ANL. HTTP: `POST …/ingest/preview` and `POST …/ingest/commit` (audited `ingest_commit`). |
 | `geo/` | Optional local geo database (JSON records or MMDB). Lookups stay on disk. Missing files return `None`. |
 | `playbook/` | YAML playbooks and watch-set automations. Parse without panicking. Gather (collect/tools) runs on a job thread; commit applies every batch in one SQLite transaction. Active tools, nested playbooks, and silent finding writes are refused. |
 | `tools/` | External tool registry: `PATH` detection, built-in and user-defined tool definitions, argument templates. |

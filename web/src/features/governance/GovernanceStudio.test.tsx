@@ -62,6 +62,9 @@ describe("GovernanceStudio", () => {
     await user.click(screen.getByTestId("governance-tab-schema"));
     await waitFor(() => expect(screen.getByTestId("schema-studio")).toBeInTheDocument());
 
+    await user.click(screen.getByTestId("governance-tab-ingest"));
+    await waitFor(() => expect(screen.getByTestId("ingest-studio")).toBeInTheDocument());
+
     await user.click(screen.getByTestId("governance-tab-release"));
     await waitFor(() => expect(screen.getByTestId("release-tab")).toBeInTheDocument());
 
