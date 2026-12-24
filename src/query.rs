@@ -19,7 +19,8 @@ use crate::model::{
     CyclesOptions, CyclesReport, DEFAULT_MAX_HOPS, DEFAULT_MAX_PATHS, DEFAULT_MIN_CASES,
     DEFAULT_RECENT_ACTIVITY_LIMIT, DeltaError, DossierComposeResult, DossierExportError,
     DossierExportView, DossierFormat, DossierRequest, EgoDiffOptions, EgoDiffReport, Entity,
-    EntityKind, EntityMergeRecord, EntityMergeStatus, Fields, InvestigationData, LinkPredictError,
+    EntityKind, EntityMergeRecord, EntityMergeStatus, Fields, GraphWorkbenchQuery,
+    GraphWorkbenchStamp, GraphWorkbenchView, InvestigationData, LinkPredictError,
     LinkPredictOptions, LinkPredictionReport, MAX_RECENT_ACTIVITY_LIMIT, Marking, MatchEvidence,
     MotifError, MotifsOptions, MotifsReport, ObjectExplorerPivotSummary, ObjectExplorerView,
     ObjectView, OntologySchema, OperationsKpis, OperationsOverviewView, OqlEvalContext, OqlMatch,
@@ -33,17 +34,18 @@ use crate::model::{
     SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, TemporalAxis, TemporalQuery,
     Timestamp, UnmergeResult, WatchCondition, WatchEvaluationReport, Workspace,
     archive_payload_sha256_hex, build_case_timeline, build_dossier_export_payload,
-    build_intelligence_dossier, build_match_query, build_object_explorer_for_entity,
-    build_schema_conformance_report, case_exceeds_release_ceiling, case_overlaps,
-    centrality_report, co_occurrence_report, common_neighbors, connected_components,
-    cross_case_matrix, cross_case_overlaps, custody_audit_report_view, detect_communities,
-    detect_cycles, detect_motifs, detect_property_conflicts, diff_graph_as_of, diff_snapshot,
-    dossier_filename, ego_diff, evaluate_oql, find_bridges_and_articulations,
-    list_collector_snapshots, marking_from_fields, parse_oql, pattern_of_life_report,
-    payload_sha256_hex, pivot_lookup, predict_missing_links, redact_investigation,
-    release_filename, release_preview_view, search_around, shortest_paths, signature_verify_view,
-    snapshot_as_of, stricter_marking, suggest_resolutions, summarize_pivot_for_case,
-    tlp_distribution, validate_batch_decide, validate_investigation_schema, verify_audit_chain,
+    build_graph_workbench, build_intelligence_dossier, build_match_query,
+    build_object_explorer_for_entity, build_schema_conformance_report,
+    case_exceeds_release_ceiling, case_overlaps, centrality_report, co_occurrence_report,
+    common_neighbors, connected_components, cross_case_matrix, cross_case_overlaps,
+    custody_audit_report_view, detect_communities, detect_cycles, detect_motifs,
+    detect_property_conflicts, diff_graph_as_of, diff_snapshot, dossier_filename, ego_diff,
+    evaluate_oql, find_bridges_and_articulations, list_collector_snapshots, marking_from_fields,
+    parse_oql, pattern_of_life_report, payload_sha256_hex, pivot_lookup, predict_missing_links,
+    redact_investigation, release_filename, release_preview_view, search_around, shortest_paths,
+    signature_verify_view, snapshot_as_of, stricter_marking, suggest_resolutions,
+    summarize_pivot_for_case, tlp_distribution, validate_batch_decide,
+    validate_investigation_schema, verify_audit_chain,
 };
 use crate::model::{BatchDecideOutcome, BatchDecideOutcomeStatus, BatchDecideReport};
 use crate::model::{enforce_archive_payload_cap, provenance_breakdown};
@@ -2063,6 +2065,17 @@ pub fn geo_view(data: &InvestigationData) -> crate::model::GeoView {
 /// Callers must apply `as_of` and marking-ceiling redaction before invoking.
 pub fn geo_studio_view(data: &InvestigationData, radius_km: f64) -> crate::model::GeoStudioView {
     crate::model::build_geo_studio(data, radius_km)
+}
+
+/// Graph Canvas workbench (`GET …/graph/workbench`). Pure; no SQLite.
+///
+/// Callers must apply `as_of` / `axis` and marking-ceiling redaction before invoking.
+pub fn graph_workbench_view(
+    data: &InvestigationData,
+    query: &GraphWorkbenchQuery,
+    stamp: GraphWorkbenchStamp,
+) -> GraphWorkbenchView {
+    build_graph_workbench(data, query, stamp)
 }
 
 /// Runs schema conformance and returns the Schema Studio report shape.

@@ -59,6 +59,7 @@ export type PinnedLensRecord = {
 const LAYOUT_MODES: ReadonlySet<string> = new Set([
   "force",
   "radial",
+  "hierarchy",
   "community",
   "triad",
   "graph-map",

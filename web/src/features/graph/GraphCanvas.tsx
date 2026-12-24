@@ -68,10 +68,18 @@ type Props = {
   onPinNode: (id: string, point: LayoutPoint) => void;
   onUnpinNode: (id: string) => void;
   fitToken: number;
+  fitSelectionToken?: number;
   resetToken: number;
   zoomInToken: number;
   zoomOutToken: number;
   onViewportChange?: (info: { zoom: number; nodeCount: number; edgeCount: number }) => void;
+  onLayoutSnapshot?: (info: {
+    positions: Map<string, LayoutPoint>;
+    pan: { x: number; y: number };
+    zoom: number;
+    width: number;
+    height: number;
+  }) => void;
 };
 
 type DragState =
@@ -118,10 +126,12 @@ export function GraphCanvas({
   onPinNode,
   onUnpinNode,
   fitToken,
+  fitSelectionToken = 0,
   resetToken,
   zoomInToken,
   zoomOutToken,
   onViewportChange,
+  onLayoutSnapshot,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 1200, height: 800 });
@@ -199,6 +209,16 @@ export function GraphCanvas({
   }, [edges.length, nodes.length, onViewportChange, zoom]);
 
   useEffect(() => {
+    onLayoutSnapshot?.({
+      positions,
+      pan,
+      zoom,
+      width: size.width,
+      height: size.height,
+    });
+  }, [onLayoutSnapshot, pan, positions, size.height, size.width, zoom]);
+
+  useEffect(() => {
     const bounds = layoutBounds(positions);
     if (!bounds) {
       return;
@@ -216,6 +236,48 @@ export function GraphCanvas({
       y: size.height / 2 - ((bounds.minY + bounds.maxY) / 2) * scale,
     });
   }, [fitToken]); // eslint-disable-line react-hooks/exhaustive-deps -- fit is intentional
+
+  useEffect(() => {
+    if (fitSelectionToken <= 0 || !selectedNodeId) {
+      return;
+    }
+    const selected = positions.get(selectedNodeId);
+    if (!selected) {
+      return;
+    }
+    const neighborIds = new Set<string>([selectedNodeId]);
+    for (const edge of edges) {
+      if (edge.relationship.from_id === selectedNodeId) {
+        neighborIds.add(edge.relationship.to_id);
+      }
+      if (edge.relationship.to_id === selectedNodeId) {
+        neighborIds.add(edge.relationship.from_id);
+      }
+    }
+    const subset = new Map<string, LayoutPoint>();
+    for (const id of neighborIds) {
+      const point = positions.get(id);
+      if (point) {
+        subset.set(id, point);
+      }
+    }
+    const bounds = layoutBounds(subset);
+    if (!bounds) {
+      return;
+    }
+    const pad = 48;
+    const bw = Math.max(bounds.maxX - bounds.minX, 1);
+    const bh = Math.max(bounds.maxY - bounds.minY, 1);
+    const scale = Math.min(
+      MAX_ZOOM,
+      Math.max(MIN_ZOOM, Math.min((size.width - pad * 2) / bw, (size.height - pad * 2) / bh)),
+    );
+    setZoom(scale);
+    setPan({
+      x: size.width / 2 - ((bounds.minX + bounds.maxX) / 2) * scale,
+      y: size.height / 2 - ((bounds.minY + bounds.maxY) / 2) * scale,
+    });
+  }, [fitSelectionToken]); // eslint-disable-line react-hooks/exhaustive-deps -- fit selection is intentional
 
   useEffect(() => {
     setZoom(1);
@@ -274,7 +336,11 @@ export function GraphCanvas({
     if (event.button !== 0) {
       return;
     }
-    (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
+    try {
+      (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
+    } catch {
+      // jsdom and some hosts lack an active pointer for capture.
+    }
     setDrag({
       mode: "pan",
       startX: event.clientX,
@@ -552,7 +618,11 @@ export function GraphCanvas({
                 style={{ cursor: "grab" }}
                 onPointerDown={(event) => {
                   event.stopPropagation();
-                  (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
+                  try {
+                    (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
+                  } catch {
+                    // jsdom and some hosts lack an active pointer for capture.
+                  }
                   setDrag({
                     mode: "node",
                     id: entity.id,
@@ -567,6 +637,8 @@ export function GraphCanvas({
                   event.stopPropagation();
                   if (isPinned) {
                     onUnpinNode(entity.id);
+                  } else {
+                    onPinNode(entity.id, pos);
                   }
                 }}
                 onPointerEnter={(event) => {

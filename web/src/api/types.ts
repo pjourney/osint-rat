@@ -1009,6 +1009,78 @@ export interface GraphAsOfView {
   relationship_count: number;
 }
 
+export type GraphWorkbenchAxis = "valid" | "recorded";
+
+export interface GraphWorkbenchNode {
+  id: string;
+  reference: string;
+  kind: string;
+  value: string;
+  label: string;
+  provenance: Provenance;
+  marking: Marking;
+  hop?: number | null;
+  community_id?: number | null;
+  centrality_score: number;
+  pagerank: number;
+  degree: number;
+  is_articulation_point: boolean;
+  admiralty?: string | null;
+}
+
+export interface GraphWorkbenchEdge {
+  id: string;
+  reference: string;
+  kind: string;
+  from_id: string;
+  to_id: string;
+  from_ref: string;
+  to_ref: string;
+  provenance: Provenance;
+  confidence: Confidence;
+  is_bridge: boolean;
+  on_shortest_path: boolean;
+}
+
+export interface GraphWorkbenchView {
+  nodes: GraphWorkbenchNode[];
+  edges: GraphWorkbenchEdge[];
+  node_count: number;
+  edge_count: number;
+  seed_id?: string | null;
+  hops_used?: number | null;
+  truncated: boolean;
+  provenance: {
+    collected: number;
+    external: number;
+    analyst: number;
+    analytical: number;
+    agent: number;
+  };
+  provenance_badges: Record<string, number>;
+  redaction: {
+    max_marking?: Marking | null;
+    entities: number;
+    relationships: number;
+    total_redacted: number;
+  };
+  shortest_path?: {
+    found: boolean;
+    hops: number;
+    node_ids: string[];
+    edge_ids: string[];
+  } | null;
+  communities: Array<{ id: number; member_ids: string[]; size: number }>;
+  articulation_ids: string[];
+  bridge_ids: string[];
+  max_marking?: Marking | null;
+  as_of?: string | null;
+  known_at?: string | null;
+  axis?: GraphWorkbenchAxis | null;
+  passive_only: boolean;
+  zero_writeback: boolean;
+}
+
 export interface GraphAsOfSnapshot {
   entities: Entity[];
   relationships: Relationship[];

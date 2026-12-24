@@ -1,6 +1,13 @@
 export { GraphWorkbench } from "./GraphWorkbench";
 export type { SuggestedLinkAuthorRequest } from "./GraphWorkbench";
-export { computeLayout, layoutForce, layoutRadial, layoutCommunity, seededUnit } from "./layout";
+export {
+  computeLayout,
+  layoutForce,
+  layoutRadial,
+  layoutHierarchy,
+  layoutCommunity,
+  seededUnit,
+} from "./layout";
 export type { LayoutKind } from "./layout";
 export {
   pathHighlight,
@@ -47,3 +54,6 @@ export type {
 } from "./graphExport";
 export { GraphExportPopover } from "./GraphExportPopover";
 export { PinnedLensesPopover } from "./PinnedLensesPopover";
+export { GraphMiniMap } from "./GraphMiniMap";
+export { GraphInspectorDrawer } from "./GraphInspectorDrawer";
+export { subgraphToCsv, subgraphToJson, buildSubgraphExport } from "./subgraphExport";

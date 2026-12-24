@@ -31,6 +31,7 @@ pub mod geo;
 pub mod geo_studio;
 pub mod graph;
 pub mod graph_intel;
+pub mod graph_workbench;
 pub mod hypothesis;
 pub mod identity;
 pub mod ids;
@@ -174,6 +175,13 @@ pub use graph_intel::{
     PathStep, ShortestPathsReport, betweenness_centrality, centrality_report, common_neighbors,
     connected_components, detect_communities, find_bridges_and_articulations, k_core_decomposition,
     pagerank, shortest_paths,
+};
+pub use graph_workbench::{
+    DEFAULT_WORKBENCH_HOPS, GraphWorkbenchEdge, GraphWorkbenchError, GraphWorkbenchNode,
+    GraphWorkbenchQuery, GraphWorkbenchStamp, GraphWorkbenchView, MAX_WORKBENCH_HOPS,
+    MIN_WORKBENCH_HOPS, WorkbenchAxis, WorkbenchCommunity, WorkbenchRedactionSummary,
+    WorkbenchShortestPath, build_graph_workbench, parse_workbench_hops, parse_workbench_kinds,
+    parse_workbench_path_pair, parse_workbench_predicates, parse_workbench_provenances,
 };
 pub use hypothesis::{
     AchEvidenceCell, AchEvidenceRow, AchHypothesisRow, AchMatrix, EvidenceKind, EvidenceKindError,

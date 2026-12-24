@@ -694,6 +694,14 @@ export default function App() {
                   });
                   setAuthoringKind("relationship");
                 }}
+                onOpenObjectExplorer={(entityId) => {
+                  setSelectedEntityId(entityId);
+                  setView("ontology");
+                }}
+                onOpenTimeline={(entityId) => {
+                  setSelectedEntityId(entityId);
+                  setView("timeline");
+                }}
               />
             )}
             {activeInvestigation && view === "map" && (
