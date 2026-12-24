@@ -1135,7 +1135,7 @@ mod tests {
             .expect("v1 finding");
         assert_eq!(current_version(&connection).expect("v1 version"), 1);
         let applied = migrate(&mut connection).expect("applies later versions");
-        assert_eq!(applied, 15);
+        assert_eq!(applied, 16);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1183,7 +1183,7 @@ mod tests {
         assert_eq!(count, 1);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 16",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 17",
                 [],
                 |row| row.get(0),
             )
@@ -1243,7 +1243,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v2 version"), 2);
         let applied = migrate(&mut connection).expect("applies v3+");
-        assert_eq!(applied, 14);
+        assert_eq!(applied, 15);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1308,7 +1308,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v3 version"), 3);
         let applied = migrate(&mut connection).expect("applies v4+");
-        assert_eq!(applied, 13);
+        assert_eq!(applied, 14);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1324,7 +1324,7 @@ mod tests {
         assert_eq!(entity_value, "example.com");
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 16",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 17",
                 [],
                 |row| row.get(0),
             )
@@ -1370,7 +1370,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v4 version"), 4);
         let applied = migrate(&mut connection).expect("applies v5+");
-        assert_eq!(applied, 12);
+        assert_eq!(applied, 13);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1390,7 +1390,7 @@ mod tests {
         assert_eq!(count, 0);
         let down: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM schema_migrations WHERE version > 16",
+                "SELECT COUNT(*) FROM schema_migrations WHERE version > 17",
                 [],
                 |row| row.get(0),
             )
@@ -1430,7 +1430,7 @@ mod tests {
             .expect("investigation");
         assert_eq!(current_version(&connection).expect("v5 version"), 5);
         let applied = migrate(&mut connection).expect("applies v6+");
-        assert_eq!(applied, 11);
+        assert_eq!(applied, 12);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1498,7 +1498,7 @@ mod tests {
             .expect("entity");
         assert_eq!(current_version(&connection).expect("v6 version"), 6);
         let applied = migrate(&mut connection).expect("applies v7+");
-        assert_eq!(applied, 10);
+        assert_eq!(applied, 11);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1606,7 +1606,7 @@ mod tests {
             .expect("event");
         assert_eq!(current_version(&connection).expect("v7 version"), 7);
         let applied = migrate(&mut connection).expect("applies v8+");
-        assert_eq!(applied, 9);
+        assert_eq!(applied, 10);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1688,7 +1688,7 @@ mod tests {
             .expect("entity source");
         assert_eq!(current_version(&connection).expect("v8 version"), 8);
         let applied = migrate(&mut connection).expect("applies v9+");
-        assert_eq!(applied, 8);
+        assert_eq!(applied, 9);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1771,7 +1771,7 @@ mod tests {
             )
             .expect("audit 2");
         let applied = migrate(&mut connection).expect("applies v10+");
-        assert_eq!(applied, 7);
+        assert_eq!(applied, 8);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1868,7 +1868,7 @@ mod tests {
         }
         assert_eq!(current_version(&connection).expect("v10"), 10);
         let applied = migrate(&mut connection).expect("applies later versions");
-        assert_eq!(applied, 6);
+        assert_eq!(applied, 7);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -1941,7 +1941,7 @@ mod tests {
         }
         assert_eq!(current_version(&connection).expect("v11"), 11);
         let applied = migrate(&mut connection).expect("applies v12+");
-        assert_eq!(applied, 5);
+        assert_eq!(applied, 6);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -2004,7 +2004,7 @@ mod tests {
         }
         assert_eq!(current_version(&connection).expect("v12"), 12);
         let applied = migrate(&mut connection).expect("applies v13+");
-        assert_eq!(applied, 4);
+        assert_eq!(applied, 5);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
@@ -2054,7 +2054,7 @@ mod tests {
         }
         assert_eq!(current_version(&connection).expect("v13"), 13);
         let applied = migrate(&mut connection).expect("applies v14+");
-        assert_eq!(applied, 3);
+        assert_eq!(applied, 4);
         assert_eq!(
             current_version(&connection).expect("latest"),
             latest_version()
