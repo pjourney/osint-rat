@@ -14,11 +14,14 @@ import type {
   SearchHit,
   Source,
 } from "./api/types";
+import type { PaletteItem } from "./components/CommandPalette";
 import { CommandPalette } from "./components/CommandPalette";
 import { InspectorDrawer } from "./components/InspectorDrawer";
 import { LeftRail } from "./components/LeftRail";
 import { TokenGate } from "./components/TokenGate";
 import { TopBar } from "./components/TopBar";
+import { GraphWorkbench } from "./features/graph";
+import type { OverlayFlags } from "./features/graph";
 import { AuditView } from "./views/AuditView";
 import { OntologyView } from "./views/OntologyView";
 import { OverviewView } from "./views/OverviewView";
@@ -62,6 +65,12 @@ export default function App() {
   const [assertions, setAssertions] = useState<PropertyAssertion[]>([]);
   const [neighborhood, setNeighborhood] = useState<SearchAroundView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [pathSourceId, setPathSourceId] = useState<string | null>(null);
+  const [pathTargetId, setPathTargetId] = useState<string | null>(null);
+  const [searchAroundRequest, setSearchAroundRequest] = useState<{ entityId: string } | null>(null);
+  const [egoDiffRequest, setEgoDiffRequest] = useState<{ entityId: string } | null>(null);
+  const [externalOverlayToggle, setExternalOverlayToggle] = useState<keyof OverlayFlags | null>(null);
+  const [fitRequestToken, setFitRequestToken] = useState(0);
 
   const connectWithToken = useCallback(async (token: string, preferredCase: string | null) => {
     const next = new ApiClient({ token });
@@ -212,7 +221,54 @@ export default function App() {
   );
 
   const inspectorOpen =
-    selectedEntityId !== null && (view === "ontology" || view === "workspace");
+    selectedEntityId !== null &&
+    (view === "ontology" || view === "workspace" || view === "graph");
+
+  const graphPaletteActions = useMemo<PaletteItem[]>(
+    () => [
+      {
+        id: "graph:fit",
+        label: "Fit Graph Viewport",
+        hint: "graph",
+        group: "Graph",
+        run: () => {
+          setView("graph");
+          setFitRequestToken((value) => value + 1);
+        },
+      },
+      {
+        id: "graph:bridges",
+        label: "Toggle Bridges Overlay",
+        hint: "graph",
+        group: "Graph",
+        run: () => {
+          setView("graph");
+          setExternalOverlayToggle("bridges");
+        },
+      },
+      {
+        id: "graph:communities",
+        label: "Toggle Communities Overlay",
+        hint: "graph",
+        group: "Graph",
+        run: () => {
+          setView("graph");
+          setExternalOverlayToggle("communities");
+        },
+      },
+      {
+        id: "graph:centrality",
+        label: "Toggle Centrality Overlay",
+        hint: "graph",
+        group: "Graph",
+        run: () => {
+          setView("graph");
+          setExternalOverlayToggle("centrality");
+        },
+      },
+    ],
+    [],
+  );
 
   const onPaletteSearch = useCallback(
     (query: string) => {
@@ -331,11 +387,25 @@ export default function App() {
                 }}
               />
             )}
-            {view === "graph" && (
-              <PlaceholderView
-                title="Graph Explorer"
-                pr="UI PR 2"
-                summary="Interactive neighborhood, pathfinding, and centrality views will land here."
+            {activeInvestigation && view === "graph" && (
+              <GraphWorkbench
+                client={client}
+                caseId={activeInvestigation.id}
+                entities={bundle.entities}
+                relationships={bundle.relationships}
+                selectedEntityId={selectedEntityId}
+                onSelectEntity={setSelectedEntityId}
+                pathSourceId={pathSourceId}
+                pathTargetId={pathTargetId}
+                onPathSource={setPathSourceId}
+                onPathTarget={setPathTargetId}
+                egoDiffRequest={egoDiffRequest}
+                onEgoDiffRequestConsumed={() => setEgoDiffRequest(null)}
+                searchAroundRequest={searchAroundRequest}
+                onSearchAroundRequestConsumed={() => setSearchAroundRequest(null)}
+                externalOverlayToggle={externalOverlayToggle}
+                onExternalOverlayToggleConsumed={() => setExternalOverlayToggle(null)}
+                fitRequestToken={fitRequestToken}
               />
             )}
             {view === "ach" && (
@@ -376,7 +446,27 @@ export default function App() {
             onClose={() => setSelectedEntityId(null)}
             onSelectNeighbor={(entityId) => {
               setSelectedEntityId(entityId);
-              setView("ontology");
+              if (view !== "graph") {
+                setView("ontology");
+              }
+            }}
+            onSearchAround={(entityId) => {
+              setSelectedEntityId(entityId);
+              setView("graph");
+              setSearchAroundRequest({ entityId });
+            }}
+            onSetPathSource={(entityId) => {
+              setPathSourceId(entityId);
+              setView("graph");
+            }}
+            onSetPathTarget={(entityId) => {
+              setPathTargetId(entityId);
+              setView("graph");
+            }}
+            onEgoDiff={(entityId) => {
+              setSelectedEntityId(entityId);
+              setView("graph");
+              setEgoDiffRequest({ entityId });
             }}
           />
         </div>
@@ -401,6 +491,7 @@ export default function App() {
             setView("ontology");
           }
         }}
+        graphActions={graphPaletteActions}
       />
     </div>
   );

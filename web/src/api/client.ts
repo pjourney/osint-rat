@@ -2,6 +2,11 @@ import type {
   AssertionsResponse,
   AuditListResponse,
   AuditVerifyReport,
+  BridgesReport,
+  CentralityReport,
+  CommunityReport,
+  CyclesReport,
+  EgoDiffReport,
   EntitiesResponse,
   Entity,
   EventsResponse,
@@ -9,10 +14,13 @@ import type {
   HypothesesResponse,
   Investigation,
   InvestigationsResponse,
+  MotifsReport,
   RelationshipsResponse,
   SearchAroundView,
   SearchPage,
+  ShortestPathsReport,
   SourcesResponse,
+  TemporalAxis,
   UiBootstrap,
 } from "./types";
 
@@ -126,12 +134,213 @@ export class ApiClient {
     id: string,
     seed: string,
     hops = 1,
+    options: { asOf?: string; knownAt?: string; kind?: string; link?: string } = {},
   ): Promise<SearchAroundView> {
     const params = new URLSearchParams();
     params.set("seed", seed);
     params.set("hops", String(hops));
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    if (options.kind) {
+      params.set("kind", options.kind);
+    }
+    if (options.link) {
+      params.set("link", options.link);
+    }
     return this.getJson<SearchAroundView>(
       `/v1/investigations/${encodeURIComponent(id)}/search-around?${params}`,
+    );
+  }
+
+  async graphPath(
+    id: string,
+    from: string,
+    to: string,
+    options: {
+      directed?: boolean;
+      maxHops?: number;
+      maxPaths?: number;
+      asOf?: string;
+      knownAt?: string;
+    } = {},
+  ): Promise<ShortestPathsReport> {
+    const params = new URLSearchParams();
+    params.set("from", from);
+    params.set("to", to);
+    if (options.directed !== undefined) {
+      params.set("directed", String(options.directed));
+    }
+    if (options.maxHops !== undefined) {
+      params.set("max_hops", String(options.maxHops));
+    }
+    if (options.maxPaths !== undefined) {
+      params.set("max_paths", String(options.maxPaths));
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    return this.getJson<ShortestPathsReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/graph/path?${params}`,
+    );
+  }
+
+  async graphBridges(
+    id: string,
+    options: { asOf?: string; knownAt?: string } = {},
+  ): Promise<BridgesReport> {
+    const params = new URLSearchParams();
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<BridgesReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/graph/bridges${suffix}`,
+    );
+  }
+
+  async graphCentrality(
+    id: string,
+    options: { top?: number; directed?: boolean; asOf?: string; knownAt?: string } = {},
+  ): Promise<CentralityReport> {
+    const params = new URLSearchParams();
+    if (options.top !== undefined) {
+      params.set("top", String(options.top));
+    }
+    if (options.directed !== undefined) {
+      params.set("directed", String(options.directed));
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<CentralityReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/graph/centrality${suffix}`,
+    );
+  }
+
+  async graphCommunities(
+    id: string,
+    options: { minSize?: number; asOf?: string; knownAt?: string } = {},
+  ): Promise<CommunityReport> {
+    const params = new URLSearchParams();
+    if (options.minSize !== undefined) {
+      params.set("min_size", String(options.minSize));
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<CommunityReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/graph/communities${suffix}`,
+    );
+  }
+
+  async graphMotifs(
+    id: string,
+    options: {
+      minStarDegree?: number;
+      minSharedPivots?: number;
+      limit?: number;
+      asOf?: string;
+      knownAt?: string;
+    } = {},
+  ): Promise<MotifsReport> {
+    const params = new URLSearchParams();
+    if (options.minStarDegree !== undefined) {
+      params.set("min_star_degree", String(options.minStarDegree));
+    }
+    if (options.minSharedPivots !== undefined) {
+      params.set("min_shared_pivots", String(options.minSharedPivots));
+    }
+    if (options.limit !== undefined) {
+      params.set("limit", String(options.limit));
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<MotifsReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/graph/motifs${suffix}`,
+    );
+  }
+
+  async graphCycles(
+    id: string,
+    options: {
+      directed?: boolean;
+      maxLen?: number;
+      limit?: number;
+      asOf?: string;
+      knownAt?: string;
+    } = {},
+  ): Promise<CyclesReport> {
+    const params = new URLSearchParams();
+    if (options.directed !== undefined) {
+      params.set("directed", String(options.directed));
+    }
+    if (options.maxLen !== undefined) {
+      params.set("max_len", String(options.maxLen));
+    }
+    if (options.limit !== undefined) {
+      params.set("limit", String(options.limit));
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<CyclesReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/graph/cycles${suffix}`,
+    );
+  }
+
+  async graphEgoDiff(
+    id: string,
+    entity: string,
+    from: string,
+    to: string,
+    options: {
+      depth?: number;
+      axis?: TemporalAxis;
+      knownAt?: string;
+    } = {},
+  ): Promise<EgoDiffReport> {
+    const params = new URLSearchParams();
+    params.set("entity", entity);
+    params.set("from", from);
+    params.set("to", to);
+    if (options.depth !== undefined) {
+      params.set("depth", String(options.depth));
+    }
+    if (options.axis) {
+      params.set("axis", options.axis);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    return this.getJson<EgoDiffReport>(
+      `/v1/investigations/${encodeURIComponent(id)}/graph/ego-diff?${params}`,
     );
   }
 

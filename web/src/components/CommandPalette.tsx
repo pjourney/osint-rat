@@ -18,13 +18,14 @@ type Props = {
   searchHits: SearchHit[];
   onSearch: (query: string) => void;
   onSelectHit: (hit: SearchHit) => void;
+  graphActions?: PaletteItem[];
 };
 
 const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "workspace", label: "Open Workspace Overview", hint: "case KPIs" },
   { id: "ontology", label: "Open Ontology Explorer", hint: "entities" },
   { id: "audit", label: "Open Audit & Custody Log", hint: "hash chain" },
-  { id: "graph", label: "Graph (coming soon)", hint: "UI PR 2" },
+  { id: "graph", label: "Switch to Graph Workbench", hint: "link analysis" },
   { id: "ach", label: "ACH (coming soon)", hint: "UI PR 3" },
   { id: "oql", label: "OQL (coming soon)", hint: "UI PR 3" },
   { id: "intel", label: "Intel (coming soon)", hint: "UI PR 2" },
@@ -40,6 +41,7 @@ export function CommandPalette({
   searchHits,
   onSearch,
   onSelectHit,
+  graphActions = [],
 }: Props) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -68,6 +70,13 @@ export function CommandPalette({
           onClose();
         },
       })),
+      ...graphActions.map((action) => ({
+        ...action,
+        run: () => {
+          action.run();
+          onClose();
+        },
+      })),
       ...searchHits.map((hit) => ({
         id: `hit:${hit.kind}:${hit.item_id}`,
         label: hit.title,
@@ -88,7 +97,7 @@ export function CommandPalette({
         item.hint.toLowerCase().includes(q) ||
         item.group.toLowerCase().includes(q),
     );
-  }, [cases, onClose, onNavigate, onSelectCase, onSelectHit, query, searchHits]);
+  }, [cases, graphActions, onClose, onNavigate, onSelectCase, onSelectHit, query, searchHits]);
 
   useEffect(() => {
     if (!open) {

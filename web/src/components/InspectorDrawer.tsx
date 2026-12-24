@@ -19,6 +19,10 @@ type Props = {
   findings: Finding[];
   onClose: () => void;
   onSelectNeighbor: (entityId: string) => void;
+  onSearchAround?: (entityId: string) => void;
+  onSetPathSource?: (entityId: string) => void;
+  onSetPathTarget?: (entityId: string) => void;
+  onEgoDiff?: (entityId: string) => void;
 };
 
 export function InspectorDrawer({
@@ -29,10 +33,16 @@ export function InspectorDrawer({
   findings,
   onClose,
   onSelectNeighbor,
+  onSearchAround,
+  onSetPathSource,
+  onSetPathTarget,
+  onEgoDiff,
 }: Props) {
   if (!open || !entity) {
     return null;
   }
+  const hasGraphActions =
+    onSearchAround || onSetPathSource || onSetPathTarget || onEgoDiff;
   const fields = fieldMap(entity.fields);
   const marking = fields.marking ?? "unmarked";
   const neighbors = (neighborhood?.nodes ?? []).filter(
@@ -77,6 +87,43 @@ export function InspectorDrawer({
         <ProvenanceBadge provenance={entity.provenance} />
         <MarkingPill marking={marking} />
       </div>
+
+      {hasGraphActions && (
+        <div
+          className="flex flex-wrap gap-1.5 border-b px-3 py-2"
+          style={{ borderColor: "var(--border)" }}
+          data-testid="inspector-graph-actions"
+        >
+          {onSearchAround && (
+            <ActionChip
+              label="Search Around"
+              onClick={() => onSearchAround(entity.id)}
+              testId="inspector-search-around"
+            />
+          )}
+          {onSetPathSource && (
+            <ActionChip
+              label="Set Path Source"
+              onClick={() => onSetPathSource(entity.id)}
+              testId="inspector-path-source"
+            />
+          )}
+          {onSetPathTarget && (
+            <ActionChip
+              label="Set Path Target"
+              onClick={() => onSetPathTarget(entity.id)}
+              testId="inspector-path-target"
+            />
+          )}
+          {onEgoDiff && (
+            <ActionChip
+              label="Ego Diff"
+              onClick={() => onEgoDiff(entity.id)}
+              testId="inspector-ego-diff"
+            />
+          )}
+        </div>
+      )}
 
       <div className="scroll-thin flex-1 overflow-auto p-3">
         <Section title="Property Assertions">
@@ -181,5 +228,27 @@ function Empty({ children }: { children: ReactNode }) {
     <div className="text-[11px]" style={{ color: "var(--text-faint)" }}>
       {children}
     </div>
+  );
+}
+
+function ActionChip({
+  label,
+  onClick,
+  testId,
+}: {
+  label: string;
+  onClick: () => void;
+  testId: string;
+}) {
+  return (
+    <button
+      type="button"
+      className="rounded-[3px] border px-2 py-1 text-[10px]"
+      style={{ borderColor: "var(--border)", background: "var(--bg-2)", color: "var(--text-muted)" }}
+      onClick={onClick}
+      data-testid={testId}
+    >
+      {label}
+    </button>
   );
 }
