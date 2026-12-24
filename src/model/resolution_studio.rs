@@ -753,7 +753,7 @@ fn collect_property_conflicts(
         .collect();
     let mut rows = Vec::new();
     let mut entities: Vec<&Entity> = data.entities.iter().collect();
-    entities.sort_by(|left, right| left.id.cmp(&right.id));
+    entities.sort_by_key(|left| left.id);
     for entity in entities {
         if let Some(wanted) = wanted_kind
             && entity.kind != *wanted
