@@ -103,6 +103,7 @@ const INSPECTOR_VIEWS: ReadonlySet<AppView> = new Set([
   "briefing",
   "notebook",
   "lineage",
+  "dossier360",
   "snapshots",
   "playbooks",
   "proposals",
@@ -791,6 +792,11 @@ export default function App() {
           onMaxMarking={setMaxMarking}
           onAsOf={setAsOf}
           onKnownAt={setKnownAt}
+          selectedEntityId={selectedEntityId}
+          onOpenDossier360={(entityId) => {
+            setSelectedEntityId(entityId);
+            setView("dossier360");
+          }}
         />
         <div className="flex min-h-0 flex-1">
           <main className="flex min-w-0 flex-1 flex-col" style={{ background: "transparent" }}>
@@ -854,6 +860,10 @@ export default function App() {
               setSelectedEntityId(entityId);
               setView("graph");
               setEgoDiffRequest({ entityId });
+            }}
+            onOpenDossier360={(entityId) => {
+              setSelectedEntityId(entityId);
+              setView("dossier360");
             }}
           />
         </div>

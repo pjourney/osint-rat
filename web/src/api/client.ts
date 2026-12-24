@@ -83,6 +83,7 @@ import type {
   SavedViewsResponse,
   ViewsStudioPreview,
   ViewsStudioView,
+  Dossier360View,
   LineageStudioView,
   VisualQueryResultView,
   VisualQuerySpec,
@@ -1301,6 +1302,33 @@ export class ApiClient {
     const suffix = params.toString() ? `?${params}` : "";
     return this.getJson<WorkbenchLayoutsView>(
       `/v1/investigations/${encodeURIComponent(id)}/workbench/layouts${suffix}`,
+    );
+  }
+
+  async getDossier360(
+    id: string,
+    entityId: string,
+    options: {
+      markingCeiling?: Marking;
+      asOf?: string;
+      knownAt?: string;
+    } = {},
+    signal?: AbortSignal,
+  ): Promise<Dossier360View> {
+    const params = new URLSearchParams();
+    if (options.markingCeiling) {
+      params.set("marking_ceiling", options.markingCeiling);
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<Dossier360View>(
+      `/v1/investigations/${encodeURIComponent(id)}/entities/${encodeURIComponent(entityId)}/dossier-360${suffix}`,
+      signal,
     );
   }
 

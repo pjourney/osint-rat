@@ -31,6 +31,8 @@ type Props = {
   onMaxMarking: (marking: Marking) => void;
   onAsOf: (value: string) => void;
   onKnownAt: (value: string) => void;
+  selectedEntityId?: string | null;
+  onOpenDossier360?: (entityId: string) => void;
 };
 
 export function WorkbenchToolbar({
@@ -48,6 +50,8 @@ export function WorkbenchToolbar({
   onMaxMarking,
   onAsOf,
   onKnownAt,
+  selectedEntityId = null,
+  onOpenDossier360,
 }: Props) {
   const options = presets.length > 0 ? presets : FALLBACK_LAYOUT_PRESETS;
   return (
@@ -125,6 +129,17 @@ export function WorkbenchToolbar({
         {state.syncSelection ? <Link2 size={12} /> : <Unlink size={12} />}
         Sync Selection
       </button>
+      {selectedEntityId && onOpenDossier360 && (
+        <button
+          type="button"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[3px] border px-2 py-1 text-[11px]"
+          style={{ borderColor: "var(--accent)", color: "var(--accent)" }}
+          onClick={() => onOpenDossier360(selectedEntityId)}
+          data-testid="workbench-open-dossier360"
+        >
+          Open 360° Dossier
+        </button>
+      )}
       {state.splitEnabled && (
         <>
           <button

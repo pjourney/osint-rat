@@ -400,6 +400,8 @@ When a saved view has a default marking ceiling and the caller also passes `--ma
 
 In the embedded SPA, press `\` (or Command Palette **Toggle Split Pane**) to open a secondary studio beside the current workbench. Layout presets from `GET …/workbench/layouts` recommend Graph + Object Explorer, Graph + Timeline, Geo Map + Pattern of Life, and other analytical splits from TLP-redacted case signals. Drag the divider or use Arrow keys to resize; Swap / Close sit on the pane headers. URL query params `view`, `split`, `ratio`, and `entity` restore a multi-pane workspace. Both panes share the selected entity, TLP ceiling, and `as_of` / `known_at` context when **Sync Selection** is on.
 
+In the embedded SPA, open **Dossier 360** (`g z`, Left Rail, or Command Palette) for the Entity Dossier 360 & Relationship Deep-Dive Studio. The Object View header shows marking, provenance, NATO best grade, degree, and reliability posture, with AI-only / single-source callouts when applicable. Property assertions flag conflicting values, the relationship matrix pivots to a neighbor's 360° dossier, and evidence / cross-case / ACH / watchlist / V17 merge panels honour the global TLP ceiling plus `as_of` / `known_at` (`GET …/entities/{entity_id}/dossier-360`). Copy `[[entity:<id>]]` or download a JSON/Markdown brief. The studio is read-only.
+
 In the embedded SPA, open **Lineage** (`g y`, Left Rail, or Command Palette) for the Data Lineage & Source Reliability Studio. The Provenance DAG traces `Source/Collector -> Evidence -> Claims`, the Admiralty tab shows the 6×6 `A–F × 1–6` matrix and source concentration, and Vulnerability triage flags Single-Source and AI-Only claims before release (`GET …/lineage/studio`). Focus Selected Entity follows the split-pane selection. Export the report as JSON or CSV. The studio is read-only and honours the global TLP ceiling plus `as_of` / `known_at`.
 
 In the embedded SPA, open **Saved Views** (`g w`, Left Rail, or Command Palette) for the Saved Views, Analytical Workspaces & Investigation Bookmarks Studio. The library lists V14 views and Graph Canvas lenses with TLP-safe live match counts, provenance mix, and validation status. **Preview Matches** evaluates the selected view read-only under the active ceiling (`GET …/views/studio`, `POST …/views/{id}/preview`). Create/Edit requires an explicit confirm and writes a hash-chained audit row. Export the visible library as JSON or CSV. Existing OQL Studio saved-view CRUD is unchanged.
@@ -1042,6 +1044,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g h` | Investigator Notebook Studio |
 | `g v` | Governance / Watchlists / Audit |
 | `g y` | Data Lineage & Source Reliability Studio |
+| `g z` | Entity Dossier 360 & Relationship Deep-Dive Studio |
 | `g x` | STIX 2.1 Indicator Studio |
 | `g f` | Cases & Archives Studio |
 | `g w` | Saved Views & Workspaces Studio |

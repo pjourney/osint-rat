@@ -967,7 +967,8 @@ export type AppView =
   | "portfolio"
   | "notebook"
   | "lineage"
-  | "queryBuilder";
+  | "queryBuilder"
+  | "dossier360";
 
 export type PortfolioSortKey = "risk" | "entities" | "alerts" | "proposals" | "name";
 
@@ -3217,4 +3218,175 @@ export interface VisualQueryResultView {
   truncated: boolean;
   facets: VisualQueryFacets;
   rows: VisualQueryRow[];
+}
+
+export interface Dossier360GradeCount {
+  grade: string;
+  count: number;
+}
+
+export interface Dossier360Identity {
+  id: string;
+  kind: string;
+  label: string;
+  value: string;
+  marking: Marking;
+  provenance: string;
+  provenance_badge: string;
+  confidence: string;
+  aliases: string[];
+  tags: string[];
+  external_ids: string[];
+  created_at: string;
+  updated_at: string;
+  in_degree: number;
+  out_degree: number;
+  total_degree: number;
+  reliability_posture: string;
+  nato_best_grade?: string | null;
+  nato_grade_breakdown: Dossier360GradeCount[];
+}
+
+export interface Dossier360Assertion {
+  id: string;
+  key: string;
+  value: string;
+  provenance: string;
+  provenance_badge: string;
+  confidence: string;
+  source_id?: string | null;
+  nato_grade?: string | null;
+  asserted_at: string;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  superseded_at?: string | null;
+  is_active: boolean;
+  evidence_refs: string[];
+}
+
+export interface Dossier360PropertyGroup {
+  key: string;
+  has_conflict: boolean;
+  canonical_value?: string | null;
+  active: Dossier360Assertion[];
+  historical: Dossier360Assertion[];
+}
+
+export interface Dossier360Neighbor {
+  id: string;
+  kind: string;
+  label: string;
+  value: string;
+  marking: Marking;
+  provenance: string;
+  provenance_badge: string;
+}
+
+export interface Dossier360Link {
+  id: string;
+  predicate: string;
+  direction: string;
+  neighbor: Dossier360Neighbor;
+  confidence: string;
+  provenance: string;
+  provenance_badge: string;
+  nato_grade?: string | null;
+  created_at: string;
+  valid_from?: string | null;
+  valid_to?: string | null;
+}
+
+export interface Dossier360RelationshipGroup {
+  predicate: string;
+  direction: string;
+  links: Dossier360Link[];
+}
+
+export interface Dossier360EvidenceItem {
+  id: string;
+  kind: string;
+  reference: string;
+  title: string;
+  source: string;
+  collector?: string | null;
+  provenance: string;
+  provenance_badge: string;
+  nato_grade?: string | null;
+  collected_at: string;
+  excerpt: string;
+}
+
+export interface Dossier360CrossCaseHit {
+  investigation_id: string;
+  investigation_name: string;
+  investigation_marking: Marking;
+  entity_id: string;
+  kind: string;
+  label: string;
+  value: string;
+  match_reason: string;
+}
+
+export interface Dossier360HypothesisHit {
+  id: string;
+  reference: string;
+  title: string;
+  status: string;
+  provenance: string;
+  provenance_badge: string;
+  marking: Marking;
+  stance?: string | null;
+}
+
+export interface Dossier360AlertHit {
+  id: string;
+  rule_name: string;
+  severity: string;
+  status: string;
+  title: string;
+  summary: string;
+  provenance: string;
+  provenance_badge: string;
+  created_at: string;
+}
+
+export interface Dossier360MergeHit {
+  id: string;
+  kept_entity_id: string;
+  absorbed_entity_id: string;
+  kept_label: string;
+  absorbed_label: string;
+  status: string;
+  reason: string;
+  merged_by: string;
+  merged_at: string;
+  unmerged_at?: string | null;
+  aliases_added: string[];
+}
+
+export interface Dossier360Citation {
+  token: string;
+  evidence_block: string;
+}
+
+export interface Dossier360View {
+  case_id: string;
+  case_name: string;
+  effective_marking: Marking;
+  marking_ceiling?: Marking | null;
+  as_of?: string | null;
+  known_at?: string | null;
+  identity: Dossier360Identity;
+  properties: Dossier360PropertyGroup[];
+  relationships: Dossier360RelationshipGroup[];
+  evidence: Dossier360EvidenceItem[];
+  cross_case: Dossier360CrossCaseHit[];
+  hypotheses: Dossier360HypothesisHit[];
+  alerts: Dossier360AlertHit[];
+  merges: Dossier360MergeHit[];
+  citation: Dossier360Citation;
+  visible_entities: Dossier360Neighbor[];
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
 }
