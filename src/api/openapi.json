@@ -509,6 +509,31 @@
         }
       }
     },
+    "/v1/investigations/{id}/graph/workbench": {
+      "get": {
+        "summary": "Graph Canvas workbench: Search Around, structural overlays, TLP redaction, and bi-temporal snapshot",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" }, "description": "TLP ceiling; redacts before overlays. Counts only — redacted IDs never leak." },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "axis", "in": "query", "schema": { "type": "string", "enum": ["valid", "recorded"] }, "description": "valid (default) or recorded/transaction time" },
+          { "name": "seed", "in": "query", "schema": { "type": "string" }, "description": "Search Around seed (E-n, UUID, or unique value). Requires hops in 1..=3." },
+          { "name": "hops", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 3 } },
+          { "name": "entity_kinds", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated entity kinds" },
+          { "name": "predicates", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated relationship kinds" },
+          { "name": "provenance", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated provenance or COL/EXT/ANL/AI badges" },
+          { "name": "path_from", "in": "query", "schema": { "type": "string" } },
+          { "name": "path_to", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "GraphWorkbenchView: filtered nodes/edges, community_id, centrality_score, articulation/bridge flags, optional shortest_path, provenance badges, redaction counts, passive_only and zero_writeback locked true" },
+          "400": { "description": "Invalid hops, axis, filters, unpaired path endpoints, marking, or timestamp" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or seed/path entity" }
+        }
+      }
+    },
     "/v1/investigations/{id}/graph/as-of": {
       "get": {
         "summary": "Bi-temporal as-of graph snapshot for Workbench time-travel scrubbing",

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "../../api/client";
@@ -701,5 +701,153 @@ describe("GraphWorkbench", () => {
     );
     expect(screen.getByTestId("time-travel-legend")).toBeInTheDocument();
     expect(screen.getByTestId("graph-node-3")).toHaveAttribute("data-temporal-status", "added");
+  });
+
+  it("exposes Graph Canvas 2.0 toolbar, hierarchy layout, and subgraph export", async () => {
+    const user = userEvent.setup();
+    render(
+      <GraphWorkbench
+        client={createClient()}
+        caseId="c1"
+        entities={entities}
+        relationships={relationships}
+        selectedEntityId={null}
+        onSelectEntity={noop}
+        pathSourceId={null}
+        pathTargetId={null}
+        onPathSource={noop}
+        onPathTarget={noop}
+        egoDiffRequest={null}
+        onEgoDiffRequestConsumed={noop}
+        searchAroundRequest={null}
+        onSearchAroundRequestConsumed={noop}
+        externalOverlayToggle={null}
+        onExternalOverlayToggleConsumed={noop}
+        fitRequestToken={0}
+      />,
+    );
+
+    expect(screen.getByTestId("graph-search-around-toolbar")).toBeInTheDocument();
+    expect(screen.getByTestId("graph-tlp-banner").textContent).toContain("zero writeback");
+    expect(screen.getByTestId("graph-layout-select")).toHaveTextContent("Hierarchy");
+    await user.selectOptions(screen.getByTestId("graph-layout-select"), "hierarchy");
+    expect(screen.getByTestId("graph-layout-select")).toHaveValue("hierarchy");
+    expect(screen.getByTestId("graph-export-json")).toBeInTheDocument();
+    expect(screen.getByTestId("graph-export-csv")).toBeInTheDocument();
+    expect(screen.getByTestId("graph-fit-selection")).toBeInTheDocument();
+  });
+
+  it("opens the inspector drawer from a node and gates analyst link writes", async () => {
+    const user = userEvent.setup();
+    const createRelationship = vi.fn(async () => {
+      const created = relationships[0];
+      if (!created) {
+        throw new Error("missing fixture relationship");
+      }
+      return created;
+    });
+    render(
+      <GraphWorkbench
+        client={createClient({ createRelationship })}
+        caseId="c1"
+        entities={entities}
+        relationships={relationships}
+        selectedEntityId="e1"
+        onSelectEntity={noop}
+        pathSourceId={null}
+        pathTargetId={null}
+        onPathSource={noop}
+        onPathTarget={noop}
+        egoDiffRequest={null}
+        onEgoDiffRequestConsumed={noop}
+        searchAroundRequest={null}
+        onSearchAroundRequestConsumed={noop}
+        externalOverlayToggle={null}
+        onExternalOverlayToggleConsumed={noop}
+        fitRequestToken={0}
+      />,
+    );
+
+    expect(await screen.findByTestId("graph-inspector-drawer")).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByTestId("graph-node-1"));
+    await user.selectOptions(screen.getByTestId("graph-analyst-link-target"), "e2");
+    expect(screen.getByTestId("graph-analyst-link-submit")).toBeDisabled();
+    await user.click(screen.getByTestId("graph-analyst-link-confirm"));
+    await user.click(screen.getByTestId("graph-analyst-link-submit"));
+    await waitFor(() => {
+      expect(createRelationship).toHaveBeenCalledWith(
+        "c1",
+        expect.objectContaining({
+          from_id: "e1",
+          to_id: "e2",
+          provenance: "analyst",
+        }),
+      );
+    });
+  });
+
+  it("loads the composed workbench overlay when the API is available", async () => {
+    const graphWorkbench = vi.fn(async () => ({
+      nodes: [
+        {
+          id: "e1",
+          reference: "E-1",
+          kind: "domain",
+          value: "example.com",
+          label: "Example",
+          provenance: "collected" as const,
+          marking: "tlp:green" as const,
+          community_id: 0,
+          centrality_score: 1,
+          pagerank: 0.42,
+          degree: 2,
+          is_articulation_point: true,
+        },
+      ],
+      edges: [],
+      node_count: 1,
+      edge_count: 0,
+      truncated: false,
+      provenance: { collected: 1, external: 0, analyst: 0, analytical: 0, agent: 0 },
+      provenance_badges: { COL: 1, EXT: 0, ANL: 0, AI: 0 },
+      redaction: { entities: 0, relationships: 0, total_redacted: 0 },
+      communities: [{ id: 0, member_ids: ["e1"], size: 1 }],
+      articulation_ids: ["e1"],
+      bridge_ids: [],
+      passive_only: true,
+      zero_writeback: true,
+    }));
+    const user = userEvent.setup();
+    const client = createClient({ graphWorkbench });
+    render(
+      <GraphWorkbench
+        client={client}
+        caseId="c1"
+        entities={entities}
+        relationships={relationships}
+        selectedEntityId={null}
+        onSelectEntity={noop}
+        pathSourceId={null}
+        pathTargetId={null}
+        onPathSource={noop}
+        onPathTarget={noop}
+        egoDiffRequest={null}
+        onEgoDiffRequestConsumed={noop}
+        searchAroundRequest={null}
+        onSearchAroundRequestConsumed={noop}
+        externalOverlayToggle={null}
+        onExternalOverlayToggleConsumed={noop}
+        fitRequestToken={0}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(graphWorkbench).toHaveBeenCalled();
+    });
+    await user.click(screen.getByTestId("overlay-centrality"));
+    await user.click(screen.getByTestId("rail-tab-centrality"));
+    const table = await screen.findByTestId("centrality-table");
+    expect(within(table).getByText("0.4200")).toBeInTheDocument();
+    expect(client.graphCentrality).not.toHaveBeenCalled();
   });
 });

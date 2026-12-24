@@ -32,26 +32,29 @@ use crate::model::{
     DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, DossierComposeResult,
     DossierExportError, DossierExportView, DossierFormat, DossierRequest, DossierSection,
     EgoDiffOptions, Entity, EntityKind, EvidenceKind, EvidenceStance, EvidenceWeight, Fields,
-    Finding, GeoStudioView, GeoView, Hypothesis, HypothesisEvidence, HypothesisStatus,
-    IngestCommitReport, IngestEntityRef, IngestEntityStatus, IngestPreviewReport,
-    IntelligenceDossierView, InvestigationData, LinkPredictOptions, LinkPredictRankBy,
-    MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES, MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS,
-    MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES, MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS,
-    MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions, ObjectExplorerView,
-    OntologySchema, OntologySchemaPage, OntologySchemaSaveResult, PatternOfLifeOptions,
-    PlaybookCatalog, PlaybookCollectionHistory, PlaybookPlanOptions, PlaybookPlanReport,
-    PlaybookRunReport, Proposal, ProposalStatus, ProposalStudioKind, ProposalStudioOptions,
-    ProposalStudioStatusFilter, Provenance, Relationship, ReleaseExportView, ReleasePreviewView,
-    ResolutionRejection, ResolutionStudioOptions, ResolutionStudioView, SavedView,
-    SchemaConformanceReport, SchemaValidationOptions, SignatureVerifyView, SnapshotDelta,
-    SnapshotDeltaOptions, StixImportCommitReport, StixImportPreviewReport, StixPreviewOptions,
-    StixPreviewReport, StructuredIngestFormat, StructuredIngestOptions, TemporalAxis,
-    TemporalQuery, TimelineOrder, Timestamp, WatchCondition, WatchEvaluationReport, WatchRule,
-    WatchSeverity, Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
-    build_stix_import_batch, build_stix_preview, bundle_payload_text, lock_stix_import_provenance,
-    materialize_geo_studio_as_of, parse_geo_studio_radius_km, parse_ingest_provenance,
-    parse_min_confidence, parse_provenance_csv, parse_resolution_studio_entity_kind,
-    parse_resolution_studio_min_score, parse_timeline_limit, parse_tracks_csv, plan_stix_import,
+    Finding, GeoStudioView, GeoView, GraphWorkbenchQuery, GraphWorkbenchStamp, GraphWorkbenchView,
+    Hypothesis, HypothesisEvidence, HypothesisStatus, IngestCommitReport, IngestEntityRef,
+    IngestEntityStatus, IngestPreviewReport, IntelligenceDossierView, InvestigationData,
+    LinkPredictOptions, LinkPredictRankBy, MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES,
+    MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS, MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES,
+    MAX_TZ_OFFSET_MINUTES, MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES, Marking,
+    MotifsOptions, ObjectExplorerView, OntologySchema, OntologySchemaPage,
+    OntologySchemaSaveResult, PatternOfLifeOptions, PlaybookCatalog, PlaybookCollectionHistory,
+    PlaybookPlanOptions, PlaybookPlanReport, PlaybookRunReport, Proposal, ProposalStatus,
+    ProposalStudioKind, ProposalStudioOptions, ProposalStudioStatusFilter, Provenance,
+    Relationship, ReleaseExportView, ReleasePreviewView, ResolutionRejection,
+    ResolutionStudioOptions, ResolutionStudioView, SavedView, SchemaConformanceReport,
+    SchemaValidationOptions, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
+    StixImportCommitReport, StixImportPreviewReport, StixPreviewOptions, StixPreviewReport,
+    StructuredIngestFormat, StructuredIngestOptions, TemporalAxis, TemporalQuery, TimelineOrder,
+    Timestamp, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity, WorkbenchAxis,
+    WorkbenchRedactionSummary, Workspace, ach_matrix, analyze_corroboration_as_of,
+    build_ingest_batch, build_stix_import_batch, build_stix_preview, bundle_payload_text,
+    lock_stix_import_provenance, materialize_geo_studio_as_of, parse_geo_studio_radius_km,
+    parse_ingest_provenance, parse_min_confidence, parse_provenance_csv,
+    parse_resolution_studio_entity_kind, parse_resolution_studio_min_score, parse_timeline_limit,
+    parse_tracks_csv, parse_workbench_hops, parse_workbench_kinds, parse_workbench_path_pair,
+    parse_workbench_predicates, parse_workbench_provenances, plan_stix_import,
     plan_structured_ingest, redact_investigation, snapshot_as_of, validate_investigation_schema,
     validate_schema_definition, validate_stix21_bundle,
 };
@@ -64,13 +67,14 @@ use crate::query::{
     custody_release_preview_view, custody_signature_verify_view, cycles_view, decide_proposal,
     delta_error_is_not_found, dossier_preview_view, effective_view_marking, ego_diff_view,
     entity_merge_view, entity_merge_views, evaluate_watches_view, geo_studio_view, geo_view,
-    graph_as_of_view, graph_temporal_diff_view, link_predict_error_is_not_found,
-    list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
-    object_explorer_view_for_ref, operations_overview_view, parse_entity_seed,
-    pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
-    proposal_studio_view, propose_actions, resolution_studio_view, resolution_suggestion_views,
-    run_oql_view, schema_conformance_view, search_all_cases_view, search_around_view,
-    search_case_view, shortest_paths_view, snapshot_delta_view, unmerge_entities_result,
+    graph_as_of_view, graph_temporal_diff_view, graph_workbench_view,
+    link_predict_error_is_not_found, list_collector_snapshots_view, list_objects,
+    motif_error_is_not_found, motifs_view, object_explorer_view_for_ref, operations_overview_view,
+    parse_entity_seed, pattern_of_life_view, pivot_lookup_view, pivot_matrix_view,
+    pivot_overlaps_view, proposal_studio_view, propose_actions, resolution_studio_view,
+    resolution_suggestion_views, run_oql_view, schema_conformance_view, search_all_cases_view,
+    search_around_view, search_case_view, shortest_paths_view, snapshot_delta_view,
+    unmerge_entities_result,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -307,6 +311,10 @@ pub fn router_with_ui(
         .route(
             "/v1/investigations/{id}/graph/as-of",
             get(graph_as_of_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/graph/workbench",
+            get(graph_workbench_handler),
         )
         .route(
             "/v1/investigations/{id}/graph/motifs",
@@ -1470,6 +1478,21 @@ struct GraphCommunitiesQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct GraphWorkbenchHttpQuery {
+    max_marking: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+    axis: Option<String>,
+    seed: Option<String>,
+    hops: Option<u32>,
+    entity_kinds: Option<String>,
+    predicates: Option<String>,
+    provenance: Option<String>,
+    path_from: Option<String>,
+    path_to: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct PatternOfLifeQuery {
     entity_id: Option<String>,
     tz_offset_minutes: Option<i32>,
@@ -1799,6 +1822,141 @@ async fn graph_communities_handler(
         query.max_marking.as_deref(),
     )?;
     Ok(Json(communities_view(&workspace, query.min_size)))
+}
+
+fn parse_workbench_axis(raw: Option<&str>) -> ApiResult<WorkbenchAxis> {
+    match raw.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(WorkbenchAxis::Valid),
+        Some(value) => WorkbenchAxis::parse(value)
+            .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!("{error}"))),
+    }
+}
+
+fn workbench_temporal_snapshot(
+    data: InvestigationData,
+    as_of: Option<&str>,
+    known_at: Option<&str>,
+    axis: WorkbenchAxis,
+) -> ApiResult<(InvestigationData, Option<Timestamp>, Option<Timestamp>)> {
+    let Some(as_of) = as_of.map(str::trim).filter(|value| !value.is_empty()) else {
+        if known_at.is_some() {
+            return Err(ApiError::bad_request(color_eyre::eyre::eyre!(
+                "known_at requires as_of"
+            )));
+        }
+        return Ok((data, None, None));
+    };
+    let stamp = parse_rfc3339_query(as_of, "as_of")?;
+    let known_at = known_at
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    let (valid_at, known_ceiling) = match axis {
+        WorkbenchAxis::Valid => (stamp, known_at),
+        WorkbenchAxis::Recorded => (stamp, Some(known_at.unwrap_or(stamp))),
+    };
+    let mut snapshot = snapshot_as_of(&data, TemporalQuery::new(valid_at, known_ceiling));
+    if let Some(ceiling) = known_ceiling {
+        snapshot
+            .entities
+            .retain(|entity| entity.created_at <= ceiling);
+        let kept: std::collections::BTreeSet<_> =
+            snapshot.entities.iter().map(|entity| entity.id).collect();
+        snapshot.relationships.retain(|relationship| {
+            kept.contains(&relationship.from_id) && kept.contains(&relationship.to_id)
+        });
+    }
+    Ok((snapshot, Some(stamp), known_ceiling))
+}
+
+fn optional_trimmed(raw: Option<&str>) -> Option<&str> {
+    raw.map(str::trim).filter(|value| !value.is_empty())
+}
+
+async fn graph_workbench_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<GraphWorkbenchHttpQuery>,
+) -> ApiResult<Json<GraphWorkbenchView>> {
+    authorize(&headers, &state.token)?;
+    let axis = parse_workbench_axis(query.axis.as_deref())?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(ApiError::not_found)?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    let (snapshot, as_of, known_at) = workbench_temporal_snapshot(
+        data,
+        query.as_of.as_deref(),
+        query.known_at.as_deref(),
+        axis,
+    )?;
+    let ceiling = match optional_trimmed(query.max_marking.as_deref()) {
+        None => None,
+        Some(raw) => Some(Marking::parse(raw).map_err(|error| {
+            ApiError::bad_request(color_eyre::eyre::eyre!("invalid max_marking: {error}"))
+        })?),
+    };
+    let (redacted, redaction) = match ceiling {
+        Some(marking) => {
+            let (data, manifest) = redact_investigation(&snapshot, marking);
+            (
+                data,
+                WorkbenchRedactionSummary::from_counts(Some(marking), &manifest.counts),
+            )
+        }
+        None => (
+            snapshot,
+            WorkbenchRedactionSummary::from_counts(None, &crate::model::RedactionCounts::default()),
+        ),
+    };
+    let workspace = Workspace::new(redacted);
+    let seed_raw = optional_trimmed(query.seed.as_deref());
+    let hops = parse_workbench_hops(query.hops, seed_raw.is_some())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!("{error}")))?;
+    let seed_id = match seed_raw {
+        None => None,
+        Some(raw) => Some(parse_entity_seed(&workspace, raw).map_err(ApiError::not_found)?),
+    };
+    let path_from = match optional_trimmed(query.path_from.as_deref()) {
+        None => None,
+        Some(raw) => Some(parse_entity_seed(&workspace, raw).map_err(ApiError::not_found)?),
+    };
+    let path_to = match optional_trimmed(query.path_to.as_deref()) {
+        None => None,
+        Some(raw) => Some(parse_entity_seed(&workspace, raw).map_err(ApiError::not_found)?),
+    };
+    let (path_from, path_to) = parse_workbench_path_pair(path_from, path_to)
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!("{error}")))?;
+    let entity_kinds = parse_workbench_kinds(query.entity_kinds.as_deref())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!("{error}")))?;
+    let predicates = parse_workbench_predicates(query.predicates.as_deref());
+    let provenances = parse_workbench_provenances(query.provenance.as_deref())
+        .map_err(|error| ApiError::bad_request(color_eyre::eyre::eyre!("{error}")))?;
+    let view = graph_workbench_view(
+        &workspace.data,
+        &GraphWorkbenchQuery {
+            seed_id,
+            hops,
+            entity_kinds,
+            predicates,
+            provenances,
+            path_from,
+            path_to,
+        },
+        GraphWorkbenchStamp {
+            max_marking: ceiling,
+            as_of,
+            known_at,
+            axis: as_of.map(|_| axis),
+            redaction,
+        },
+    );
+    Ok(Json(view))
 }
 
 fn parse_pattern_of_life_options(
@@ -5215,7 +5373,8 @@ pub fn require_loopback(bind: SocketAddr) -> Result<()> {
 mod tests {
     use super::*;
     use crate::model::{
-        EntityKind, EvidenceBatch, Identity, NewSource, Provenance, Role, SourceKind, relation,
+        Confidence, EntityKind, EvidenceBatch, Identity, NewSource, Provenance, Role, SourceKind,
+        relation,
     };
     use crate::storage::{ApplyContext, Store};
     use chrono::TimeZone;
@@ -9111,6 +9270,258 @@ mod tests {
             .await
             .expect("missing");
         assert_eq!(missing.status(), reqwest::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn graph_workbench_redacts_overlays_and_honors_hops_and_as_of() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store
+            .create_investigation("Graph Workbench", "")
+            .expect("case");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let source = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let domain = batch.entity(EntityKind::Domain, "example.com", Some(source));
+        let ip = batch.entity(EntityKind::Ip, "192.0.2.10", Some(source));
+        let asn = batch.entity(EntityKind::Asn, "AS64500", Some(source));
+        let secret = batch.entity(EntityKind::Email, "secret@example.com", Some(source));
+        batch.annotate(&domain, "marking", "tlp:green");
+        batch.annotate(&ip, "marking", "tlp:green");
+        batch.annotate(&asn, "marking", "tlp:green");
+        batch.annotate(&secret, "marking", "tlp:amber");
+        batch.relate(&domain, relation::RESOLVES_TO, &ip, Some(source));
+        batch.relate(&ip, relation::ANNOUNCED_BY, &asn, Some(source));
+        batch.relate(&domain, "contact_for", &secret, Some(source));
+        store.apply_batch(context, &batch).expect("apply");
+        let loaded = store.load_investigation(investigation.id).expect("load");
+        let domain_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "example.com")
+            .expect("domain")
+            .id;
+        let ip_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "192.0.2.10")
+            .expect("ip")
+            .id;
+        let future = chrono::Utc
+            .with_ymd_and_hms(2026, 1, 1, 0, 0, 0)
+            .single()
+            .expect("future");
+        store
+            .link_entities_with_validity(
+                investigation.id,
+                domain_id,
+                "related_to",
+                ip_id,
+                Provenance::Analyst,
+                Confidence::High,
+                &[],
+                Some(future),
+                None,
+            )
+            .expect("future link");
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/graph/workbench"))
+            .send()
+            .await
+            .expect("unauth");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let populated = client
+            .get(format!("{base}/v1/investigations/{id}/graph/workbench"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("workbench");
+        assert_eq!(populated.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&populated.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(body["passive_only"], true);
+        assert_eq!(body["zero_writeback"], true);
+        assert!(body["nodes"].as_array().expect("nodes").len() >= 4);
+        assert!(
+            body["nodes"]
+                .as_array()
+                .expect("nodes")
+                .iter()
+                .all(
+                    |node| node["community_id"].is_number() && node["centrality_score"].is_number()
+                )
+        );
+
+        let clear_ceiling = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/workbench?max_marking=tlp:clear"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("clear ceiling");
+        assert_eq!(clear_ceiling.status(), reqwest::StatusCode::OK);
+        let clear_body: serde_json::Value =
+            serde_json::from_slice(&clear_ceiling.bytes().await.expect("bytes")).expect("json");
+        let clear_dump = serde_json::to_string(&clear_body).expect("serialize clear");
+        assert!(
+            !clear_dump.contains("secret@example.com"),
+            "amber email leaked under tlp:clear"
+        );
+        assert!(
+            !clear_dump.contains("example.com"),
+            "green domain leaked under tlp:clear"
+        );
+        assert_eq!(
+            clear_body["nodes"].as_array().expect("clear nodes").len(),
+            0
+        );
+
+        let redacted = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/workbench?max_marking=tlp:green&path_from=E-1&path_to=E-2"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("redacted");
+        assert_eq!(redacted.status(), reqwest::StatusCode::OK);
+        let redacted_body: serde_json::Value =
+            serde_json::from_slice(&redacted.bytes().await.expect("bytes")).expect("json");
+        let leaked = serde_json::to_string(&redacted_body)
+            .expect("serialize")
+            .contains("secret@example.com");
+        assert!(!leaked, "amber email leaked under tlp:green");
+        assert!(
+            redacted_body["redaction"]["entities"]
+                .as_u64()
+                .expect("redacted entities")
+                >= 1
+        );
+        let node_values: Vec<&str> = redacted_body["nodes"]
+            .as_array()
+            .expect("nodes")
+            .iter()
+            .filter_map(|node| node["value"].as_str())
+            .collect();
+        assert!(!node_values.iter().any(|value| value.contains("secret@")));
+        for community in redacted_body["communities"]
+            .as_array()
+            .expect("communities")
+        {
+            for member in community["member_ids"].as_array().expect("members") {
+                let member_id = member.as_str().expect("member id");
+                assert!(
+                    redacted_body["nodes"]
+                        .as_array()
+                        .expect("nodes")
+                        .iter()
+                        .any(|node| node["id"] == member_id)
+                );
+            }
+        }
+
+        let hops_one = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/workbench?seed=E-1&hops=1&max_marking=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hops1");
+        assert_eq!(hops_one.status(), reqwest::StatusCode::OK);
+        let hops_one_body: serde_json::Value =
+            serde_json::from_slice(&hops_one.bytes().await.expect("bytes")).expect("json");
+        let hops_two = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/workbench?seed=E-1&hops=2"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hops2");
+        let hops_two_body: serde_json::Value =
+            serde_json::from_slice(&hops_two.bytes().await.expect("bytes")).expect("json");
+        assert!(
+            hops_one_body["node_count"].as_u64().expect("one")
+                < hops_two_body["node_count"].as_u64().expect("two")
+        );
+
+        let bad_hops = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/workbench?seed=E-1&hops=4"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad hops");
+        assert_eq!(bad_hops.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let hops_without_seed = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/workbench?hops=2"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hops without seed");
+        assert_eq!(hops_without_seed.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let as_of = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/workbench?as_of=2024-06-01T00:00:00Z&axis=valid"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("as_of");
+        assert_eq!(as_of.status(), reqwest::StatusCode::OK);
+        let as_of_body: serde_json::Value =
+            serde_json::from_slice(&as_of.bytes().await.expect("bytes")).expect("json");
+        let future_edge = as_of_body["edges"]
+            .as_array()
+            .expect("edges")
+            .iter()
+            .any(|edge| edge["kind"] == "related_to");
+        assert!(
+            !future_edge,
+            "future valid_from edge leaked into as_of view"
+        );
+
+        let first = client
+            .get(format!("{base}/v1/investigations/{id}/graph/workbench"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("first");
+        let second = client
+            .get(format!("{base}/v1/investigations/{id}/graph/workbench"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("second");
+        let first_body: serde_json::Value =
+            serde_json::from_slice(&first.bytes().await.expect("bytes")).expect("json");
+        let second_body: serde_json::Value =
+            serde_json::from_slice(&second.bytes().await.expect("bytes")).expect("json");
+        assert_eq!(first_body["nodes"], second_body["nodes"]);
+        assert_eq!(first_body["edges"], second_body["edges"]);
+
+        let bridges = client
+            .get(format!("{base}/v1/investigations/{id}/graph/bridges"))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bridges");
+        assert_eq!(bridges.status(), reqwest::StatusCode::OK);
     }
 
     #[tokio::test]

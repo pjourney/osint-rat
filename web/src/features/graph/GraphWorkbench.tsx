@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Clock3,
   Focus,
@@ -22,6 +22,7 @@ import type {
   Entity,
   GraphAsOfView,
   GraphTemporalDiffView,
+  GraphWorkbenchView,
   LinkPredictionReport,
   Marking,
   MotifsReport,
@@ -36,6 +37,15 @@ import { entityDisplay, kindOf } from "../../lib/format";
 import { ProvenanceBadge } from "../../components/ProvenanceBadge";
 import { communityColor, GRAPH_COLORS, kindColor } from "./colors";
 import { GraphCanvas, type CanvasEdge, type CanvasNode } from "./GraphCanvas";
+import { GraphInspectorDrawer } from "./GraphInspectorDrawer";
+import { GraphMiniMap } from "./GraphMiniMap";
+import { subgraphToCsv, subgraphToJson } from "./subgraphExport";
+import {
+  downloadText,
+  workbenchBridges,
+  workbenchCentrality,
+  workbenchCommunities,
+} from "./workbenchState";
 import { GraphExportPopover } from "./GraphExportPopover";
 import {
   buildPresentationEdges,
@@ -121,6 +131,8 @@ type Props = {
   onAddRelationship?: () => void;
   /** Human-in-the-loop authoring handoff for a suggested ANL link (never auto-creates). */
   onAuthorSuggestedLink?: (request: SuggestedLinkAuthorRequest) => void;
+  onOpenObjectExplorer?: (entityId: string) => void;
+  onOpenTimeline?: (entityId: string) => void;
 };
 
 type RailTab = "controls" | "centrality" | "motifs" | "ego" | "suggested";
@@ -153,6 +165,8 @@ export function GraphWorkbench({
   onAddEntity,
   onAddRelationship,
   onAuthorSuggestedLink,
+  onOpenObjectExplorer,
+  onOpenTimeline,
 }: Props) {
   const [layoutKind, setLayoutKind] = useState<LayoutKind>("force");
   const [overlays, setOverlays] = useState<OverlayFlags>({
@@ -166,6 +180,20 @@ export function GraphWorkbench({
   const [anchorId, setAnchorId] = useState<string | null>(null);
   const [hops, setHops] = useState(2);
   const [asOf, setAsOf] = useState("");
+  const [temporalAxisLive, setTemporalAxisLive] = useState<"valid" | "recorded">("valid");
+  const [predicateFilter, setPredicateFilter] = useState("");
+  const [workbenchView, setWorkbenchView] = useState<GraphWorkbenchView | null>(null);
+  const [fitSelectionToken, setFitSelectionToken] = useState(0);
+  const [layoutSnapshot, setLayoutSnapshot] = useState<{
+    positions: Map<string, LayoutPoint>;
+    pan: { x: number; y: number };
+    zoom: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectedNodeId, setInspectedNodeId] = useState<string | null>(null);
+  const layoutBeforeCommunities = useRef<LayoutKind>("force");
   const [lensSearch, setLensSearch] = useState("");
   const [lensKinds, setLensKinds] = useState<string[]>([]);
   const [lensProvenances, setLensProvenances] = useState<ProvenanceBadgeCode[]>([]);
@@ -459,11 +487,33 @@ export function GraphWorkbench({
     return [...kinds].sort();
   }, [entities]);
 
+  const availablePredicates = useMemo(() => {
+    const predicates = new Set<string>();
+    for (const relationship of relationships) {
+      predicates.add(relationship.kind);
+    }
+    return [...predicates].sort();
+  }, [relationships]);
+
+  const handleLayoutSnapshot = useCallback(
+    (info: {
+      positions: Map<string, LayoutPoint>;
+      pan: { x: number; y: number };
+      zoom: number;
+      width: number;
+      height: number;
+    }) => {
+      setLayoutSnapshot(info);
+    },
+    [],
+  );
+
   const applyLensSnapshot = useCallback(
     (snapshot: GraphLensSnapshot, name: string) => {
       if (
         snapshot.layoutMode === "force" ||
         snapshot.layoutMode === "radial" ||
+        snapshot.layoutMode === "hierarchy" ||
         snapshot.layoutMode === "community"
       ) {
         setLayoutKind(snapshot.layoutMode);
@@ -573,6 +623,10 @@ export function GraphWorkbench({
     if (timeTravelEnabled) {
       return temporalMerge.edges
         .filter((edge) => nodeIds.has(edge.relationship.from_id) && nodeIds.has(edge.relationship.to_id))
+        .filter(
+          (edge) =>
+            !predicateFilter.trim() || edge.relationship.kind === predicateFilter.trim(),
+        )
         .map((edge) => ({
           relationship: edge.relationship,
           temporalStatus: edge.status,
@@ -583,15 +637,18 @@ export function GraphWorkbench({
       return relationships
         .filter((rel) => edgeIds.has(rel.id))
         .filter((rel) => nodeIds.has(rel.from_id) && nodeIds.has(rel.to_id))
+        .filter((rel) => !predicateFilter.trim() || rel.kind === predicateFilter.trim())
         .map((relationship) => ({ relationship }));
     }
     return relationships
       .filter((rel) => nodeIds.has(rel.from_id) && nodeIds.has(rel.to_id))
+      .filter((rel) => !predicateFilter.trim() || rel.kind === predicateFilter.trim())
       .map((relationship) => ({ relationship }));
   }, [
     canvasNodes,
     focusMode,
     neighborhood,
+    predicateFilter,
     relationships,
     temporalMerge.edges,
     timeTravelEnabled,
@@ -620,11 +677,17 @@ export function GraphWorkbench({
     if (pathReport?.paths.length) {
       return pathHighlight(pathReport.paths, 0);
     }
+    if (workbenchView?.shortest_path?.found) {
+      return {
+        nodeIds: new Set(workbenchView.shortest_path.node_ids),
+        edgeIds: new Set(workbenchView.shortest_path.edge_ids),
+      };
+    }
     if (oqlHighlightIds && oqlHighlightIds.length > 0) {
       return oqlMatchHighlight(oqlHighlightIds);
     }
     return emptyHighlight();
-  }, [oqlHighlightIds, pathReport, selectedMotif, selectedSuggestedLead]);
+  }, [oqlHighlightIds, pathReport, selectedMotif, selectedSuggestedLead, workbenchView]);
 
   const suggestedCanvasEdges = useMemo(() => {
     if (!overlays.suggestedLinks || !predictReport) {
@@ -771,7 +834,64 @@ export function GraphWorkbench({
   );
 
   useEffect(() => {
+    if (typeof client.graphWorkbench !== "function") {
+      return;
+    }
+    const controller = new AbortController();
+    let cancelled = false;
+    const seed = seedRef(anchorId ?? selectedEntityId);
+    void client
+      .graphWorkbench(caseId, {
+        maxMarking: lensCeiling ?? undefined,
+        asOf: asOf.trim() || undefined,
+        axis: temporalAxisLive,
+        seed: focusMode && seed ? seed : undefined,
+        hops: focusMode ? hops : undefined,
+        entityKinds: lensKinds,
+        predicates: predicateFilter.trim() ? [predicateFilter.trim()] : undefined,
+        provenance: lensProvenances,
+        pathFrom: seedRef(pathSourceId) ?? undefined,
+        pathTo: seedRef(pathTargetId) ?? undefined,
+        signal: controller.signal,
+      })
+      .then((view) => {
+        if (!cancelled) {
+          setWorkbenchView(view);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setWorkbenchView(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [
+    anchorId,
+    asOf,
+    caseId,
+    client,
+    focusMode,
+    hops,
+    lensCeiling,
+    lensKinds,
+    lensProvenances,
+    pathSourceId,
+    pathTargetId,
+    predicateFilter,
+    seedRef,
+    selectedEntityId,
+    temporalAxisLive,
+  ]);
+
+  useEffect(() => {
     if (!overlays.centrality) {
+      return;
+    }
+    if (workbenchView) {
+      setCentrality(workbenchCentrality(workbenchView));
       return;
     }
     let cancelled = false;
@@ -790,19 +910,32 @@ export function GraphWorkbench({
     return () => {
       cancelled = true;
     };
-  }, [caseId, client, overlays.centrality]);
+  }, [caseId, client, overlays.centrality, workbenchView]);
 
   useEffect(() => {
     if (!overlays.communities) {
+      setLayoutKind((current) =>
+        current === "community" ? layoutBeforeCommunities.current : current,
+      );
       return;
     }
     let cancelled = false;
+    if (layoutKind !== "community") {
+      layoutBeforeCommunities.current = layoutKind;
+    }
+    if (workbenchView) {
+      setCommunities(workbenchCommunities(workbenchView));
+      setLayoutKind("community");
+      setFitToken((value) => value + 1);
+      return;
+    }
     void client
       .graphCommunities(caseId, { minSize: 1 })
       .then((report) => {
         if (!cancelled) {
           setCommunities(report);
           setLayoutKind("community");
+          setFitToken((value) => value + 1);
         }
       })
       .catch(() => {
@@ -813,13 +946,17 @@ export function GraphWorkbench({
     return () => {
       cancelled = true;
     };
-  }, [caseId, client, overlays.communities]);
+  }, [caseId, client, layoutKind, overlays.communities, workbenchView]);
 
   useEffect(() => {
     if (!overlays.bridges) {
       return;
     }
     let cancelled = false;
+    if (workbenchView) {
+      setBridges(workbenchBridges(workbenchView));
+      return;
+    }
     void client
       .graphBridges(caseId)
       .then((report) => {
@@ -835,7 +972,7 @@ export function GraphWorkbench({
     return () => {
       cancelled = true;
     };
-  }, [caseId, client, overlays.bridges]);
+  }, [caseId, client, overlays.bridges, workbenchView]);
 
   useEffect(() => {
     if (!overlays.motifs) {
@@ -958,6 +1095,14 @@ export function GraphWorkbench({
     }
   }, [fitRequestToken]);
 
+  useEffect(() => {
+    if (!selectedEntityId) {
+      return;
+    }
+    setInspectedNodeId(selectedEntityId);
+    setInspectorOpen(true);
+  }, [selectedEntityId]);
+
   const pinnedIds = useMemo(() => new Set(pinnedPositions.keys()), [pinnedPositions]);
   const egoSummary = egoDiffSummary(egoReport);
   const pathChain = pathReport ? predicateChain(pathReport.paths, 0) : null;
@@ -976,6 +1121,46 @@ export function GraphWorkbench({
           >
             <Maximize2 size={13} />
             Fit
+          </ToolbarButton>
+          <ToolbarButton
+            label="Fit to selection"
+            onClick={() => setFitSelectionToken((value) => value + 1)}
+            testId="graph-fit-selection"
+          >
+            <Maximize2 size={13} />
+            Fit selection
+          </ToolbarButton>
+          <ToolbarButton
+            label={
+              selectedEntityId && pinnedPositions.has(selectedEntityId)
+                ? "Unpin selected node"
+                : "Pin selected node"
+            }
+            onClick={() => {
+              if (!selectedEntityId) {
+                return;
+              }
+              if (pinnedPositions.has(selectedEntityId)) {
+                setPinnedPositions((prev) => {
+                  const next = new Map(prev);
+                  next.delete(selectedEntityId);
+                  return next;
+                });
+                return;
+              }
+              const point = layoutSnapshot?.positions.get(selectedEntityId);
+              if (!point) {
+                return;
+              }
+              setPinnedPositions((prev) => {
+                const next = new Map(prev);
+                next.set(selectedEntityId, point);
+                return next;
+              });
+            }}
+            testId="graph-pin-selected"
+          >
+            {selectedEntityId && pinnedPositions.has(selectedEntityId) ? "Unpin" : "Pin"}
           </ToolbarButton>
           <ToolbarButton
             label="Reset viewport"
@@ -1016,6 +1201,7 @@ export function GraphWorkbench({
             >
               <option value="force">Force</option>
               <option value="radial">Radial / Search Around</option>
+              <option value="hierarchy">Hierarchy</option>
               <option value="community">Community cluster</option>
             </select>
           </label>
@@ -1090,6 +1276,7 @@ export function GraphWorkbench({
                   setRailTab("suggested");
                 }
               }}
+              aria-pressed={overlays[key]}
               data-testid={`overlay-${key === "suggestedLinks" ? "suggested-links" : key}`}
             >
               {label}
@@ -1262,6 +1449,155 @@ export function GraphWorkbench({
             />
             Legend
           </label>
+        </div>
+
+        <div
+          className="flex flex-wrap items-center gap-2 border-b px-3 py-1.5"
+          style={{ borderColor: "var(--border)", background: "var(--bg-1)" }}
+          data-testid="graph-search-around-toolbar"
+        >
+          <span className="text-[10px] uppercase tracking-wider" style={{ color: "var(--text-faint)" }}>
+            Search Around
+          </span>
+          <select
+            className="rounded-[3px] border bg-transparent px-1.5 py-1 text-[11px]"
+            style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+            value={anchorId ?? selectedEntityId ?? ""}
+            onChange={(event) => {
+              const id = event.target.value || null;
+              setAnchorId(id);
+              if (id) {
+                onSelectEntity(id);
+              }
+            }}
+            data-testid="graph-toolbar-seed"
+          >
+            <option value="">Seed…</option>
+            {entities.map((entity) => (
+              <option key={entity.id} value={entity.id}>
+                E-{entity.seq} · {entityDisplay(entity)}
+              </option>
+            ))}
+          </select>
+          <select
+            className="rounded-[3px] border bg-transparent px-1.5 py-1 text-[11px]"
+            style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+            value={hops}
+            onChange={(event) => setHops(Number(event.target.value))}
+            data-testid="graph-toolbar-hops"
+          >
+            <option value={1}>1 hop</option>
+            <option value={2}>2 hops</option>
+            <option value={3}>3 hops</option>
+          </select>
+          <select
+            className="rounded-[3px] border bg-transparent px-1.5 py-1 text-[11px]"
+            style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+            value={predicateFilter}
+            onChange={(event) => setPredicateFilter(event.target.value)}
+            data-testid="graph-predicate-filter"
+          >
+            <option value="">Predicate…</option>
+            {availablePredicates.map((predicate) => (
+              <option key={predicate} value={predicate}>
+                {predicate}
+              </option>
+            ))}
+          </select>
+          <select
+            className="rounded-[3px] border bg-transparent px-1.5 py-1 text-[11px]"
+            style={{ borderColor: "var(--border)", background: "var(--bg-2)" }}
+            value={temporalAxisLive}
+            onChange={(event) =>
+              setTemporalAxisLive(event.target.value === "recorded" ? "recorded" : "valid")
+            }
+            data-testid="graph-temporal-axis"
+          >
+            <option value="valid">Valid time</option>
+            <option value="recorded">Recorded time</option>
+          </select>
+          <input
+            className="rounded-[3px] border bg-transparent px-2 py-1 text-[11px] mono"
+            style={{ borderColor: "var(--border)", background: "var(--bg-2)", width: 168 }}
+            value={asOf}
+            onChange={(event) => setAsOf(event.target.value)}
+            placeholder="as_of ISO"
+            data-testid="graph-toolbar-asof"
+          />
+          <button
+            type="button"
+            className="rounded-[3px] border px-2 py-1 text-[11px]"
+            style={{ borderColor: "var(--accent)", background: "var(--accent-soft)" }}
+            onClick={() => void runSearchAround(anchorId ?? selectedEntityId)}
+            data-testid="graph-toolbar-search-around"
+          >
+            Expand
+          </button>
+          <button
+            type="button"
+            className="rounded-[3px] border px-2 py-1 text-[11px]"
+            style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}
+            onClick={() => void runSearchAround(selectedEntityId)}
+            data-testid="graph-expand-selected"
+          >
+            Expand selected
+          </button>
+          <button
+            type="button"
+            className="rounded-[3px] border px-2 py-1 text-[11px]"
+            style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}
+            onClick={() => {
+              setFocusMode(false);
+              setNeighborhood(null);
+              setPredicateFilter("");
+              setLayoutKind("force");
+            }}
+            data-testid="graph-toolbar-reset"
+          >
+            Reset
+          </button>
+          <button
+            type="button"
+            className="rounded-[3px] border px-2 py-1 text-[11px]"
+            style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}
+            onClick={() =>
+              downloadText(
+                "graph-subgraph.json",
+                subgraphToJson(
+                  canvasNodes.map((node) => node.entity),
+                  canvasEdges.map((edge) => edge.relationship),
+                ),
+                "application/json",
+              )
+            }
+            data-testid="graph-export-json"
+          >
+            JSON
+          </button>
+          <button
+            type="button"
+            className="rounded-[3px] border px-2 py-1 text-[11px]"
+            style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}
+            onClick={() =>
+              downloadText(
+                "graph-subgraph.csv",
+                subgraphToCsv(
+                  canvasNodes.map((node) => node.entity),
+                  canvasEdges.map((edge) => edge.relationship),
+                ),
+                "text/csv",
+              )
+            }
+            data-testid="graph-export-csv"
+          >
+            CSV
+          </button>
+          <span className="mono text-[10px]" style={{ color: "var(--text-faint)" }} data-testid="graph-tlp-banner">
+            TLP {lensCeiling ?? caseMarking}
+            {asOf.trim() ? ` · as_of ${asOf.trim()} · ${temporalAxisLive}` : ""}
+            {workbenchView ? ` · redacted ${workbenchView.redaction.total_redacted}` : ""}
+            {" · passive · zero writeback"}
+          </span>
         </div>
 
         {timeTravelEnabled && (
@@ -1457,7 +1793,21 @@ export function GraphWorkbench({
           </div>
         )}
 
-        <div className="min-h-0 flex-1">
+        {!pathReport && workbenchView?.shortest_path?.found && (
+          <div
+            className="border-b px-3 py-2 text-[11px]"
+            style={{ borderColor: "var(--border)", background: "var(--bg-1)", color: "var(--text-muted)" }}
+            data-testid="workbench-path-banner"
+          >
+            <span className="mono" style={{ color: GRAPH_COLORS.path }}>
+              PATH {workbenchView.shortest_path.hops} hops
+            </span>
+            <span className="mx-2">·</span>
+            <span className="mono">{workbenchView.shortest_path.node_ids.join(" → ")}</span>
+          </div>
+        )}
+
+        <div className="relative min-h-0 flex-1">
           <GraphCanvas
             nodes={canvasNodes}
             edges={canvasEdges}
@@ -1481,8 +1831,18 @@ export function GraphWorkbench({
             temporalActive={timeTravelEnabled && workbenchMode !== "live"}
             pinnedIds={pinnedIds}
             pinnedPositions={pinnedPositions}
-            onSelectNode={onSelectEntity}
-            onSelectEdge={setSelectedEdgeId}
+            onSelectNode={(id) => {
+              onSelectEntity(id);
+              setInspectedNodeId(id);
+              setInspectorOpen(Boolean(id));
+              if (id) {
+                setSelectedEdgeId(null);
+              }
+            }}
+            onSelectEdge={(id) => {
+              setSelectedEdgeId(id);
+              setInspectorOpen(Boolean(id));
+            }}
             onSelectSuggestedEdge={(key) => {
               setSelectedSuggestedKey(key);
               setSelectedMotif(null);
@@ -1506,11 +1866,68 @@ export function GraphWorkbench({
               });
             }}
             fitToken={fitToken}
+            fitSelectionToken={fitSelectionToken}
             resetToken={resetToken}
             zoomInToken={zoomInToken}
             zoomOutToken={zoomOutToken}
             onViewportChange={setViewport}
+            onLayoutSnapshot={handleLayoutSnapshot}
           />
+          {layoutSnapshot && (
+            <GraphMiniMap
+              positions={layoutSnapshot.positions}
+              pan={layoutSnapshot.pan}
+              zoom={layoutSnapshot.zoom}
+              width={layoutSnapshot.width}
+              height={layoutSnapshot.height}
+              selectedNodeId={selectedEntityId}
+              onSelectNode={(id) => {
+                onSelectEntity(id);
+                setInspectedNodeId(id);
+                setInspectorOpen(true);
+              }}
+            />
+          )}
+          {(inspectorOpen || Boolean(selectedEntityId) || Boolean(selectedEdgeId)) && (
+            <GraphInspectorDrawer
+              client={client}
+              caseId={caseId}
+              entity={
+                (inspectedNodeId ?? selectedEntityId)
+                  ? (entityById.get(inspectedNodeId ?? selectedEntityId ?? "") ?? null)
+                  : null
+              }
+              relationship={
+                selectedEdgeId
+                  ? (relationships.find((item) => item.id === selectedEdgeId) ?? null)
+                  : null
+              }
+              entities={entities}
+              admiralty={
+                workbenchView?.nodes.find(
+                  (node) => node.id === (inspectedNodeId ?? selectedEntityId),
+                )?.admiralty ?? null
+              }
+              marking={
+                workbenchView?.nodes.find(
+                  (node) => node.id === (inspectedNodeId ?? selectedEntityId),
+                )?.marking ?? null
+              }
+              onClose={() => {
+                setInspectorOpen(false);
+                setInspectedNodeId(null);
+                setSelectedEdgeId(null);
+                onSelectEntity(null);
+              }}
+              onSearchAround={(entityId) => {
+                setAnchorId(entityId);
+                void runSearchAround(entityId);
+              }}
+              onOpenObjectExplorer={onOpenObjectExplorer}
+              onOpenBiTemporal={() => setTimeTravelEnabled(true)}
+              onOpenTimeline={onOpenTimeline}
+            />
+          )}
         </div>
       </div>
 

@@ -94,6 +94,7 @@ import type {
   TemporalAxisQuery,
   GraphAsOfView,
   GraphTemporalDiffView,
+  GraphWorkbenchView,
   UiBootstrap,
   WatchCondition,
   WatchEvaluationReport,
@@ -1744,6 +1745,64 @@ export class ApiClient {
     }
     return this.getJson<GraphAsOfView>(
       `/v1/investigations/${encodeURIComponent(id)}/graph/as-of?${params}`,
+      options.signal,
+    );
+  }
+
+  async graphWorkbench(
+    id: string,
+    options: {
+      maxMarking?: Marking;
+      asOf?: string;
+      knownAt?: string;
+      axis?: "valid" | "recorded";
+      seed?: string;
+      hops?: number;
+      entityKinds?: string[];
+      predicates?: string[];
+      provenance?: string[];
+      pathFrom?: string;
+      pathTo?: string;
+      signal?: AbortSignal;
+    } = {},
+  ): Promise<GraphWorkbenchView> {
+    const params = new URLSearchParams();
+    if (options.maxMarking) {
+      params.set("max_marking", options.maxMarking);
+    }
+    if (options.asOf) {
+      params.set("as_of", options.asOf);
+    }
+    if (options.knownAt) {
+      params.set("known_at", options.knownAt);
+    }
+    if (options.axis) {
+      params.set("axis", options.axis);
+    }
+    if (options.seed) {
+      params.set("seed", options.seed);
+    }
+    if (options.hops !== undefined) {
+      params.set("hops", String(options.hops));
+    }
+    if (options.entityKinds && options.entityKinds.length > 0) {
+      params.set("entity_kinds", options.entityKinds.join(","));
+    }
+    if (options.predicates && options.predicates.length > 0) {
+      params.set("predicates", options.predicates.join(","));
+    }
+    if (options.provenance && options.provenance.length > 0) {
+      params.set("provenance", options.provenance.join(","));
+    }
+    if (options.pathFrom) {
+      params.set("path_from", options.pathFrom);
+    }
+    if (options.pathTo) {
+      params.set("path_to", options.pathTo);
+    }
+    const suffix = params.toString() ? `?${params}` : "";
+    return this.getJson<GraphWorkbenchView>(
+      `/v1/investigations/${encodeURIComponent(id)}/graph/workbench${suffix}`,
       options.signal,
     );
   }

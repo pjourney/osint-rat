@@ -1,6 +1,6 @@
 /** Deterministic pure-TypeScript graph layouts (no random jitter across renders). */
 
-export type LayoutKind = "force" | "radial" | "community";
+export type LayoutKind = "force" | "radial" | "hierarchy" | "community";
 
 export type LayoutNode = {
   id: string;
@@ -308,13 +308,17 @@ export function layoutCommunity(
   const positions = new Map<string, LayoutPoint>();
   const cx = width / 2;
   const cy = height / 2;
-  const clusterRadius = Math.min(width, height) * 0.28;
+  const canvasSpan = Math.min(width, height);
+  const clusterRadius = groupKeys.length === 1 ? 0 : canvasSpan * 0.28;
   groupKeys.forEach((key, index) => {
     const members = groups.get(key)!;
     const angle = (Math.PI * 2 * index) / groupKeys.length - Math.PI / 2;
     const clusterX = cx + Math.cos(angle) * clusterRadius;
     const clusterY = cy + Math.sin(angle) * clusterRadius;
-    const localRadius = Math.max(28, Math.sqrt(members.length) * 18);
+    const localRadius = Math.max(
+      canvasSpan * (groupKeys.length === 1 ? 0.32 : 0.12),
+      Math.sqrt(members.length) * 28,
+    );
     members.forEach((node, memberIndex) => {
       if (members.length === 1) {
         positions.set(node.id, { x: clusterX, y: clusterY });
@@ -322,7 +326,7 @@ export function layoutCommunity(
       }
       const localAngle =
         seededAngle(node.id, 11) + (Math.PI * 2 * memberIndex) / members.length;
-      const localR = localRadius * (0.25 + seededUnit(node.id, 12) * 0.75);
+      const localR = localRadius * (0.55 + seededUnit(node.id, 12) * 0.45);
       positions.set(node.id, {
         x: clusterX + Math.cos(localAngle) * localR,
         y: clusterY + Math.sin(localAngle) * localR,
@@ -331,7 +335,8 @@ export function layoutCommunity(
   });
   // Light attraction toward connected nodes across clusters for readability.
   const ordered = [...nodes].sort((a, b) => a.id.localeCompare(b.id));
-  for (let pass = 0; pass < 12; pass += 1) {
+  const attractionPasses = groupKeys.length === 1 ? 4 : 12;
+  for (let pass = 0; pass < attractionPasses; pass += 1) {
     for (const edge of edges) {
       const pa = positions.get(edge.from);
       const pb = positions.get(edge.to);
@@ -351,6 +356,124 @@ export function layoutCommunity(
       pos.y += (cy - pos.y) * 0.002;
     }
   }
+  fitPositionsToCanvas(positions, width, height, 56);
+  return { positions, width, height };
+}
+
+function fitPositionsToCanvas(
+  positions: Map<string, LayoutPoint>,
+  width: number,
+  height: number,
+  pad: number,
+): void {
+  const bounds = layoutBounds(positions);
+  if (!bounds) {
+    return;
+  }
+  const spanX = Math.max(bounds.maxX - bounds.minX, 1);
+  const spanY = Math.max(bounds.maxY - bounds.minY, 1);
+  const scale = Math.min((width - pad * 2) / spanX, (height - pad * 2) / spanY);
+  const midX = (bounds.minX + bounds.maxX) / 2;
+  const midY = (bounds.minY + bounds.maxY) / 2;
+  for (const [id, point] of positions) {
+    positions.set(id, {
+      x: width / 2 + (point.x - midX) * scale,
+      y: height / 2 + (point.y - midY) * scale,
+    });
+  }
+}
+
+/**
+ * Layered hierarchy: BFS depth from the anchor (or first sorted id), members
+ * sorted by id on each rank. Deterministic — no random jitter.
+ */
+export function layoutHierarchy(
+  nodes: LayoutNode[],
+  edges: LayoutEdge[],
+  options: { anchorId?: string | null; width?: number; height?: number } = {},
+): LayoutResult {
+  const width = options.width ?? DEFAULT_WIDTH;
+  const height = options.height ?? DEFAULT_HEIGHT;
+  if (nodes.length === 0) {
+    return emptyResult(width, height);
+  }
+  const ids = new Set(nodes.map((node) => node.id));
+  const anchorId =
+    (options.anchorId && ids.has(options.anchorId) ? options.anchorId : null) ??
+    [...ids].sort()[0]!;
+  const hopById = new Map<string, number>();
+  for (const node of nodes) {
+    if (typeof node.hop === "number") {
+      hopById.set(node.id, node.hop);
+    }
+  }
+  if (!hopById.has(anchorId)) {
+    hopById.set(anchorId, 0);
+  }
+  const adjacency = new Map<string, string[]>();
+  for (const id of ids) {
+    adjacency.set(id, []);
+  }
+  for (const edge of edges) {
+    if (!ids.has(edge.from) || !ids.has(edge.to)) {
+      continue;
+    }
+    adjacency.get(edge.from)!.push(edge.to);
+    adjacency.get(edge.to)!.push(edge.from);
+  }
+  for (const [, neighbors] of adjacency) {
+    neighbors.sort((a, b) => a.localeCompare(b));
+  }
+  const queue = [anchorId];
+  const seen = new Set([anchorId]);
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    const base = hopById.get(current) ?? 0;
+    for (const next of adjacency.get(current) ?? []) {
+      if (seen.has(next)) {
+        continue;
+      }
+      seen.add(next);
+      if (!hopById.has(next)) {
+        hopById.set(next, base + 1);
+      }
+      queue.push(next);
+    }
+  }
+  for (const node of nodes) {
+    if (!hopById.has(node.id)) {
+      hopById.set(node.id, 99);
+    }
+  }
+  const ranks = new Map<number, string[]>();
+  for (const node of nodes) {
+    const hop = hopById.get(node.id) ?? 99;
+    const bucket = ranks.get(hop) ?? [];
+    bucket.push(node.id);
+    ranks.set(hop, bucket);
+  }
+  for (const [, members] of ranks) {
+    members.sort((a, b) => a.localeCompare(b));
+  }
+  const positions = new Map<string, LayoutPoint>();
+  const orderedRanks = [...ranks.entries()].sort((a, b) => a[0] - b[0]);
+  const padX = 64;
+  const padY = 56;
+  const usableW = Math.max(width - padX * 2, 1);
+  const usableH = Math.max(height - padY * 2, 1);
+  orderedRanks.forEach(([, members], rankIndex) => {
+    const y =
+      orderedRanks.length === 1
+        ? height / 2
+        : padY + (usableH * rankIndex) / Math.max(orderedRanks.length - 1, 1);
+    members.forEach((id, index) => {
+      const x =
+        members.length === 1
+          ? width / 2
+          : padX + (usableW * index) / Math.max(members.length - 1, 1);
+      positions.set(id, { x, y });
+    });
+  });
   return { positions, width, height };
 }
 
@@ -361,6 +484,12 @@ export function computeLayout(options: LayoutOptions): LayoutResult {
   switch (options.kind) {
     case "radial":
       return layoutRadial(options.nodes, options.edges, {
+        anchorId: options.anchorId,
+        width,
+        height,
+      });
+    case "hierarchy":
+      return layoutHierarchy(options.nodes, options.edges, {
         anchorId: options.anchorId,
         width,
         height,
