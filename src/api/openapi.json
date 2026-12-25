@@ -772,6 +772,29 @@
         }
       }
     },
+    "/v1/investigations/{id}/blindspots/studio": {
+      "get": {
+        "summary": "Adversarial Red-Team Coverage & Blind-Spot Analysis Studio (read-only)",
+        "description": "Applies marking_ceiling (alias max_marking) redaction before evaluating blind spots, collector coverage cells, single-source ratios, AI-reliance metrics, or resilience scores so above-ceiling records never leak. Returns BlindSpotStudioView with a 0-100 resilience_score, posture (resilient|watch|fragile|critical), category sub-scores, collector_matrix, and ranked BlindSpotFinding rows. categories is a comma-separated subset of single_source, ai_reliance, collector_gap, temporal_gap, graph_isolation, hypothesis_gap. severities is a comma-separated subset of critical, high, medium, low. stale_days default 90, allowed 1..=3650. limit default 100, allowed 1..=200. Invalid filters, stale_days, limit, RFC3339, marking, or known_at without as_of returns 400. Unknown investigation or investigation marking above the ceiling returns 404 without revealing hidden objects. Never executes collectors or writes SQLite. AI provenance is never relabelled COL.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "categories", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated blind-spot categories" },
+          { "name": "severities", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated severities" },
+          { "name": "stale_days", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 3650, "default": 90 } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "marking_ceiling", "in": "query", "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 100 } }
+        ],
+        "responses": {
+          "200": { "description": "BlindSpotStudioView with resilience scorecard, collector matrix, and ranked findings" },
+          "400": { "description": "Invalid categories, severities, stale_days, limit, timestamp, or marking" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or investigation above ceiling" }
+        }
+      }
+    },
     "/v1/investigations/{id}/identifiers/studio": {
       "get": {
         "summary": "Entity Alias, Identifier & Handle Correlation Studio (read-only)",

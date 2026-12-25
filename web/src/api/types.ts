@@ -983,6 +983,7 @@ export type AppView =
   | "egoNetwork"
   | "temporalAnomalies"
   | "identifierCorrelation"
+  | "blindspotAnalysis"
   | "blueprints"
   | "auditChain";
 
@@ -4929,4 +4930,113 @@ export interface IdentifierCorrelationView {
   zero_writeback: boolean;
   tlp_enforced: boolean;
   never_auto_merge: boolean;
+}
+
+export type BlindSpotCategory =
+  | "single_source"
+  | "ai_reliance"
+  | "collector_gap"
+  | "temporal_gap"
+  | "graph_isolation"
+  | "hypothesis_gap";
+
+export type BlindSpotSeverity = "critical" | "high" | "medium" | "low";
+
+export type BlindSpotPosture = "resilient" | "watch" | "fragile" | "critical";
+
+export type BlindSpotTargetStudio =
+  | "playbooks"
+  | "collectors"
+  | "ach"
+  | "evidenceVault"
+  | "assertionConflicts"
+  | "dossier360"
+  | "releaseReadiness";
+
+export interface BlindSpotStudioQuery {
+  categories?: string;
+  severities?: string;
+  stale_days?: number;
+  as_of?: string;
+  known_at?: string;
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
+  limit?: number;
+}
+
+export interface BlindSpotProvenanceMix {
+  collected: number;
+  external: number;
+  analyst: number;
+  analytical: number;
+  agent: number;
+}
+
+export interface BlindSpotFinding {
+  finding_id: string;
+  category: BlindSpotCategory;
+  severity: BlindSpotSeverity;
+  score: number;
+  title: string;
+  explanation: string;
+  remediation: string;
+  target_studio: BlindSpotTargetStudio;
+  entity_ids: string[];
+  evidence_ids: string[];
+  provenance_mix: BlindSpotProvenanceMix;
+}
+
+export interface BlindSpotCategoryScore {
+  category: BlindSpotCategory;
+  score: number;
+  finding_count: number;
+}
+
+export interface BlindSpotSeverityCounts {
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+}
+
+export interface BlindSpotCategoryCounts {
+  single_source: number;
+  ai_reliance: number;
+  collector_gap: number;
+  temporal_gap: number;
+  graph_isolation: number;
+  hypothesis_gap: number;
+}
+
+export interface CollectorCoverageCell {
+  entity_kind: string;
+  collector: string;
+  eligible_entities: number;
+  covered_entities: number;
+  coverage_pct: number;
+}
+
+export interface BlindSpotStudioView {
+  investigation_id: string;
+  case_name: string;
+  effective_marking: Marking;
+  marking_ceiling?: Marking | null;
+  as_of?: string | null;
+  known_at?: string | null;
+  stale_days: number;
+  reference_time: string;
+  categories: string[];
+  severities: string[];
+  limit: number;
+  resilience_score: number;
+  posture: BlindSpotPosture;
+  category_scores: BlindSpotCategoryScore[];
+  findings_by_severity: BlindSpotSeverityCounts;
+  findings_by_category: BlindSpotCategoryCounts;
+  collector_matrix: CollectorCoverageCell[];
+  blind_spots: BlindSpotFinding[];
+  truncated: boolean;
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
 }

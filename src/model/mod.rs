@@ -17,6 +17,7 @@ pub mod assertion_conflicts;
 pub mod audit;
 pub mod audit_studio;
 pub mod batch;
+pub mod blindspot_analysis;
 pub mod blueprints;
 pub mod bulk_triage;
 pub mod case_archive_studio;
@@ -141,6 +142,15 @@ pub use audit_studio::{
 pub use batch::{
     EntityKey, EvidenceBatch, NewArtifact, NewCollectedFinding, NewEntity, NewRelationship,
     NewSource, NewTimelineEvent, SourceKey,
+};
+pub use blindspot_analysis::{
+    BlindSpotCategory, BlindSpotCategoryCounts, BlindSpotCategoryScore, BlindSpotFinding,
+    BlindSpotPosture, BlindSpotProvenanceMix, BlindSpotSeverity, BlindSpotSeverityCounts,
+    BlindSpotStudioError, BlindSpotStudioRequest, BlindSpotStudioSpec, BlindSpotStudioView,
+    BlindSpotTargetStudio, CollectorCoverageCell, DEFAULT_BLINDSPOT_LIMIT,
+    DEFAULT_BLINDSPOT_STALE_DAYS, MAX_BLINDSPOT_LIMIT, MAX_BLINDSPOT_STALE_DAYS,
+    MIN_BLINDSPOT_LIMIT, MIN_BLINDSPOT_STALE_DAYS, blindspot_studio_json_for_leak_check,
+    build_blindspot_studio, validate_blindspot_studio_spec,
 };
 pub use blueprints::{
     BlueprintApplyOptions, BlueprintApplyReport, BlueprintApplyRequest, BlueprintCaseSnapshot,

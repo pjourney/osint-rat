@@ -38,6 +38,7 @@ import { AchSensitivityStudio } from "../achSensitivity";
 import { EgoNetworkStudio } from "../egoNetwork";
 import { TemporalAnomaliesStudio } from "../temporalAnomalies";
 import { IdentifierCorrelationStudio } from "../identifierCorrelation";
+import { BlindspotAnalysisStudio } from "../blindspotAnalysis";
 import { BlueprintsStudio } from "../blueprints";
 import { AuditStudio } from "../audit";
 import { LineageStudio } from "../lineage";
@@ -665,6 +666,19 @@ export function StudioCanvas(props: StudioCanvasProps) {
           }}
           onOpenTimeline={() => props.onChangeView("timeline")}
           onOpenTemporalReplay={() => props.onChangeView("temporalReplay")}
+        />
+      )}
+      {investigation && view === "blindspotAnalysis" && (
+        <BlindspotAnalysisStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          asOf={props.asOf ?? ""}
+          knownAt={props.knownAt ?? ""}
+          selectedEntityId={selectedEntityId}
+          onSelectEntity={props.onSelectEntity}
+          onOpenDossier360={props.onOpenDossier360}
+          onOpenStudio={props.onChangeView}
         />
       )}
       {investigation && view === "identifierCorrelation" && (
