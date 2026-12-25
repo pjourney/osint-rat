@@ -39,6 +39,7 @@ import {
   ShieldCheck,
   Diff,
   FlaskConical,
+  Orbit,
 } from "lucide-react";
 import type { AppView } from "../api/types";
 
@@ -78,6 +79,7 @@ const ITEMS: NavItem[] = [
   { id: "releaseReadiness", label: "Release Gate", icon: ShieldCheck, ready: true },
   { id: "caseCompare", label: "Case Diff", icon: Diff, ready: true },
   { id: "achSensitivity", label: "ACH Sim", icon: FlaskConical, ready: true },
+  { id: "egoNetwork", label: "Ego Net", icon: Orbit, ready: true },
   { id: "blueprints", label: "Blueprints", icon: LayoutTemplate, ready: true },
   { id: "snapshots", label: "Snapshot Δ", icon: Camera, ready: true },
   { id: "playbooks", label: "Playbooks", icon: ListTree, ready: true },

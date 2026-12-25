@@ -90,6 +90,8 @@ import type {
   CompareEntitiesView,
   TemporalReplayQuery,
   TemporalReplayView,
+  EgoNetworkQuery,
+  EgoNetworkView,
   HealthStudioQuery,
   OntologyHealthView,
   RelationshipStudioQuery,
@@ -1492,6 +1494,50 @@ export class ApiClient {
     const suffix = params.toString();
     return this.getJson<TemporalReplayView>(
       `/v1/investigations/${encodeURIComponent(id)}/temporal/replay${suffix ? `?${suffix}` : ""}`,
+      signal,
+    );
+  }
+
+  async getEgoNetworkStudio(
+    id: string,
+    entityId: string,
+    query: EgoNetworkQuery = {},
+    signal?: AbortSignal,
+  ): Promise<EgoNetworkView> {
+    const params = new URLSearchParams();
+    if (query.hops !== undefined) {
+      params.set("hops", String(query.hops));
+    }
+    if (query.direction) {
+      params.set("direction", query.direction);
+    }
+    if (query.entity_kinds) {
+      params.set("entity_kinds", query.entity_kinds);
+    }
+    if (query.relation_kinds) {
+      params.set("relation_kinds", query.relation_kinds);
+    }
+    if (query.provenance) {
+      params.set("provenance", query.provenance);
+    }
+    if (query.as_of) {
+      params.set("as_of", query.as_of);
+    }
+    if (query.known_at) {
+      params.set("known_at", query.known_at);
+    }
+    if (query.marking_ceiling) {
+      params.set("marking_ceiling", query.marking_ceiling);
+    }
+    if (query.max_marking) {
+      params.set("max_marking", query.max_marking);
+    }
+    if (query.max_nodes !== undefined) {
+      params.set("max_nodes", String(query.max_nodes));
+    }
+    const suffix = params.toString();
+    return this.getJson<EgoNetworkView>(
+      `/v1/investigations/${encodeURIComponent(id)}/graph/ego/${encodeURIComponent(entityId)}/studio${suffix ? `?${suffix}` : ""}`,
       signal,
     );
   }

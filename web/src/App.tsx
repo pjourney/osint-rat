@@ -115,6 +115,7 @@ const INSPECTOR_VIEWS: ReadonlySet<AppView> = new Set([
   "releaseReadiness",
   "caseCompare",
   "achSensitivity",
+  "egoNetwork",
   "snapshots",
   "playbooks",
   "proposals",

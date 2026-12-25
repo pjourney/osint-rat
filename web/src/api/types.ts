@@ -980,6 +980,7 @@ export type AppView =
   | "releaseReadiness"
   | "caseCompare"
   | "achSensitivity"
+  | "egoNetwork"
   | "blueprints"
   | "auditChain";
 
@@ -4598,6 +4599,106 @@ export interface AchSimulateView {
   lead_margin_after: number;
   applied_override_count: number;
   excluded_evidence_count: number;
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
+}
+
+export type EgoNetworkDirection = "both" | "outbound" | "inbound";
+
+export interface EgoNetworkQuery {
+  hops?: number;
+  direction?: EgoNetworkDirection;
+  entity_kinds?: string;
+  relation_kinds?: string;
+  provenance?: string;
+  as_of?: string;
+  known_at?: string;
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
+  max_nodes?: number;
+}
+
+export interface EgoNetworkNode {
+  entity_id: string;
+  label: string;
+  kind: string;
+  hop_distance: number;
+  provenance: string;
+  provenance_badge: string;
+  confidence: string;
+  in_degree: number;
+  out_degree: number;
+  is_frontier: boolean;
+  unexplored_degree: number;
+}
+
+export interface EgoNetworkEdge {
+  relationship_id: string;
+  from_id: string;
+  to_id: string;
+  kind: string;
+  provenance: string;
+  provenance_badge: string;
+  confidence: string;
+}
+
+export interface EgoNetworkRingSummary {
+  hop: number;
+  node_count: number;
+  edge_count: number;
+  entity_kinds: Record<string, number>;
+}
+
+export interface EgoNetworkBridgingNeighbor {
+  entity_id: string;
+  label: string;
+  kind: string;
+  reached_far_nodes: number;
+  hop_distance: number;
+}
+
+export interface EgoNetworkKpis {
+  total_nodes: number;
+  total_edges: number;
+  ego_density: number;
+  clustering_coefficient: number;
+  frontier_count: number;
+  truncated: boolean;
+  truncated_node_count: number;
+}
+
+export interface EgoNetworkSelectorEntity {
+  entity_id: string;
+  label: string;
+  kind: string;
+  degree: number;
+}
+
+export interface EgoNetworkView {
+  investigation_id: string;
+  case_name: string;
+  effective_marking: Marking;
+  marking_ceiling?: Marking | null;
+  as_of?: string | null;
+  known_at?: string | null;
+  seed_entity_id: string;
+  hops: number;
+  direction: EgoNetworkDirection;
+  entity_kinds: string[];
+  relation_kinds: string[];
+  provenances: string[];
+  max_nodes: number;
+  nodes: EgoNetworkNode[];
+  edges: EgoNetworkEdge[];
+  ring_summary: EgoNetworkRingSummary[];
+  bridging_neighbors: EgoNetworkBridgingNeighbor[];
+  kpis: EgoNetworkKpis;
+  visible_entities: EgoNetworkSelectorEntity[];
+  available_entity_kinds: string[];
+  available_relation_kinds: string[];
+  truncated: boolean;
+  truncated_node_count: number;
   passive_only: boolean;
   zero_writeback: boolean;
   tlp_enforced: boolean;

@@ -58,6 +58,7 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "releaseReadiness", label: "Open Release Gate Studio", hint: "verdict · 8 gates · redaction preview" },
   { id: "caseCompare", label: "Open Case Diff Studio", hint: "cross-case overlap · attribute diffs · shared evidence" },
   { id: "achSensitivity", label: "Open ACH Sensitivity Studio", hint: "leave-one-out · stress tests · what-if" },
+  { id: "egoNetwork", label: "Open Ego-Network Studio", hint: "n-hop subgraph · radial rings · frontier" },
   { id: "blueprints", label: "Open Investigation Blueprints Studio", hint: "templates · dry-run · idempotent apply" },
   { id: "snapshots", label: "Open Snapshot Delta-Diffing Studio", hint: "passive collector runs" },
   {

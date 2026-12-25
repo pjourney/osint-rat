@@ -879,6 +879,32 @@
         }
       }
     },
+    "/v1/investigations/{id}/graph/ego/{entity_id}/studio": {
+      "get": {
+        "summary": "Ego-Network & N-Hop Subgraph Extraction Studio (read-only)",
+        "description": "Applies marking_ceiling (alias max_marking) redaction before BFS expansion, filtering, or metric calculation so above-ceiling identifiers never leak. Returns EgoNetworkView with hop-annotated nodes, extracted edges, ring summaries, bridging neighbors, and KPIs. hops default 2, allowed 1..=4. max_nodes default 100, allowed 1..=300. direction is both, outbound, or inbound. Invalid hops, direction, entity_kinds, provenance, max_nodes, RFC3339 as_of/known_at, marking_ceiling, or known_at without as_of returns 400. Invalid UUID, missing, or above-ceiling seed entity_id, unknown investigation, or investigation marking above the ceiling returns 404 without revealing hidden objects. Never writes SQLite.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "entity_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "hops", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 4, "default": 2 } },
+          { "name": "direction", "in": "query", "schema": { "type": "string", "enum": ["both", "outbound", "inbound"], "default": "both" } },
+          { "name": "entity_kinds", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated entity kinds" },
+          { "name": "relation_kinds", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated relationship kinds" },
+          { "name": "provenance", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated provenance or COL/EXT/ANL/AI badges" },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "marking_ceiling", "in": "query", "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } },
+          { "name": "max_nodes", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 300, "default": 100 } }
+        ],
+        "responses": {
+          "200": { "description": "EgoNetworkView with nodes, edges, ring_summary, bridging_neighbors, and kpis" },
+          "400": { "description": "Invalid hops, direction, filters, max_nodes, timestamp, or marking" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation, investigation above ceiling, or seed entity missing / withheld by TLP" }
+        }
+      }
+    },
     "/v1/investigations/{id}/graph/ego-diff": {
       "get": {
         "summary": "Bi-temporal ego-network diff for a seed entity",

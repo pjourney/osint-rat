@@ -32,6 +32,7 @@ pub mod custody_studio;
 pub mod delta;
 pub mod dossier;
 pub mod dossier_360;
+pub mod ego_network;
 pub mod entity;
 pub mod event;
 pub mod evidence_vault;
@@ -246,6 +247,14 @@ pub use dossier_360::{
     Dossier360Identity, Dossier360Link, Dossier360MergeHit, Dossier360Neighbor, Dossier360Options,
     Dossier360PropertyGroup, Dossier360RelationshipGroup, Dossier360View,
     MAX_DOSSIER_EXCERPT_CHARS, build_dossier_360, dossier_360_json_for_leak_check,
+};
+pub use ego_network::{
+    DEFAULT_EGO_NETWORK_HOPS, DEFAULT_EGO_NETWORK_NODES, EgoNetworkBridgingNeighbor,
+    EgoNetworkDirection, EgoNetworkEdge, EgoNetworkError, EgoNetworkKpis, EgoNetworkNode,
+    EgoNetworkRequest, EgoNetworkRingSummary, EgoNetworkSelectorEntity, EgoNetworkSpec,
+    EgoNetworkView, MAX_EGO_NETWORK_HOPS, MAX_EGO_NETWORK_NODES, MIN_EGO_NETWORK_HOPS,
+    MIN_EGO_NETWORK_NODES, build_ego_network_studio, ego_network_json_for_leak_check,
+    validate_ego_network_spec,
 };
 pub use entity::{Entity, EntityKind};
 pub use event::{Event, NewEvent};
