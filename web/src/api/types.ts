@@ -982,6 +982,7 @@ export type AppView =
   | "achSensitivity"
   | "egoNetwork"
   | "temporalAnomalies"
+  | "identifierCorrelation"
   | "blueprints"
   | "auditChain";
 
@@ -4811,4 +4812,121 @@ export interface TemporalAnomalyView {
   passive_only: boolean;
   zero_writeback: boolean;
   tlp_enforced: boolean;
+}
+
+export type IdentifierKind =
+  | "email"
+  | "domain"
+  | "ip"
+  | "handle"
+  | "phone"
+  | "hash"
+  | "uri"
+  | "alias";
+export type IdentifierCollisionRisk = "critical" | "high" | "medium" | "low";
+
+export interface IdentifierCorrelationQuery {
+  kinds?: string;
+  entity_kinds?: string;
+  provenance?: string;
+  shared_only?: boolean;
+  min_entities?: number;
+  q?: string;
+  as_of?: string;
+  known_at?: string;
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
+  limit?: number;
+}
+
+export interface IdentifierProvenanceMix {
+  collected: number;
+  external: number;
+  analyst: number;
+  analytical: number;
+  agent: number;
+}
+
+export interface IdentifierSighting {
+  entity_id: string;
+  entity_name: string;
+  entity_kind: string;
+  field: string;
+  raw_value: string;
+  provenance: string;
+  provenance_badge: string;
+  confidence: string;
+}
+
+export interface IdentifierCluster {
+  cluster_id: string;
+  kind: IdentifierKind;
+  normalized_value: string;
+  raw_variants: string[];
+  entity_count: number;
+  sighting_count: number;
+  collision_risk: IdentifierCollisionRisk;
+  provenance_mix: IdentifierProvenanceMix;
+  source_fields: string[];
+  sightings: IdentifierSighting[];
+}
+
+export interface IdentifierSharedValue {
+  kind: IdentifierKind;
+  normalized_value: string;
+  cluster_id: string;
+}
+
+export interface EntityCollisionPair {
+  pair_id: string;
+  left_entity_id: string;
+  right_entity_id: string;
+  left_entity_name: string;
+  right_entity_name: string;
+  left_entity_kind: string;
+  right_entity_kind: string;
+  shared_identifiers: IdentifierSharedValue[];
+  collision_score: number;
+  same_kind_merge_candidate: boolean;
+  link_kind: string;
+}
+
+export interface IdentifierCountRow {
+  key: string;
+  count: number;
+}
+
+export interface IdentifierCorrelationSummary {
+  total_unique_identifiers: number;
+  shared_identifier_count: number;
+  collision_pair_count: number;
+  high_critical_collision_count: number;
+  by_kind: IdentifierCountRow[];
+  by_provenance: IdentifierCountRow[];
+  provenance_mix: IdentifierProvenanceMix;
+}
+
+export interface IdentifierCorrelationView {
+  investigation_id: string;
+  case_name: string;
+  effective_marking: Marking;
+  marking_ceiling?: Marking | null;
+  as_of?: string | null;
+  known_at?: string | null;
+  kinds: string[];
+  entity_kinds: string[];
+  provenances: string[];
+  shared_only: boolean;
+  min_entities: number;
+  q?: string | null;
+  limit: number;
+  clusters: IdentifierCluster[];
+  collision_pairs: EntityCollisionPair[];
+  summary: IdentifierCorrelationSummary;
+  available_entity_kinds: string[];
+  truncated: boolean;
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
+  never_auto_merge: boolean;
 }

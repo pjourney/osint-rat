@@ -106,6 +106,7 @@ describe("reduceChord", () => {
       "[": "achSensitivity",
       "]": "egoNetwork",
       ";": "temporalAnomalies",
+      "'": "identifierCorrelation",
     };
     for (const [second, view] of Object.entries(expected)) {
       const pending = reduceChord(createChordState(), key("g"), {

@@ -772,6 +772,32 @@
         }
       }
     },
+    "/v1/investigations/{id}/identifiers/studio": {
+      "get": {
+        "summary": "Entity Alias, Identifier & Handle Correlation Studio (read-only)",
+        "description": "Applies marking_ceiling (alias max_marking) redaction before extracting, normalizing, clustering, or counting identifiers so above-ceiling values never leak. Returns IdentifierCorrelationView with ranked IdentifierCluster rows, EntityCollisionPair rows, and summary metrics. kinds is a comma-separated list of email, domain, ip, handle, phone, hash, uri, alias. shared_only defaults to false. min_entities default 1, allowed 1..=100. q is a case-insensitive substring across normalized value, raw value, or linked entity names (max 200). limit default 200, allowed 1..=500. Invalid kinds/entity_kinds/provenance/shared_only/min_entities/limit/q/RFC3339/marking, or known_at without as_of returns 400. Unknown investigation or investigation marking above the ceiling returns 404 without revealing hidden objects. Collision findings are advisory; never auto-merges. Never writes SQLite.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "kinds", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated identifier kinds" },
+          { "name": "entity_kinds", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated entity kinds" },
+          { "name": "provenance", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated COL,EXT,ANL,AI" },
+          { "name": "shared_only", "in": "query", "schema": { "type": "boolean", "default": false } },
+          { "name": "min_entities", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 1 } },
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 200 } },
+          { "name": "as_of", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "known_at", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "marking_ceiling", "in": "query", "schema": { "type": "string" } },
+          { "name": "max_marking", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 200 } }
+        ],
+        "responses": {
+          "200": { "description": "IdentifierCorrelationView with ranked clusters, collision pairs, and TLP-safe sightings" },
+          "400": { "description": "Invalid kinds, filters, limit, timestamp, or marking" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "Unknown investigation or investigation above ceiling" }
+        }
+      }
+    },
     "/v1/investigations/{id}/anomalies/studio": {
       "get": {
         "summary": "Temporal Anomaly & Activity Burst Detector Studio (read-only)",

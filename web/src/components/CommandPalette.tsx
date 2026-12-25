@@ -60,6 +60,7 @@ const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
   { id: "achSensitivity", label: "Open ACH Sensitivity Studio", hint: "leave-one-out · stress tests · what-if" },
   { id: "egoNetwork", label: "Open Ego-Network Studio", hint: "n-hop subgraph · radial rings · frontier" },
   { id: "temporalAnomalies", label: "Open Temporal Anomalies Studio", hint: "bursts · dormancy · co-occurrence · z-score" },
+  { id: "identifierCorrelation", label: "Open Identifier Correlation Studio", hint: "aliases · handles · shared identifiers · collisions" },
   { id: "blueprints", label: "Open Investigation Blueprints Studio", hint: "templates · dry-run · idempotent apply" },
   { id: "snapshots", label: "Open Snapshot Delta-Diffing Studio", hint: "passive collector runs" },
   {

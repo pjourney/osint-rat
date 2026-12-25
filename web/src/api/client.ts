@@ -94,6 +94,8 @@ import type {
   EgoNetworkView,
   TemporalAnomalyQuery,
   TemporalAnomalyView,
+  IdentifierCorrelationQuery,
+  IdentifierCorrelationView,
   HealthStudioQuery,
   OntologyHealthView,
   RelationshipStudioQuery,
@@ -1589,6 +1591,52 @@ export class ApiClient {
     const suffix = params.toString();
     return this.getJson<TemporalAnomalyView>(
       `/v1/investigations/${encodeURIComponent(id)}/anomalies/studio${suffix ? `?${suffix}` : ""}`,
+      signal,
+    );
+  }
+
+  async getIdentifierCorrelationStudio(
+    id: string,
+    query: IdentifierCorrelationQuery = {},
+    signal?: AbortSignal,
+  ): Promise<IdentifierCorrelationView> {
+    const params = new URLSearchParams();
+    if (query.kinds) {
+      params.set("kinds", query.kinds);
+    }
+    if (query.entity_kinds) {
+      params.set("entity_kinds", query.entity_kinds);
+    }
+    if (query.provenance) {
+      params.set("provenance", query.provenance);
+    }
+    if (query.shared_only !== undefined) {
+      params.set("shared_only", String(query.shared_only));
+    }
+    if (query.min_entities !== undefined) {
+      params.set("min_entities", String(query.min_entities));
+    }
+    if (query.q) {
+      params.set("q", query.q);
+    }
+    if (query.as_of) {
+      params.set("as_of", query.as_of);
+    }
+    if (query.known_at) {
+      params.set("known_at", query.known_at);
+    }
+    if (query.marking_ceiling) {
+      params.set("marking_ceiling", query.marking_ceiling);
+    }
+    if (query.max_marking) {
+      params.set("max_marking", query.max_marking);
+    }
+    if (query.limit !== undefined) {
+      params.set("limit", String(query.limit));
+    }
+    const suffix = params.toString();
+    return this.getJson<IdentifierCorrelationView>(
+      `/v1/investigations/${encodeURIComponent(id)}/identifiers/studio${suffix ? `?${suffix}` : ""}`,
       signal,
     );
   }
