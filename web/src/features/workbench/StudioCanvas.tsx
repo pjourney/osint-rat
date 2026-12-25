@@ -34,6 +34,7 @@ import { EvidenceVaultStudio } from "../evidenceVault";
 import { AssertionConflictsStudio } from "../assertionConflicts";
 import { ReleaseReadinessStudio } from "../releaseReadiness";
 import { CaseCompareStudio } from "../caseCompare";
+import { AchSensitivityStudio } from "../achSensitivity";
 import { BlueprintsStudio } from "../blueprints";
 import { AuditStudio } from "../audit";
 import { LineageStudio } from "../lineage";
@@ -602,6 +603,14 @@ export function StudioCanvas(props: StudioCanvasProps) {
           knownAt={props.knownAt ?? ""}
           onOpenStudio={props.onChangeView}
           onOpenGovernanceTab={props.onOpenGovernanceTab}
+        />
+      )}
+      {investigation && view === "achSensitivity" && (
+        <AchSensitivityStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          onOpenStudio={props.onChangeView}
         />
       )}
       {investigation && view === "caseCompare" && (

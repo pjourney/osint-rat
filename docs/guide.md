@@ -383,6 +383,8 @@ os-int hypothesis status "Example Corp" H-1 supported
 
 In the embedded SPA, open **ACH Studio** (`g a`, Left Rail, or Command Palette). The ACH Matrix & NATO Admiralty Corroboration Studio ranks competing hypotheses by fewest weighted inconsistencies (Heuer), highlights diagnostic evidence rows, cycles cells through Consistent / Inconsistent / Neutral / N/A (explicit analyst writes with `ANL` provenance), and surfaces a 6×6 A1–F6 Admiralty heatmap plus corroboration / conflict callouts with **Inspect** and **Open in Graph** deep links. Optional TLP ceiling (`?max_marking=`) redacts ACH reads and corroboration. AI may only propose via `PROPOSE_HYPOTHESIS` (Review accept required; accepted rows keep `agent` provenance). The TUI ACH board (`v` / palette **ACH matrix**) remains available for terminal workflows. Reports include a **Competing Hypotheses (ACH Matrix)** section when the case has hypotheses.
 
+In the embedded SPA, open **ACH Sim** (`g [`, Left Rail, or Command Palette) for the ACH Hypothesis Sensitivity & What-If Scenario Simulator. The executive banner shows a 0–100 robustness gauge and `ROBUST` / `SENSITIVE` / `FRAGILE` / `INSUFFICIENT DATA` verdict (`GET …/ach/sensitivity`). The five-scenario stress-test matrix compares Baseline, No AI, High-NATO, NATO-Weighted, and Deception with `LEADER FLIP` pills. The leave-one-out table ranks critical evidence by flip impact and diagnosticity and can exclude items in the simulator. The what-if panel toggles Exclude AI, NATO Weighted, minimum NATO reliability, excluded evidence, and temporary cell rating overrides, then runs `POST …/ach/simulate` and shows baseline vs simulated ranking bars. Honour the global TLP ceiling. Pivot to ACH Matrix, Evidence Vault, or Release Gate. Export the already-redacted ACH Sensitivity Analysis Report as JSON, CSV, or Markdown. The studio is read-only.
+
 ```bash
 os-int team add "Example Corp" bob --role analyst
 ```
@@ -1055,6 +1057,7 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | `g l` | Timeline |
 | `g e` | Ontology / Entities |
 | `g a` | ACH Studio (ACH Matrix & Admiralty Corroboration) |
+| `g [` | ACH Hypothesis Sensitivity & What-If Scenario Simulator |
 | `g q` | OQL Studio |
 | `g j` | Visual Ontology Query Builder & Facet Explorer Studio |
 | `g i` | Graph Intel / Pattern-of-Life |

@@ -62,6 +62,11 @@ use crate::model::{
     tlp_distribution, validate_batch_decide, validate_investigation_schema, verify_audit_chain,
 };
 pub use crate::model::{
+    AchSensitivityError, AchSensitivitySpec, AchSensitivityView, AchSimulateSpec, AchSimulateView,
+    build_ach_sensitivity, simulate_ach_scenario, validate_ach_sensitivity_spec,
+    validate_ach_simulate_request,
+};
+pub use crate::model::{
     AssertionConflictError, AssertionConflictResolveSpec, AssertionConflictResolveView,
     AssertionConflictStudioSpec, AssertionConflictStudioView, build_assertion_conflict_studio,
     mark_assertion_conflict_applied, plan_assertion_conflict_resolve,
@@ -1988,6 +1993,33 @@ pub fn case_compare_view(
 /// True when a case-compare error should be mapped to HTTP 404.
 pub fn case_compare_error_is_not_found(error: &crate::model::CaseCompareError) -> bool {
     error.is_not_found()
+}
+
+/// Read-only ACH hypothesis sensitivity and leave-one-out analysis. Never writes SQLite.
+///
+/// Applies marking-ceiling redaction before ACH scoring, leave-one-out analysis,
+/// stress-test evaluation, or `q` filtering so hidden records cannot leak.
+pub fn ach_sensitivity_view(
+    data: &InvestigationData,
+    spec: &crate::model::AchSensitivitySpec,
+) -> Result<crate::model::AchSensitivityView, crate::model::AchSensitivityError> {
+    crate::model::build_ach_sensitivity(data, spec)
+}
+
+/// True when an ACH sensitivity error should be mapped to HTTP 404.
+pub fn ach_sensitivity_error_is_not_found(error: &crate::model::AchSensitivityError) -> bool {
+    error.is_not_found()
+}
+
+/// Read-only ACH what-if simulation. Never writes SQLite.
+///
+/// Applies marking-ceiling redaction before scenario overrides so hidden
+/// evidence or hypothesis identifiers cannot leak.
+pub fn ach_simulate_view(
+    data: &InvestigationData,
+    spec: &crate::model::AchSimulateSpec,
+) -> Result<crate::model::AchSimulateView, crate::model::AchSensitivityError> {
+    crate::model::simulate_ach_scenario(data, spec)
 }
 
 /// Dry-run or audited apply of a human-reviewed assertion conflict resolution.

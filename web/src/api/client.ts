@@ -103,6 +103,10 @@ import type {
   ReleaseReadinessView,
   CaseCompareQuery,
   CaseCompareView,
+  AchSensitivityQuery,
+  AchSensitivityView,
+  AchSimulateRequest,
+  AchSimulateView,
   EvidenceVaultView,
   BulkTriageRequest,
   BulkTriageView,
@@ -1703,6 +1707,44 @@ export class ApiClient {
     const suffix = params.toString();
     return this.getJson<ReleaseReadinessView>(
       `/v1/investigations/${encodeURIComponent(id)}/readiness/studio${suffix ? `?${suffix}` : ""}`,
+      signal,
+    );
+  }
+
+  async getAchSensitivity(
+    id: string,
+    query: AchSensitivityQuery = {},
+    signal?: AbortSignal,
+  ): Promise<AchSensitivityView> {
+    const params = new URLSearchParams();
+    if (query.marking_ceiling) {
+      params.set("marking_ceiling", query.marking_ceiling);
+    }
+    if (query.max_marking) {
+      params.set("max_marking", query.max_marking);
+    }
+    if (query.nato_weighted !== undefined) {
+      params.set("nato_weighted", String(query.nato_weighted));
+    }
+    if (query.q) {
+      params.set("q", query.q);
+    }
+    const suffix = params.toString();
+    return this.getJson<AchSensitivityView>(
+      `/v1/investigations/${encodeURIComponent(id)}/ach/sensitivity${suffix ? `?${suffix}` : ""}`,
+      signal,
+    );
+  }
+
+  async simulateAchScenario(
+    id: string,
+    body: AchSimulateRequest,
+    signal?: AbortSignal,
+  ): Promise<AchSimulateView> {
+    return this.sendJson<AchSimulateView>(
+      `/v1/investigations/${encodeURIComponent(id)}/ach/simulate`,
+      "POST",
+      body,
       signal,
     );
   }
