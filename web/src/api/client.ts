@@ -96,6 +96,8 @@ import type {
   TemporalAnomalyView,
   IdentifierCorrelationQuery,
   IdentifierCorrelationView,
+  BlindSpotStudioQuery,
+  BlindSpotStudioView,
   HealthStudioQuery,
   OntologyHealthView,
   RelationshipStudioQuery,
@@ -1637,6 +1639,43 @@ export class ApiClient {
     const suffix = params.toString();
     return this.getJson<IdentifierCorrelationView>(
       `/v1/investigations/${encodeURIComponent(id)}/identifiers/studio${suffix ? `?${suffix}` : ""}`,
+      signal,
+    );
+  }
+
+  async getBlindSpotStudio(
+    id: string,
+    query: BlindSpotStudioQuery = {},
+    signal?: AbortSignal,
+  ): Promise<BlindSpotStudioView> {
+    const params = new URLSearchParams();
+    if (query.categories) {
+      params.set("categories", query.categories);
+    }
+    if (query.severities) {
+      params.set("severities", query.severities);
+    }
+    if (query.stale_days !== undefined) {
+      params.set("stale_days", String(query.stale_days));
+    }
+    if (query.as_of) {
+      params.set("as_of", query.as_of);
+    }
+    if (query.known_at) {
+      params.set("known_at", query.known_at);
+    }
+    if (query.marking_ceiling) {
+      params.set("marking_ceiling", query.marking_ceiling);
+    }
+    if (query.max_marking) {
+      params.set("max_marking", query.max_marking);
+    }
+    if (query.limit !== undefined) {
+      params.set("limit", String(query.limit));
+    }
+    const suffix = params.toString();
+    return this.getJson<BlindSpotStudioView>(
+      `/v1/investigations/${encodeURIComponent(id)}/blindspots/studio${suffix ? `?${suffix}` : ""}`,
       signal,
     );
   }

@@ -2161,6 +2161,23 @@ pub fn temporal_anomalies_error_is_not_found(error: &crate::model::TemporalAnoma
     error.is_not_found()
 }
 
+/// Read-only adversarial red-team coverage and blind-spot analysis. Never writes SQLite.
+///
+/// Applies marking-ceiling redaction before any detector, collector-coverage cell,
+/// single-source ratio, AI-reliance metric, or resilience score so above-ceiling
+/// records cannot leak. Collectors are never executed.
+pub fn blindspot_studio_view(
+    data: &InvestigationData,
+    spec: &crate::model::BlindSpotStudioSpec,
+) -> Result<crate::model::BlindSpotStudioView, crate::model::BlindSpotStudioError> {
+    crate::model::build_blindspot_studio(data, spec)
+}
+
+/// True when a blind-spot studio error should be mapped to HTTP 404.
+pub fn blindspot_studio_error_is_not_found(error: &crate::model::BlindSpotStudioError) -> bool {
+    error.is_not_found()
+}
+
 /// Read-only identifier, alias, and handle correlation. Never writes SQLite.
 ///
 /// Applies marking-ceiling redaction before extracting identifiers, normalizing

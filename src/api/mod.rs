@@ -27,12 +27,13 @@ use crate::model::{
     AgentAction, Alert, AlertStatus, ArchiveExportPreview, ArchiveImportCommitReport,
     ArchiveImportPreview, AssertionConflictResolveRequest, AssertionConflictResolveView,
     AssertionConflictStudioRequest, AssertionConflictStudioView, AuditKind, AuditStudioOptions,
-    AuditStudioView, BlueprintApplyReport, BlueprintApplyRequest, BlueprintStudioView,
-    BulkTriageRequest, BulkTriageView, CaseCompareRequest, CaseCompareView, CaseStudioView,
-    CaseTimelineAxis, CaseTimelineOptions, CoOccurrenceOptions, CollectorSnapshotFilter,
-    CollectorStudioOptions, CollectorStudioView, CompareEntitiesRequest, CompareEntitiesView,
-    Confidence, CorroborationReport, CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions,
-    DEFAULT_BUCKET_SECS, DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
+    AuditStudioView, BlindSpotStudioRequest, BlindSpotStudioView, BlueprintApplyReport,
+    BlueprintApplyRequest, BlueprintStudioView, BulkTriageRequest, BulkTriageView,
+    CaseCompareRequest, CaseCompareView, CaseStudioView, CaseTimelineAxis, CaseTimelineOptions,
+    CoOccurrenceOptions, CollectorSnapshotFilter, CollectorStudioOptions, CollectorStudioView,
+    CompareEntitiesRequest, CompareEntitiesView, Confidence, CorroborationReport,
+    CustodyAuditReportView, CustodyReleaseFormat, CyclesOptions, DEFAULT_BUCKET_SECS,
+    DEFAULT_CO_OCCURRENCE_LIMIT, DEFAULT_CYCLE_STEP_BUDGET, DEFAULT_EGO_DEPTH,
     DEFAULT_MAX_CYCLE_LEN, DEFAULT_MAX_CYCLES, DEFAULT_MAX_MOTIFS, DEFAULT_MIN_CO_OCCURRENCES,
     DEFAULT_MIN_COMMON_NEIGHBORS, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
     DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, Dossier360Options,
@@ -76,12 +77,13 @@ use crate::model::{
     parse_workbench_provenances, plan_stix_import, plan_structured_ingest, redact_investigation,
     snapshot_as_of, validate_ach_sensitivity_spec, validate_ach_simulate_request,
     validate_assertion_conflict_resolve_request, validate_assertion_conflict_studio_spec,
-    validate_blueprint_apply_request, validate_bulk_triage_request, validate_case_compare_spec,
-    validate_compare_spec, validate_ego_network_spec, validate_evidence_vault_spec,
-    validate_health_studio_spec, validate_identifier_correlation_spec,
-    validate_investigation_schema, validate_pathfinding_spec, validate_relationship_studio_spec,
-    validate_release_readiness_spec, validate_schema_definition, validate_stix21_bundle,
-    validate_temporal_anomaly_spec, validate_temporal_replay_spec, validate_visual_query_spec,
+    validate_blindspot_studio_spec, validate_blueprint_apply_request, validate_bulk_triage_request,
+    validate_case_compare_spec, validate_compare_spec, validate_ego_network_spec,
+    validate_evidence_vault_spec, validate_health_studio_spec,
+    validate_identifier_correlation_spec, validate_investigation_schema, validate_pathfinding_spec,
+    validate_relationship_studio_spec, validate_release_readiness_spec, validate_schema_definition,
+    validate_stix21_bundle, validate_temporal_anomaly_spec, validate_temporal_replay_spec,
+    validate_visual_query_spec,
 };
 use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, ach_sensitivity_error_is_not_found,
@@ -90,17 +92,18 @@ use crate::query::{
     archive_import_preview_view, archive_studio_error_is_bad_request,
     assertion_conflict_error_is_not_found, assertion_conflict_studio_view,
     audit_studio_error_is_not_found, audit_studio_view, batch_decide_proposals,
-    blueprint_studio_view, bridges_view, build_custody_release_payload, build_dossier_export,
-    build_notebook_export, case_compare_error_is_not_found, case_compare_view, case_studio_view,
-    case_timeline_view, centrality_view, co_occurrence_view, collector_studio_view,
-    common_neighbors_view, communities_view, compare_entities_view, compare_error_is_not_found,
-    components_view, custody_audit_view, custody_release_preview_view,
-    custody_signature_verify_view, cycles_view, decide_proposal, delta_error_is_not_found,
-    dossier_360_error_is_not_found, dossier_360_view, dossier_preview_view, effective_view_marking,
-    ego_diff_view, ego_network_error_is_not_found, ego_network_studio_view, entity_merge_view,
-    entity_merge_views, evaluate_watches_view, evidence_vault_error_is_not_found,
-    evidence_vault_view, geo_studio_view, geo_view, graph_as_of_view, graph_temporal_diff_view,
-    graph_workbench_view, health_studio_error_is_not_found, health_studio_view,
+    blindspot_studio_error_is_not_found, blindspot_studio_view, blueprint_studio_view,
+    bridges_view, build_custody_release_payload, build_dossier_export, build_notebook_export,
+    case_compare_error_is_not_found, case_compare_view, case_studio_view, case_timeline_view,
+    centrality_view, co_occurrence_view, collector_studio_view, common_neighbors_view,
+    communities_view, compare_entities_view, compare_error_is_not_found, components_view,
+    custody_audit_view, custody_release_preview_view, custody_signature_verify_view, cycles_view,
+    decide_proposal, delta_error_is_not_found, dossier_360_error_is_not_found, dossier_360_view,
+    dossier_preview_view, effective_view_marking, ego_diff_view, ego_network_error_is_not_found,
+    ego_network_studio_view, entity_merge_view, entity_merge_views, evaluate_watches_view,
+    evidence_vault_error_is_not_found, evidence_vault_view, geo_studio_view, geo_view,
+    graph_as_of_view, graph_temporal_diff_view, graph_workbench_view,
+    health_studio_error_is_not_found, health_studio_view,
     identifier_correlation_error_is_not_found, identifier_correlation_studio_view,
     lineage_studio_error_is_not_found, lineage_studio_view, link_predict_error_is_not_found,
     list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
@@ -390,6 +393,10 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/identifiers/studio",
             get(identifier_correlation_studio_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/blindspots/studio",
+            get(blindspot_studio_handler),
         )
         .route(
             "/v1/investigations/{id}/health/studio",
@@ -2645,6 +2652,68 @@ async fn identifier_correlation_studio_handler(
     match identifier_correlation_studio_view(&data, &spec) {
         Ok(view) => Ok(Json(view)),
         Err(error) if identifier_correlation_error_is_not_found(&error) => {
+            Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
+        }
+        Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct BlindSpotStudioQuery {
+    categories: Option<String>,
+    severities: Option<String>,
+    stale_days: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+    marking_ceiling: Option<String>,
+    max_marking: Option<String>,
+    limit: Option<String>,
+}
+
+async fn blindspot_studio_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<BlindSpotStudioQuery>,
+) -> ApiResult<Json<BlindSpotStudioView>> {
+    authorize(&headers, &state.token)?;
+    let as_of = query
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    let request = BlindSpotStudioRequest {
+        categories: query.categories,
+        severities: query.severities,
+        stale_days: query.stale_days,
+        as_of: query.as_of,
+        known_at: query.known_at,
+        marking_ceiling: query.marking_ceiling,
+        max_marking: query.max_marking,
+        limit: query.limit,
+    };
+    let spec = validate_blindspot_studio_spec(&request, as_of, known_at).map_err(|error| {
+        if error.is_not_found() {
+            ApiError::not_found(color_eyre::eyre::eyre!(error))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!(error))
+        }
+    })?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(|_| ApiError::not_found(color_eyre::eyre::eyre!("investigation not found")))?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    match blindspot_studio_view(&data, &spec) {
+        Ok(view) => Ok(Json(view)),
+        Err(error) if blindspot_studio_error_is_not_found(&error) => {
             Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
         }
         Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
@@ -15295,6 +15364,162 @@ mod tests {
         let missing_case = client
             .get(format!(
                 "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/identifiers/studio"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing case");
+        assert_eq!(missing_case.status(), reqwest::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn blindspot_studio_redacts_validates_and_404s_hidden_cases() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store.create_investigation("Blindspots", "").expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark green");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let key = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let domain = batch.entity(EntityKind::Domain, "examplecorp.com", Some(key));
+        let red = batch.entity(EntityKind::Domain, "secret-red.example", Some(key));
+        batch.annotate(&red, "marking", "tlp:red");
+        store.apply_batch(context, &batch).expect("apply");
+        let loaded = store.load_investigation(investigation.id).expect("load");
+        let red_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "secret-red.example")
+            .expect("red")
+            .id;
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/blindspots/studio"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let ok = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/blindspots/studio?marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("ok");
+        assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let ok_bytes = ok.bytes().await.expect("bytes");
+        let ok_text = String::from_utf8_lossy(&ok_bytes);
+        assert!(!ok_text.contains("secret-red.example"));
+        assert!(!ok_text.contains(&red_id.to_string()));
+        let ok_body: serde_json::Value = serde_json::from_slice(&ok_bytes).expect("json");
+        assert_eq!(ok_body["passive_only"], true);
+        assert_eq!(ok_body["zero_writeback"], true);
+        assert_eq!(ok_body["tlp_enforced"], true);
+        assert!(ok_body["resilience_score"].as_u64().expect("score") <= 100);
+        assert!(
+            !ok_body["collector_matrix"]
+                .as_array()
+                .expect("matrix")
+                .is_empty()
+        );
+        let _ = domain;
+
+        let repeat = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/blindspots/studio?marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("repeat");
+        assert_eq!(repeat.status(), reqwest::StatusCode::OK);
+        let repeat_bytes = repeat.bytes().await.expect("repeat bytes");
+        assert_eq!(ok_bytes, repeat_bytes);
+
+        let filtered = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/blindspots/studio?categories=collector_gap&severities=high,medium&marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("filtered");
+        assert_eq!(filtered.status(), reqwest::StatusCode::OK);
+        let filtered_body: serde_json::Value =
+            serde_json::from_slice(&filtered.bytes().await.expect("filtered bytes"))
+                .expect("filtered json");
+        for finding in filtered_body["blind_spots"].as_array().expect("spots") {
+            assert_eq!(finding["category"], "collector_gap");
+            let severity = finding["severity"].as_str().expect("severity");
+            assert!(severity == "high" || severity == "medium");
+        }
+
+        let bad_category = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/blindspots/studio?categories=wallet"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad category");
+        assert_eq!(bad_category.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_limit = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/blindspots/studio?limit=201"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad limit");
+        assert_eq!(bad_limit.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_stale = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/blindspots/studio?stale_days=0"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad stale");
+        assert_eq!(bad_stale.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let known_without_as_of = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/blindspots/studio?known_at=2024-01-02T00:00:00Z"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("known_at");
+        assert_eq!(
+            known_without_as_of.status(),
+            reqwest::StatusCode::BAD_REQUEST
+        );
+
+        let hidden_case = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/blindspots/studio?marking_ceiling=tlp:clear"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hidden case");
+        assert_eq!(hidden_case.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let missing_case = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/blindspots/studio"
             ))
             .header("Authorization", "Bearer secret-token")
             .send()
