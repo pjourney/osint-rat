@@ -35,6 +35,7 @@ import { AssertionConflictsStudio } from "../assertionConflicts";
 import { ReleaseReadinessStudio } from "../releaseReadiness";
 import { CaseCompareStudio } from "../caseCompare";
 import { AchSensitivityStudio } from "../achSensitivity";
+import { EgoNetworkStudio } from "../egoNetwork";
 import { BlueprintsStudio } from "../blueprints";
 import { AuditStudio } from "../audit";
 import { LineageStudio } from "../lineage";
@@ -644,6 +645,27 @@ export function StudioCanvas(props: StudioCanvasProps) {
             props.onChangeView("graph");
           }}
           onRefreshCase={props.onRefreshCase}
+        />
+      )}
+      {investigation && view === "egoNetwork" && (
+        <EgoNetworkStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          asOf={props.asOf ?? ""}
+          knownAt={props.knownAt ?? ""}
+          entities={bundle.entities}
+          relationships={bundle.relationships}
+          selectedEntityId={selectedEntityId}
+          onSelectEntity={props.onSelectEntity}
+          onOpenDossier360={props.onOpenDossier360}
+          onFindPaths={props.onFindPaths}
+          onOpenGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+            props.onSearchAround(entityId);
+            props.onFitGraph();
+          }}
         />
       )}
       {investigation && view === "pathfinding" && (

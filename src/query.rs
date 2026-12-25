@@ -2128,6 +2128,22 @@ pub fn plan_bulk_triage_view(
     plan_bulk_triage(data, spec)
 }
 
+/// Read-only ego-network and N-hop subgraph extraction. Never writes SQLite.
+///
+/// Applies marking-ceiling redaction before BFS expansion, filtering, or metric
+/// calculation so above-ceiling identifiers cannot leak.
+pub fn ego_network_studio_view(
+    data: &InvestigationData,
+    spec: &crate::model::EgoNetworkSpec,
+) -> Result<crate::model::EgoNetworkView, crate::model::EgoNetworkError> {
+    crate::model::build_ego_network_studio(data, spec)
+}
+
+/// True when an ego-network error should be mapped to HTTP 404.
+pub fn ego_network_error_is_not_found(error: &crate::model::EgoNetworkError) -> bool {
+    error.is_not_found()
+}
+
 /// Read-only temporal replay and graph evolution. Never writes SQLite.
 ///
 /// Applies marking-ceiling redaction before extracting keyframe timestamps so

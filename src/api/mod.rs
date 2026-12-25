@@ -37,29 +37,30 @@ use crate::model::{
     DEFAULT_MIN_COMMON_NEIGHBORS, DEFAULT_MIN_SHARED_PIVOTS, DEFAULT_MIN_STAR_DEGREE,
     DEFAULT_PREDICT_LIMIT, DEFAULT_WINDOW_SECS, DEFAULT_Z_THRESHOLD, Dossier360Options,
     Dossier360View, DossierComposeResult, DossierExportError, DossierExportView, DossierFormat,
-    DossierRequest, DossierSection, EgoDiffOptions, Entity, EntityKind, EvidenceKind,
-    EvidenceStance, EvidenceVaultRequest, EvidenceVaultView, EvidenceWeight, Fields, Finding,
-    GeoStudioView, GeoView, GraphWorkbenchQuery, GraphWorkbenchStamp, GraphWorkbenchView,
-    HealthStudioRequest, Hypothesis, HypothesisEvidence, HypothesisStatus, IngestCommitReport,
-    IngestEntityRef, IngestEntityStatus, IngestPreviewReport, IntelligenceDossierView,
-    InvestigationData, LineageStudioOptions, LineageStudioView, LinkPredictOptions,
-    LinkPredictRankBy, MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES, MAX_INGEST_PAYLOAD_BYTES,
-    MAX_MIN_COMMON_NEIGHBORS, MAX_NOTEBOOK_PAYLOAD_BYTES, MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES,
-    MAX_TZ_OFFSET_MINUTES, MAX_VISUAL_QUERY_PAYLOAD_BYTES, MAX_WINDOW_SECS, MIN_PREDICT_LIMIT,
-    MIN_TZ_OFFSET_MINUTES, Marking, MotifsOptions, NotebookDocumentInput, NotebookExportView,
-    NotebookPreviewView, ObjectExplorerView, OntologyHealthView, OntologySchema,
-    OntologySchemaPage, OntologySchemaSaveResult, PathfindingRequest, PathfindingView,
-    PatternOfLifeOptions, PlaybookCatalog, PlaybookCollectionHistory, PlaybookPlanOptions,
-    PlaybookPlanReport, PlaybookRunReport, Proposal, ProposalStatus, ProposalStudioKind,
-    ProposalStudioOptions, ProposalStudioStatusFilter, Provenance, Relationship,
-    RelationshipStudioRequest, RelationshipStudioView, ReleaseExportView, ReleasePreviewView,
-    ReleaseReadinessRequest, ReleaseReadinessView, ResolutionRejection, ResolutionStudioOptions,
-    ResolutionStudioView, SavedView, SchemaConformanceReport, SchemaValidationOptions,
-    SidecarManifestValidationReport, SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions,
-    StixImportCommitReport, StixImportPreviewReport, StixPreviewOptions, StixPreviewReport,
-    StructuredIngestFormat, StructuredIngestOptions, TemporalAxis, TemporalQuery,
-    TemporalReplayRequest, TemporalReplayView, TimelineOrder, Timestamp, ViewsStudioOptions,
-    ViewsStudioPreview, ViewsStudioView, VisualQueryRequest, VisualQueryResultView, WatchCondition,
+    DossierRequest, DossierSection, EgoDiffOptions, EgoNetworkRequest, EgoNetworkView, Entity,
+    EntityKind, EvidenceKind, EvidenceStance, EvidenceVaultRequest, EvidenceVaultView,
+    EvidenceWeight, Fields, Finding, GeoStudioView, GeoView, GraphWorkbenchQuery,
+    GraphWorkbenchStamp, GraphWorkbenchView, HealthStudioRequest, Hypothesis, HypothesisEvidence,
+    HypothesisStatus, IngestCommitReport, IngestEntityRef, IngestEntityStatus, IngestPreviewReport,
+    IntelligenceDossierView, InvestigationData, LineageStudioOptions, LineageStudioView,
+    LinkPredictOptions, LinkPredictRankBy, MAX_BUCKET_SECS, MAX_CUSTODY_VERIFY_BYTES,
+    MAX_INGEST_PAYLOAD_BYTES, MAX_MIN_COMMON_NEIGHBORS, MAX_NOTEBOOK_PAYLOAD_BYTES,
+    MAX_PREDICT_LIMIT, MAX_STIX_BUNDLE_BYTES, MAX_TZ_OFFSET_MINUTES,
+    MAX_VISUAL_QUERY_PAYLOAD_BYTES, MAX_WINDOW_SECS, MIN_PREDICT_LIMIT, MIN_TZ_OFFSET_MINUTES,
+    Marking, MotifsOptions, NotebookDocumentInput, NotebookExportView, NotebookPreviewView,
+    ObjectExplorerView, OntologyHealthView, OntologySchema, OntologySchemaPage,
+    OntologySchemaSaveResult, PathfindingRequest, PathfindingView, PatternOfLifeOptions,
+    PlaybookCatalog, PlaybookCollectionHistory, PlaybookPlanOptions, PlaybookPlanReport,
+    PlaybookRunReport, Proposal, ProposalStatus, ProposalStudioKind, ProposalStudioOptions,
+    ProposalStudioStatusFilter, Provenance, Relationship, RelationshipStudioRequest,
+    RelationshipStudioView, ReleaseExportView, ReleasePreviewView, ReleaseReadinessRequest,
+    ReleaseReadinessView, ResolutionRejection, ResolutionStudioOptions, ResolutionStudioView,
+    SavedView, SchemaConformanceReport, SchemaValidationOptions, SidecarManifestValidationReport,
+    SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, StixImportCommitReport,
+    StixImportPreviewReport, StixPreviewOptions, StixPreviewReport, StructuredIngestFormat,
+    StructuredIngestOptions, TemporalAxis, TemporalQuery, TemporalReplayRequest,
+    TemporalReplayView, TimelineOrder, Timestamp, ViewsStudioOptions, ViewsStudioPreview,
+    ViewsStudioView, VisualQueryRequest, VisualQueryResultView, WatchCondition,
     WatchEvaluationReport, WatchRule, WatchSeverity, WorkbenchAxis, WorkbenchLayoutsOptions,
     WorkbenchLayoutsView, WorkbenchRedactionSummary, Workspace, ach_matrix,
     analyze_corroboration_as_of, build_ingest_batch, build_stix_import_batch, build_stix_preview,
@@ -75,10 +76,10 @@ use crate::model::{
     snapshot_as_of, validate_ach_sensitivity_spec, validate_ach_simulate_request,
     validate_assertion_conflict_resolve_request, validate_assertion_conflict_studio_spec,
     validate_blueprint_apply_request, validate_bulk_triage_request, validate_case_compare_spec,
-    validate_compare_spec, validate_evidence_vault_spec, validate_health_studio_spec,
-    validate_investigation_schema, validate_pathfinding_spec, validate_relationship_studio_spec,
-    validate_release_readiness_spec, validate_schema_definition, validate_stix21_bundle,
-    validate_temporal_replay_spec, validate_visual_query_spec,
+    validate_compare_spec, validate_ego_network_spec, validate_evidence_vault_spec,
+    validate_health_studio_spec, validate_investigation_schema, validate_pathfinding_spec,
+    validate_relationship_studio_spec, validate_release_readiness_spec, validate_schema_definition,
+    validate_stix21_bundle, validate_temporal_replay_spec, validate_visual_query_spec,
 };
 use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, ach_sensitivity_error_is_not_found,
@@ -94,14 +95,14 @@ use crate::query::{
     components_view, custody_audit_view, custody_release_preview_view,
     custody_signature_verify_view, cycles_view, decide_proposal, delta_error_is_not_found,
     dossier_360_error_is_not_found, dossier_360_view, dossier_preview_view, effective_view_marking,
-    ego_diff_view, entity_merge_view, entity_merge_views, evaluate_watches_view,
-    evidence_vault_error_is_not_found, evidence_vault_view, geo_studio_view, geo_view,
-    graph_as_of_view, graph_temporal_diff_view, graph_workbench_view,
-    health_studio_error_is_not_found, health_studio_view, lineage_studio_error_is_not_found,
-    lineage_studio_view, link_predict_error_is_not_found, list_collector_snapshots_view,
-    list_objects, motif_error_is_not_found, motifs_view, notebook_preview_view,
-    object_explorer_view_for_ref, operations_overview_view, parse_entity_seed,
-    parse_notebook_document, pathfinding_error_is_not_found, pathfinding_view,
+    ego_diff_view, ego_network_error_is_not_found, ego_network_studio_view, entity_merge_view,
+    entity_merge_views, evaluate_watches_view, evidence_vault_error_is_not_found,
+    evidence_vault_view, geo_studio_view, geo_view, graph_as_of_view, graph_temporal_diff_view,
+    graph_workbench_view, health_studio_error_is_not_found, health_studio_view,
+    lineage_studio_error_is_not_found, lineage_studio_view, link_predict_error_is_not_found,
+    list_collector_snapshots_view, list_objects, motif_error_is_not_found, motifs_view,
+    notebook_preview_view, object_explorer_view_for_ref, operations_overview_view,
+    parse_entity_seed, parse_notebook_document, pathfinding_error_is_not_found, pathfinding_view,
     pattern_of_life_view, pivot_lookup_view, pivot_matrix_view, pivot_overlaps_view,
     portfolio_matrix_error_is_bad_request, portfolio_matrix_view, proposal_studio_view,
     propose_actions, relationship_studio_error_is_not_found, relationship_studio_view,
@@ -421,6 +422,10 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/graph/ego-diff",
             get(graph_ego_diff_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/graph/ego/{entity_id}/studio",
+            get(ego_network_studio_handler),
         )
         .route("/v1/investigations/{id}/diff", get(snapshot_diff_handler))
         .route("/v1/investigations/{id}/geo", get(geo_handler))
@@ -2365,6 +2370,78 @@ struct TemporalReplayQuery {
     focus_entity_id: Option<String>,
     marking_ceiling: Option<String>,
     max_marking: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct EgoNetworkStudioQuery {
+    hops: Option<String>,
+    direction: Option<String>,
+    entity_kinds: Option<String>,
+    relation_kinds: Option<String>,
+    provenance: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+    marking_ceiling: Option<String>,
+    max_marking: Option<String>,
+    max_nodes: Option<String>,
+}
+
+async fn ego_network_studio_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path((id, entity_id)): Path<(String, String)>,
+    Query(query): Query<EgoNetworkStudioQuery>,
+) -> ApiResult<Json<EgoNetworkView>> {
+    authorize(&headers, &state.token)?;
+    let entity_uuid = Uuid::parse_str(entity_id.trim()).map_err(|_| {
+        ApiError::not_found(color_eyre::eyre::eyre!(
+            "entity does not exist in this investigation"
+        ))
+    })?;
+    let as_of = query
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    let request = EgoNetworkRequest {
+        hops: query.hops,
+        direction: query.direction,
+        entity_kinds: query.entity_kinds,
+        relation_kinds: query.relation_kinds,
+        provenance: query.provenance,
+        as_of: query.as_of,
+        known_at: query.known_at,
+        marking_ceiling: query.marking_ceiling,
+        max_marking: query.max_marking,
+        max_nodes: query.max_nodes,
+    };
+    let spec =
+        validate_ego_network_spec(&request, entity_uuid, as_of, known_at).map_err(|error| {
+            if error.is_not_found() {
+                ApiError::not_found(color_eyre::eyre::eyre!(error))
+            } else {
+                ApiError::bad_request(color_eyre::eyre::eyre!(error))
+            }
+        })?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(|_| ApiError::not_found(color_eyre::eyre::eyre!("investigation not found")))?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    match ego_network_studio_view(&data, &spec) {
+        Ok(view) => Ok(Json(view)),
+        Err(error) if ego_network_error_is_not_found(&error) => {
+            Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
+        }
+        Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
 }
 
 async fn temporal_replay_handler(
@@ -14700,6 +14777,126 @@ mod tests {
         let missing_case = client
             .get(format!(
                 "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/temporal/replay"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing case");
+        assert_eq!(missing_case.status(), reqwest::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn ego_network_studio_redacts_validates_and_404s_hidden_seed() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store.create_investigation("Ego", "").expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark green");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let key = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let seed = batch.entity(EntityKind::Domain, "seed.example", Some(key));
+        let hop1 = batch.entity(EntityKind::Domain, "hop1.example", Some(key));
+        let hop2 = batch.entity(EntityKind::Domain, "hop2.example", Some(key));
+        let red = batch.entity(EntityKind::Domain, "secret-red.example", Some(key));
+        batch.annotate(&red, "marking", "tlp:red");
+        batch.relate(&seed, relation::RESOLVES_TO, &hop1, Some(key));
+        batch.relate(&hop1, relation::RESOLVES_TO, &hop2, Some(key));
+        batch.relate(&seed, relation::ALIAS_OF, &red, Some(key));
+        store.apply_batch(context, &batch).expect("apply");
+        let loaded = store.load_investigation(investigation.id).expect("load");
+        let seed_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "seed.example")
+            .expect("seed")
+            .id;
+        let red_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "secret-red.example")
+            .expect("red")
+            .id;
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/ego/{seed_id}/studio"
+            ))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let ok = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/ego/{seed_id}/studio?hops=2&marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("ok");
+        assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let ok_bytes = ok.bytes().await.expect("bytes");
+        let ok_text = String::from_utf8_lossy(&ok_bytes);
+        assert!(!ok_text.contains("secret-red.example"));
+        assert!(!ok_text.contains(&red_id.to_string()));
+        let ok_body: serde_json::Value = serde_json::from_slice(&ok_bytes).expect("json");
+        assert_eq!(ok_body["passive_only"], true);
+        assert_eq!(ok_body["zero_writeback"], true);
+        assert_eq!(ok_body["tlp_enforced"], true);
+        assert_eq!(ok_body["kpis"]["total_nodes"], 3);
+        assert!(!ok_body["nodes"].as_array().expect("nodes").is_empty());
+
+        let bad_hops = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/ego/{seed_id}/studio?hops=5"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad hops");
+        assert_eq!(bad_hops.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_direction = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/ego/{seed_id}/studio?direction=sideways"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad direction");
+        assert_eq!(bad_direction.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let hidden_seed = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/ego/{red_id}/studio?marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hidden seed");
+        assert_eq!(hidden_seed.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let invalid_seed = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/graph/ego/not-a-uuid/studio"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("invalid seed");
+        assert_eq!(invalid_seed.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let missing_case = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/graph/ego/{seed_id}/studio"
             ))
             .header("Authorization", "Bearer secret-token")
             .send()
