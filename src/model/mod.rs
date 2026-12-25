@@ -80,6 +80,7 @@ pub mod source;
 pub mod stix_studio;
 pub mod target;
 pub mod temporal;
+pub mod temporal_anomalies;
 pub mod temporal_replay;
 pub mod time;
 pub mod timeline;
@@ -498,6 +499,17 @@ pub use target::{Target, TargetError, TargetKind, is_subdomain_of};
 pub use temporal::{
     ChangedProperty, TemporalGraphDiff, TemporalQuery, ValidityWindow, ValidityWindowError,
     diff_graph_as_of, snapshot_as_of,
+};
+pub use temporal_anomalies::{
+    DEFAULT_ANOMALY_BUCKET, DEFAULT_ANOMALY_MIN_EVENTS, DEFAULT_ANOMALY_WINDOW,
+    DEFAULT_ANOMALY_Z_THRESHOLD, DEFAULT_MAX_ANOMALIES, DORMANCY_SILENCE_BUCKETS,
+    MAX_ANOMALY_MIN_EVENTS, MAX_ANOMALY_WINDOW, MAX_ANOMALY_Z_THRESHOLD, MAX_MAX_ANOMALIES,
+    MIN_ANOMALY_MIN_EVENTS, MIN_ANOMALY_WINDOW, MIN_ANOMALY_Z_THRESHOLD, MIN_MAX_ANOMALIES,
+    TemporalAnomaly, TemporalAnomalyBucket, TemporalAnomalyError, TemporalAnomalyKind,
+    TemporalAnomalyProvenanceMix, TemporalAnomalyRequest, TemporalAnomalySeriesBucket,
+    TemporalAnomalySeverity, TemporalAnomalySpec, TemporalAnomalySummary, TemporalAnomalyView,
+    anomaly_z_score, build_temporal_anomaly_studio, temporal_anomaly_json_for_leak_check,
+    validate_temporal_anomaly_spec,
 };
 pub use temporal_replay::{
     DEFAULT_TEMPORAL_REPLAY_FRAMES, MAX_TEMPORAL_REPLAY_FRAMES,

@@ -58,13 +58,14 @@ use crate::model::{
     SavedView, SchemaConformanceReport, SchemaValidationOptions, SidecarManifestValidationReport,
     SignatureVerifyView, SnapshotDelta, SnapshotDeltaOptions, StixImportCommitReport,
     StixImportPreviewReport, StixPreviewOptions, StixPreviewReport, StructuredIngestFormat,
-    StructuredIngestOptions, TemporalAxis, TemporalQuery, TemporalReplayRequest,
-    TemporalReplayView, TimelineOrder, Timestamp, ViewsStudioOptions, ViewsStudioPreview,
-    ViewsStudioView, VisualQueryRequest, VisualQueryResultView, WatchCondition,
-    WatchEvaluationReport, WatchRule, WatchSeverity, WorkbenchAxis, WorkbenchLayoutsOptions,
-    WorkbenchLayoutsView, WorkbenchRedactionSummary, Workspace, ach_matrix,
-    analyze_corroboration_as_of, build_ingest_batch, build_stix_import_batch, build_stix_preview,
-    bundle_payload_text, enforce_ach_simulate_payload_cap, enforce_assertion_conflict_payload_cap,
+    StructuredIngestOptions, TemporalAnomalyRequest, TemporalAnomalyView, TemporalAxis,
+    TemporalQuery, TemporalReplayRequest, TemporalReplayView, TimelineOrder, Timestamp,
+    ViewsStudioOptions, ViewsStudioPreview, ViewsStudioView, VisualQueryRequest,
+    VisualQueryResultView, WatchCondition, WatchEvaluationReport, WatchRule, WatchSeverity,
+    WorkbenchAxis, WorkbenchLayoutsOptions, WorkbenchLayoutsView, WorkbenchRedactionSummary,
+    Workspace, ach_matrix, analyze_corroboration_as_of, build_ingest_batch,
+    build_stix_import_batch, build_stix_preview, bundle_payload_text,
+    enforce_ach_simulate_payload_cap, enforce_assertion_conflict_payload_cap,
     enforce_blueprint_payload_cap, enforce_bulk_triage_payload_cap, enforce_compare_payload_cap,
     enforce_notebook_payload_cap, enforce_pathfinding_payload_cap, lock_stix_import_provenance,
     materialize_geo_studio_as_of, parse_audit_studio_limit, parse_collector_studio_kind,
@@ -79,7 +80,8 @@ use crate::model::{
     validate_compare_spec, validate_ego_network_spec, validate_evidence_vault_spec,
     validate_health_studio_spec, validate_investigation_schema, validate_pathfinding_spec,
     validate_relationship_studio_spec, validate_release_readiness_spec, validate_schema_definition,
-    validate_stix21_bundle, validate_temporal_replay_spec, validate_visual_query_spec,
+    validate_stix21_bundle, validate_temporal_anomaly_spec, validate_temporal_replay_spec,
+    validate_visual_query_spec,
 };
 use crate::query::{
     GraphAsOfView, GraphTemporalDiffView, SearchAroundView, ach_sensitivity_error_is_not_found,
@@ -109,9 +111,10 @@ use crate::query::{
     release_readiness_error_is_not_found, release_readiness_view, resolution_studio_view,
     resolution_suggestion_views, run_oql_view, run_visual_query_view, schema_conformance_view,
     search_all_cases_view, search_around_view, search_case_view, shortest_paths_view,
-    snapshot_delta_view, temporal_replay_error_is_not_found, temporal_replay_view,
-    unmerge_entities_result, validate_sidecar_manifest_view, views_studio_error_is_not_found,
-    views_studio_preview, views_studio_view, workbench_layouts_view,
+    snapshot_delta_view, temporal_anomalies_error_is_not_found, temporal_anomalies_studio_view,
+    temporal_replay_error_is_not_found, temporal_replay_view, unmerge_entities_result,
+    validate_sidecar_manifest_view, views_studio_error_is_not_found, views_studio_preview,
+    views_studio_view, workbench_layouts_view,
 };
 use crate::storage::{ApplyContext, LinkHypothesisEvidence, NewFinding, SearchPage, Store};
 
@@ -378,6 +381,10 @@ pub fn router_with_ui_and_config(
         .route(
             "/v1/investigations/{id}/temporal/replay",
             get(temporal_replay_handler),
+        )
+        .route(
+            "/v1/investigations/{id}/anomalies/studio",
+            get(temporal_anomalies_studio_handler),
         )
         .route(
             "/v1/investigations/{id}/health/studio",
@@ -2494,6 +2501,76 @@ async fn temporal_replay_handler(
     match temporal_replay_view(&data, &spec) {
         Ok(view) => Ok(Json(view)),
         Err(error) if temporal_replay_error_is_not_found(&error) => {
+            Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
+        }
+        Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct TemporalAnomalyStudioQuery {
+    bucket: Option<String>,
+    window: Option<String>,
+    z_threshold: Option<String>,
+    min_events: Option<String>,
+    entity_id: Option<String>,
+    entity_kinds: Option<String>,
+    provenance: Option<String>,
+    as_of: Option<String>,
+    known_at: Option<String>,
+    marking_ceiling: Option<String>,
+    max_marking: Option<String>,
+    max_anomalies: Option<String>,
+}
+
+async fn temporal_anomalies_studio_handler(
+    headers: HeaderMap,
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Query(query): Query<TemporalAnomalyStudioQuery>,
+) -> ApiResult<Json<TemporalAnomalyView>> {
+    authorize(&headers, &state.token)?;
+    let as_of = query
+        .as_of
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "as_of"))
+        .transpose()?;
+    let known_at = query
+        .known_at
+        .as_deref()
+        .map(|value| parse_rfc3339_query(value, "known_at"))
+        .transpose()?;
+    let request = TemporalAnomalyRequest {
+        bucket: query.bucket,
+        window: query.window,
+        z_threshold: query.z_threshold,
+        min_events: query.min_events,
+        entity_id: query.entity_id,
+        entity_kinds: query.entity_kinds,
+        provenance: query.provenance,
+        as_of: query.as_of,
+        known_at: query.known_at,
+        marking_ceiling: query.marking_ceiling,
+        max_marking: query.max_marking,
+        max_anomalies: query.max_anomalies,
+    };
+    let spec = validate_temporal_anomaly_spec(&request, as_of, known_at).map_err(|error| {
+        if error.is_not_found() {
+            ApiError::not_found(color_eyre::eyre::eyre!(error))
+        } else {
+            ApiError::bad_request(color_eyre::eyre::eyre!(error))
+        }
+    })?;
+    let store = state.store.lock().await;
+    let investigation = store
+        .require_investigation(&id)
+        .map_err(|_| ApiError::not_found(color_eyre::eyre::eyre!("investigation not found")))?;
+    let data = store
+        .load_investigation(investigation.id)
+        .map_err(ApiError::internal)?;
+    match temporal_anomalies_studio_view(&data, &spec) {
+        Ok(view) => Ok(Json(view)),
+        Err(error) if temporal_anomalies_error_is_not_found(&error) => {
             Err(ApiError::not_found(color_eyre::eyre::eyre!(error)))
         }
         Err(error) => Err(ApiError::bad_request(color_eyre::eyre::eyre!(error))),
@@ -14897,6 +14974,105 @@ mod tests {
         let missing_case = client
             .get(format!(
                 "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/graph/ego/{seed_id}/studio"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("missing case");
+        assert_eq!(missing_case.status(), reqwest::StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn temporal_anomalies_studio_redacts_validates_and_404s_hidden_cases() {
+        let mut store = Store::open_in_memory().expect("store");
+        let investigation = store.create_investigation("Anomalies", "").expect("case");
+        store
+            .set_marking(investigation.id, Marking::TlpGreen)
+            .expect("mark green");
+        let context = ApplyContext {
+            investigation_id: investigation.id,
+            page_id: None,
+            job_id: None,
+        };
+        let mut batch = EvidenceBatch::new();
+        let key = batch.add_source(NewSource::collected(SourceKind::Dns, "dns", "DNS"));
+        let left = batch.entity(EntityKind::Domain, "left.example", Some(key));
+        let right = batch.entity(EntityKind::Domain, "right.example", Some(key));
+        let red = batch.entity(EntityKind::Domain, "secret-red.example", Some(key));
+        batch.annotate(&red, "marking", "tlp:red");
+        batch.relate(&left, relation::RESOLVES_TO, &right, Some(key));
+        batch.relate(&left, relation::ALIAS_OF, &red, Some(key));
+        store.apply_batch(context, &batch).expect("apply");
+        let loaded = store.load_investigation(investigation.id).expect("load");
+        let red_id = loaded
+            .entities
+            .iter()
+            .find(|entity| entity.value == "secret-red.example")
+            .expect("red")
+            .id;
+        let id = investigation.id;
+        let base = spawn_api(store, "secret-token").await;
+        let client = reqwest::Client::new();
+
+        let unauthorized = client
+            .get(format!("{base}/v1/investigations/{id}/anomalies/studio"))
+            .send()
+            .await
+            .expect("unauthorized");
+        assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        let ok = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/anomalies/studio?bucket=day&window=7&z_threshold=2.0&min_events=2&marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("ok");
+        assert_eq!(ok.status(), reqwest::StatusCode::OK);
+        let ok_bytes = ok.bytes().await.expect("bytes");
+        let ok_text = String::from_utf8_lossy(&ok_bytes);
+        assert!(!ok_text.contains("secret-red.example"));
+        assert!(!ok_text.contains(&red_id.to_string()));
+        let ok_body: serde_json::Value = serde_json::from_slice(&ok_bytes).expect("json");
+        assert_eq!(ok_body["passive_only"], true);
+        assert_eq!(ok_body["zero_writeback"], true);
+        assert_eq!(ok_body["tlp_enforced"], true);
+        assert!(!ok_body["buckets"].as_array().expect("buckets").is_empty());
+
+        let bad_bucket = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/anomalies/studio?bucket=month"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad bucket");
+        assert_eq!(bad_bucket.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let bad_window = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/anomalies/studio?window=2"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("bad window");
+        assert_eq!(bad_window.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        let hidden_entity = client
+            .get(format!(
+                "{base}/v1/investigations/{id}/anomalies/studio?entity_id={red_id}&marking_ceiling=tlp:green"
+            ))
+            .header("Authorization", "Bearer secret-token")
+            .send()
+            .await
+            .expect("hidden entity");
+        assert_eq!(hidden_entity.status(), reqwest::StatusCode::NOT_FOUND);
+
+        let missing_case = client
+            .get(format!(
+                "{base}/v1/investigations/00000000-0000-0000-0000-000000000099/anomalies/studio"
             ))
             .header("Authorization", "Bearer secret-token")
             .send()
