@@ -1052,7 +1052,7 @@ Inside a text field, letters insert text. They are not treated as commands until
 
 ### Embedded UI keyboard chords
 
-In the Gotham SPA (`bastion ui`), press `g` then a second key within **1.2s** to jump workbenches. A subtle `g …` pill appears in the top bar while the chord is pending. Press `?` (Shift+/) for the full cheatsheet; `Esc` closes the cheatsheet or clears a pending chord. Chords never fire while focus is inside an `<input>`, `<textarea>`, `<select>`, or `contenteditable`, and they ignore `Cmd` / `Ctrl` / `Alt` (except `⌘K` / `Ctrl+K` for the command palette).
+In the Gotham SPA (`bastion ui`), the Left Rail groups every studio into six collapsible domains: **Command**, **Ontology & Identity**, **Graph & Spatial**, **Temporal & Detection**, **Analysis & Reporting**, and **Governance & Collection**. Type in **Filter studios…** to match a studio label or group name; `Esc` or the clear button restores the full rail. Press `g` then a second key within **1.2s** to jump workbenches. A subtle `g …` pill appears in the top bar while the chord is pending. Press `?` (Shift+/) for the full cheatsheet; `Esc` closes the cheatsheet or clears a pending chord. Chords never fire while focus is inside an `<input>`, `<textarea>`, `<select>`, or `contenteditable`, and they ignore `Cmd` / `Ctrl` / `Alt` (except `⌘K` / `Ctrl+K` for the command palette).
 
 | Chord | Destination |
 | --- | --- |
