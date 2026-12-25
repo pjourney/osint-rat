@@ -404,7 +404,7 @@ bastion view delete domains --case "Example Corp"
 
 When a saved view has a default marking ceiling and the caller also passes `--max-marking`, the **stricter** (lower) ceiling wins.
 
-In the embedded SPA, press `\` (or Command Palette **Toggle Split Pane**) to open a secondary studio beside the current workbench. Layout presets from `GET …/workbench/layouts` recommend Graph + Object Explorer, Graph + Timeline, Geo Map + Pattern of Life, and other analytical splits from TLP-redacted case signals. Drag the divider or use Arrow keys to resize; Swap / Close sit on the pane headers. URL query params `view`, `split`, `ratio`, and `entity` restore a multi-pane workspace. Both panes share the selected entity, TLP ceiling, and `as_of` / `known_at` context when **Sync Selection** is on.
+In the embedded SPA, press `\` (or Command Palette **Toggle Split Pane**) to open a secondary studio beside the current workbench. From `⌘K` / `Ctrl+K`, `Enter` opens the highlighted studio in the primary pane and `Shift+Enter` (or the row **Split** pill) opens it in the secondary Split View pane without replacing the primary studio. Layout presets from `GET …/workbench/layouts` recommend Graph + Object Explorer, Graph + Timeline, Geo Map + Pattern of Life, and other analytical splits from TLP-redacted case signals. Drag the divider or use Arrow keys to resize; Swap / Close sit on the pane headers. URL query params `view`, `split`, `ratio`, and `entity` restore a multi-pane workspace. Both panes share the selected entity, TLP ceiling, and `as_of` / `known_at` context when **Sync Selection** is on.
 
 In the embedded SPA, open **Dossier 360** (`g z`, Left Rail, or Command Palette) for the Entity Dossier 360 & Relationship Deep-Dive Studio. The Object View header shows marking, provenance, NATO best grade, degree, and reliability posture, with AI-only / single-source callouts when applicable. Property assertions flag conflicting values, the relationship matrix pivots to a neighbor's 360° dossier, and evidence / cross-case / ACH / watchlist / V17 merge panels honour the global TLP ceiling plus `as_of` / `known_at` (`GET …/entities/{entity_id}/dossier-360`). Copy `[[entity:<id>]]` or download a JSON/Markdown brief. **Find Paths** opens the Pathfinding Studio with the focused entity as source. **Compare** opens the Entity Comparison Studio with the focused entity seeded. The studio is read-only.
 
@@ -1103,7 +1103,7 @@ In the Gotham SPA (`bastion ui`), the Left Rail groups every studio into six col
 | `g \` | Toggle split / open the recommended layout preset |
 | `?` | Toggle keyboard shortcuts reference |
 | `Esc` | Close shortcuts modal, or clear pending `g` chord |
-| `⌘K` / `Ctrl+K` | Command palette |
+| `⌘K` / `Ctrl+K` | Command palette (search all 44 studios by label, domain, view id, or `g` chord; `Enter` opens primary, `Shift+Enter` opens Split View) |
 
 ## Troubleshooting
 

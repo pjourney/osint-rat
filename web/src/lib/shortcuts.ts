@@ -163,6 +163,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     title: "Command Palette",
     rows: [
       { keys: "⌘K / Ctrl+K", description: "Open command palette" },
+      { keys: "Enter", description: "Open highlighted studio in the primary pane" },
+      { keys: "Shift+Enter", description: "Open highlighted studio in Split View" },
     ],
   },
   {

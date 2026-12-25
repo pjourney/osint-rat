@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppView, GlobalSearchHit, InvestigationSummary, Marking } from "../api/types";
+import { NAV_CHORDS } from "../lib/shortcuts";
 import { MarkingPill } from "./MarkingPill";
+import {
+  LEFT_RAIL_GROUPS,
+  LEFT_RAIL_STUDIO_LABELS,
+  type LeftRailGroupId,
+} from "./leftRailGroups";
 
 export type PaletteItem = {
   id: string;
@@ -8,6 +14,17 @@ export type PaletteItem = {
   hint: string;
   group: string;
   run: () => void;
+  viewId?: AppView;
+  chord?: string | null;
+  split?: () => void;
+};
+
+export type StudioPaletteEntry = {
+  viewId: AppView;
+  label: string;
+  domain: string;
+  groupId: LeftRailGroupId;
+  chord: string | null;
 };
 
 type Props = {
@@ -15,6 +32,7 @@ type Props = {
   onClose: () => void;
   cases: InvestigationSummary[];
   onNavigate: (view: AppView) => void;
+  onNavigateSplit?: (view: AppView) => void;
   onSelectCase: (id: string) => void;
   searchAll: (query: string, signal: AbortSignal) => Promise<{ hits: GlobalSearchHit[] }>;
   onSelectGlobalHit: (hit: GlobalSearchHit) => void;
@@ -23,77 +41,52 @@ type Props = {
   workbenchActions?: PaletteItem[];
 };
 
-const VIEWS: Array<{ id: AppView; label: string; hint: string }> = [
-  { id: "workspace", label: "Open Workspace Overview", hint: "case KPIs" },
-  { id: "mission", label: "Open Mission Control", hint: "multi-case operations portfolio" },
-  { id: "portfolio", label: "Open Portfolio Operations Studio", hint: "matrix · overlap · TLP posture" },
-  { id: "ontology", label: "Open Ontology Explorer", hint: "entities" },
-  { id: "triad", label: "Open Synchronized Triad", hint: "graph · map · timeline" },
-  { id: "timeline", label: "Open Chronological Timeline", hint: "events · findings" },
-  { id: "audit", label: "Open Audit & Custody Log", hint: "hash chain" },
-  { id: "auditChain", label: "Open Audit Chain Explorer", hint: "SHA-256 · TLP ledger · forensic export" },
-  { id: "graph", label: "Switch to Graph Workbench", hint: "link analysis" },
-  { id: "map", label: "Open Geo Map Studio", hint: "offline · clusters · infrastructure" },
-  { id: "ach", label: "Open ACH Studio", hint: "ACH matrix & Admiralty corroboration" },
-  { id: "oql", label: "Open OQL Studio", hint: "query · highlight · views" },
-  {
-    id: "queryBuilder",
-    label: "Open Visual Query Builder",
-    hint: "facets · compiled OQL · TLP histograms",
-  },
-  { id: "intel", label: "Open Pattern-of-Life & Pivot", hint: "analytics" },
-  { id: "dossier", label: "Open Intelligence Dossier Composer", hint: "brief · export" },
-  { id: "briefing", label: "Open Briefing Studio", hint: "executive dossier · server preview" },
-  { id: "notebook", label: "Open Investigator Notebook Studio", hint: "live citations · TLP preview · audited export" },
-  { id: "lineage", label: "Open Data Lineage & Source Reliability Studio", hint: "provenance DAG · Admiralty · AI-only triage" },
-  { id: "dossier360", label: "Open Entity Dossier 360 Studio", hint: "object view · relationships · citation" },
-  { id: "pathfinding", label: "Open Pathfinding & Chokepoint Studio", hint: "k-shortest paths · min-cut · what-if" },
-  { id: "compare", label: "Open Entity Comparison Studio", hint: "side-by-side · jaccard · property diffs" },
-  { id: "temporalReplay", label: "Open Temporal Replay Studio", hint: "keyframes · playback · graph evolution" },
-  { id: "health", label: "Open Ontology Health Studio", hint: "scorecard · findings · coverage" },
-  { id: "bulkTriage", label: "Open Bulk Triage Studio", hint: "multi-entity · dry-run · audited apply" },
-  { id: "relationships", label: "Open Relationship Matrix Studio", hint: "heatmap · corroboration · link risk" },
-  { id: "evidenceVault", label: "Open Evidence Vault Studio", hint: "SHA-256 · NATO · forensic flags" },
-  { id: "assertionConflicts", label: "Open Assertion Conflict Studio", hint: "property conflicts · dry-run · audited resolve" },
-  { id: "releaseReadiness", label: "Open Release Gate Studio", hint: "verdict · 8 gates · redaction preview" },
-  { id: "caseCompare", label: "Open Case Diff Studio", hint: "cross-case overlap · attribute diffs · shared evidence" },
-  { id: "achSensitivity", label: "Open ACH Sensitivity Studio", hint: "leave-one-out · stress tests · what-if" },
-  { id: "egoNetwork", label: "Open Ego-Network Studio", hint: "n-hop subgraph · radial rings · frontier" },
-  { id: "temporalAnomalies", label: "Open Temporal Anomalies Studio", hint: "bursts · dormancy · co-occurrence · z-score" },
-  { id: "identifierCorrelation", label: "Open Identifier Correlation Studio", hint: "aliases · handles · shared identifiers · collisions" },
-  { id: "blindspotAnalysis", label: "Open Blind-Spot Analysis Studio", hint: "red team · resilience · collector coverage" },
-  { id: "blueprints", label: "Open Investigation Blueprints Studio", hint: "templates · dry-run · idempotent apply" },
-  { id: "snapshots", label: "Open Snapshot Delta-Diffing Studio", hint: "passive collector runs" },
-  {
-    id: "playbooks",
-    label: "Open Playbook Orchestration Studio",
-    hint: "passive dry-run · collection history",
-  },
-  {
-    id: "collectors",
-    label: "Open Collector & Sidecar Registry Studio",
-    hint: "collectors · passive catalog · dry-run manifests",
-  },
-  { id: "proposals", label: "Open AI Proposal Review Studio", hint: "HITL queue · diff · audit" },
-  {
-    id: "resolution",
-    label: "Open Entity Resolution & Conflict Triage Studio",
-    hint: "never auto-merge · V17 ledger",
-  },
-  { id: "stix", label: "Open STIX 2.1 Indicator Studio", hint: "export · import · TLP" },
-  { id: "cases", label: "Open Cases & Archives Studio", hint: "portfolio · Format 5 · doctor" },
-  { id: "views", label: "Open Saved Views & Workspaces Studio", hint: "bookmarks · TLP preview · OQL" },
-  { id: "governance", label: "Open Governance Studio", hint: "watches · release" },
-];
-
 const SEARCH_DEBOUNCE_MS = 180;
 const MIN_LIVE_QUERY_CHARS = 2;
+
+const VIEW_CHORDS: Partial<Record<AppView, string>> = Object.fromEntries(
+  Object.entries(NAV_CHORDS).map(([key, view]) => [view, `g ${key}`]),
+);
+
+export function listStudioPaletteEntries(): StudioPaletteEntry[] {
+  return LEFT_RAIL_GROUPS.flatMap((group) =>
+    group.viewIds.map((viewId) => ({
+      viewId,
+      label: LEFT_RAIL_STUDIO_LABELS[viewId],
+      domain: group.label,
+      groupId: group.id,
+      chord: VIEW_CHORDS[viewId] ?? null,
+    })),
+  );
+}
+
+function studioHint(entry: StudioPaletteEntry): string {
+  return entry.chord ? `${entry.viewId} · ${entry.chord}` : entry.viewId;
+}
+
+function matchesStudioQuery(entry: StudioPaletteEntry, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle.length === 0) {
+    return true;
+  }
+  const chord = entry.chord?.toLowerCase() ?? "";
+  const compactChord = chord.replaceAll(" ", "");
+  const compactNeedle = needle.replaceAll(" ", "");
+  return (
+    entry.label.toLowerCase().includes(needle) ||
+    entry.domain.toLowerCase().includes(needle) ||
+    entry.viewId.toLowerCase().includes(needle) ||
+    chord.includes(needle) ||
+    compactChord.includes(compactNeedle)
+  );
+}
 
 export function CommandPalette({
   open,
   onClose,
   cases,
   onNavigate,
+  onNavigateSplit,
   onSelectCase,
   searchAll,
   onSelectGlobalHit,
@@ -108,19 +101,37 @@ export function CommandPalette({
   const [searchError, setSearchError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const commandItems = useMemo(() => {
+  const studioEntries = useMemo(() => listStudioPaletteEntries(), []);
+
+  const studioItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const matched = studioEntries.filter((entry) => matchesStudioQuery(entry, q));
+    return matched.map((entry) => ({
+      id: `view:${entry.viewId}`,
+      label: entry.label,
+      hint: studioHint(entry),
+      group: entry.domain,
+      viewId: entry.viewId,
+      chord: entry.chord,
+      groupId: entry.groupId,
+      run: () => {
+        onNavigate(entry.viewId);
+        onClose();
+      },
+      split: () => {
+        if (onNavigateSplit) {
+          onNavigateSplit(entry.viewId);
+        } else {
+          onNavigate(entry.viewId);
+        }
+        onClose();
+      },
+    }));
+  }, [onClose, onNavigate, onNavigateSplit, query, studioEntries]);
+
+  const otherItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     const base: PaletteItem[] = [
-      ...VIEWS.map((view) => ({
-        id: `view:${view.id}`,
-        label: view.label,
-        hint: view.hint,
-        group: "Views",
-        run: () => {
-          onNavigate(view.id);
-          onClose();
-        },
-      })),
       ...cases.map((item) => ({
         id: `case:${item.investigation.id}`,
         label: item.investigation.name,
@@ -163,10 +174,11 @@ export function CommandPalette({
     graphActions,
     workbenchActions,
     onClose,
-    onNavigate,
     onSelectCase,
     query,
   ]);
+
+  const commandItems = useMemo(() => [...studioItems, ...otherItems], [otherItems, studioItems]);
 
   const globalItems = useMemo(
     () =>
@@ -273,11 +285,11 @@ export function CommandPalette({
         if (!selected) {
           return;
         }
-        if (selected.kind === "command") {
-          selected.item.run();
-        } else {
-          selected.item.run();
+        if (selected.kind === "command" && event.shiftKey && selected.item.split) {
+          selected.item.split();
+          return;
         }
+        selected.item.run();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -289,6 +301,7 @@ export function CommandPalette({
   }
 
   const showGlobalSection = query.trim().length >= MIN_LIVE_QUERY_CHARS;
+  const studioIndexById = new Map(studioItems.map((item, itemIndex) => [item.id, itemIndex]));
 
   return (
     <div
@@ -301,19 +314,19 @@ export function CommandPalette({
       data-testid="command-palette"
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-[4px] border shadow-2xl animate-fade-rise"
+        className="w-full max-w-2xl overflow-hidden rounded-[4px] border shadow-2xl animate-fade-rise"
         style={{ background: "var(--bg-1)", borderColor: "var(--border-strong)" }}
       >
         <input
           ref={inputRef}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Jump to case, view, or search across all cases…"
+          placeholder="Jump to studio, case, chord, or search across all cases…"
           className="w-full border-b bg-transparent px-4 py-3 text-[13px] outline-none"
           style={{ borderColor: "var(--border)" }}
           data-testid="palette-input"
         />
-        <ul className="max-h-[360px] overflow-auto scroll-thin py-1" data-testid="palette-list">
+        <ul className="max-h-[min(560px,62vh)] overflow-auto scroll-thin py-1" data-testid="palette-list">
           {flatItems.length === 0 && !searchLoading && (
             <li className="px-4 py-3 text-[12px]" style={{ color: "var(--text-faint)" }}>
               {showGlobalSection && searchError
@@ -323,7 +336,83 @@ export function CommandPalette({
                   : "No matches"}
             </li>
           )}
-          {commandItems.map((item, itemIndex) => {
+          {LEFT_RAIL_GROUPS.map((group) => {
+            const groupItems = studioItems.filter((item) => item.groupId === group.id);
+            if (groupItems.length === 0) {
+              return null;
+            }
+            return (
+              <li key={`domain:${group.id}`}>
+                <div
+                  className="px-4 pb-1 pt-2 text-[10px] uppercase tracking-wider"
+                  style={{ color: "var(--text-faint)" }}
+                  data-testid={`palette-domain-${group.id}`}
+                >
+                  {group.label}
+                </div>
+                <ul>
+                  {groupItems.map((item) => {
+                    const itemIndex = studioIndexById.get(item.id) ?? 0;
+                    const selected = itemIndex === index;
+                    return (
+                      <li key={item.id}>
+                        <div
+                          className="flex w-full items-center gap-2 px-3 py-1"
+                          style={{
+                            background: selected ? "var(--accent-soft)" : "transparent",
+                          }}
+                          onMouseEnter={() => setIndex(itemIndex)}
+                        >
+                          <button
+                            type="button"
+                            className="flex min-w-0 flex-1 items-center gap-3 px-1 py-1 text-left"
+                            onClick={() => item.run()}
+                            data-testid={`palette-studio-${item.viewId}`}
+                          >
+                            <span
+                              className="w-[9.5rem] shrink-0 truncate rounded-[2px] border px-1.5 py-0.5 text-[10px]"
+                              style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}
+                              data-testid={`palette-badge-${item.viewId}`}
+                            >
+                              {item.group}
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-[12px]">{item.label}</span>
+                            {item.chord ? (
+                              <span
+                                className="mono shrink-0 rounded-[2px] border px-1.5 py-0.5 text-[10px]"
+                                style={{
+                                  borderColor: "var(--border)",
+                                  background: "var(--bg-2)",
+                                  color: "var(--accent)",
+                                }}
+                                data-testid={`palette-chord-${item.viewId}`}
+                              >
+                                {item.chord}
+                              </span>
+                            ) : null}
+                          </button>
+                          <button
+                            type="button"
+                            className="shrink-0 rounded-[2px] border px-1.5 py-0.5 text-[10px] uppercase tracking-wider"
+                            style={{ borderColor: "var(--border)", color: "var(--text-faint)" }}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              item.split();
+                            }}
+                            data-testid={`palette-split-${item.viewId}`}
+                          >
+                            Split
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </li>
+            );
+          })}
+          {otherItems.map((item, offset) => {
+            const itemIndex = studioItems.length + offset;
             const selected = itemIndex === index;
             return (
               <li key={item.id}>
@@ -411,41 +500,82 @@ export function CommandPalette({
             );
           })}
         </ul>
+        <div
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-4 py-2 text-[10px]"
+          style={{ borderColor: "var(--border)", color: "var(--text-faint)" }}
+          data-testid="palette-footer"
+        >
+          <span>↑↓ navigate</span>
+          <span>↵ open</span>
+          <span>⇧↵ split view</span>
+          <span>esc close</span>
+        </div>
       </div>
     </div>
   );
 }
 
-export function filterPaletteItems<T extends { label: string; hint: string; group: string }>(
-  items: T[],
-  query: string,
-): T[] {
+export function filterPaletteItems<
+  T extends {
+    label: string;
+    hint: string;
+    group: string;
+    viewId?: string;
+    chord?: string | null;
+  },
+>(items: T[], query: string): T[] {
   const q = query.trim().toLowerCase();
   if (!q) {
     return items;
   }
   return items
-    .filter(
-      (item) =>
-        item.label.toLowerCase().includes(q) ||
-        item.hint.toLowerCase().includes(q) ||
-        item.group.toLowerCase().includes(q),
-    )
+    .filter((item) => paletteItemMatches(item, q))
     .slice()
     .sort((left, right) => paletteMatchRank(left, q) - paletteMatchRank(right, q));
 }
 
+function paletteItemMatches(
+  item: {
+    label: string;
+    hint: string;
+    group: string;
+    viewId?: string;
+    chord?: string | null;
+  },
+  query: string,
+): boolean {
+  const compactQuery = query.replaceAll(" ", "");
+  const chord = item.chord?.toLowerCase() ?? "";
+  return (
+    item.label.toLowerCase().includes(query) ||
+    item.hint.toLowerCase().includes(query) ||
+    item.group.toLowerCase().includes(query) ||
+    (item.viewId?.toLowerCase().includes(query) ?? false) ||
+    chord.includes(query) ||
+    chord.replaceAll(" ", "").includes(compactQuery)
+  );
+}
+
 function paletteMatchRank(
-  item: { label: string; hint: string; group: string },
+  item: {
+    label: string;
+    hint: string;
+    group: string;
+    viewId?: string;
+    chord?: string | null;
+  },
   query: string,
 ): number {
   if (item.label.toLowerCase().includes(query)) {
     return 0;
   }
-  if (item.group.toLowerCase().includes(query)) {
+  if (item.viewId?.toLowerCase().includes(query) || item.chord?.toLowerCase().includes(query)) {
     return 1;
   }
-  return 2;
+  if (item.group.toLowerCase().includes(query)) {
+    return 2;
+  }
+  return 3;
 }
 
 export function resolveGlobalHitNavigation(hit: GlobalSearchHit): {

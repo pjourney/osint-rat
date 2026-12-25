@@ -955,6 +955,9 @@ export default function App() {
         onClose={closePalette}
         cases={cases}
         onNavigate={setView}
+        onNavigateSplit={(next) => {
+          setSplit((current) => setSecondaryView(current, next));
+        }}
         onSelectCase={(id) => {
           setActiveCaseId(id);
           setSplit((current) => selectEntityInPane(current, current.activePane, null));
