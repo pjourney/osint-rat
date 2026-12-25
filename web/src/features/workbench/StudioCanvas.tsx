@@ -36,6 +36,7 @@ import { ReleaseReadinessStudio } from "../releaseReadiness";
 import { CaseCompareStudio } from "../caseCompare";
 import { AchSensitivityStudio } from "../achSensitivity";
 import { EgoNetworkStudio } from "../egoNetwork";
+import { TemporalAnomaliesStudio } from "../temporalAnomalies";
 import { BlueprintsStudio } from "../blueprints";
 import { AuditStudio } from "../audit";
 import { LineageStudio } from "../lineage";
@@ -645,6 +646,24 @@ export function StudioCanvas(props: StudioCanvasProps) {
             props.onChangeView("graph");
           }}
           onRefreshCase={props.onRefreshCase}
+        />
+      )}
+      {investigation && view === "temporalAnomalies" && (
+        <TemporalAnomaliesStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          asOf={props.asOf ?? ""}
+          knownAt={props.knownAt ?? ""}
+          selectedEntityId={selectedEntityId}
+          onSelectEntity={props.onSelectEntity}
+          onOpenDossier360={props.onOpenDossier360}
+          onOpenEgoNetwork={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("egoNetwork");
+          }}
+          onOpenTimeline={() => props.onChangeView("timeline")}
+          onOpenTemporalReplay={() => props.onChangeView("temporalReplay")}
         />
       )}
       {investigation && view === "egoNetwork" && (

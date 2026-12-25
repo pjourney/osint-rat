@@ -981,6 +981,7 @@ export type AppView =
   | "caseCompare"
   | "achSensitivity"
   | "egoNetwork"
+  | "temporalAnomalies"
   | "blueprints"
   | "auditChain";
 
@@ -4699,6 +4700,114 @@ export interface EgoNetworkView {
   available_relation_kinds: string[];
   truncated: boolean;
   truncated_node_count: number;
+  passive_only: boolean;
+  zero_writeback: boolean;
+  tlp_enforced: boolean;
+}
+
+export type TemporalAnomalyBucket = "hour" | "day" | "week";
+export type TemporalAnomalyKind =
+  | "activity_burst"
+  | "dormancy_drop"
+  | "co_occurrence_spike"
+  | "relationship_surge";
+export type TemporalAnomalySeverity = "critical" | "high" | "medium" | "low";
+
+export interface TemporalAnomalyQuery {
+  bucket?: TemporalAnomalyBucket;
+  window?: number;
+  z_threshold?: number;
+  min_events?: number;
+  entity_id?: string;
+  entity_kinds?: string;
+  provenance?: string;
+  as_of?: string;
+  known_at?: string;
+  marking_ceiling?: Marking;
+  max_marking?: Marking;
+  max_anomalies?: number;
+}
+
+export interface TemporalAnomalyProvenanceMix {
+  collected: number;
+  external: number;
+  analyst: number;
+  analytical: number;
+  agent: number;
+}
+
+export interface TemporalAnomalySeriesBucket {
+  bucket_start: string;
+  bucket_end: string;
+  event_count: number;
+  relationship_count: number;
+  evidence_count: number;
+  total_count: number;
+  baseline_mean: number;
+  z_score: number;
+  anomaly_count: number;
+}
+
+export interface TemporalAnomaly {
+  id: string;
+  kind: TemporalAnomalyKind;
+  severity: TemporalAnomalySeverity;
+  score: number;
+  explanation: string;
+  bucket_start: string;
+  bucket_end: string;
+  baseline_mean: number;
+  baseline_stddev: number;
+  observed_count: number;
+  z_score: number;
+  provenance_mix: TemporalAnomalyProvenanceMix;
+  entity_ids: string[];
+  event_ids: string[];
+  relationship_ids: string[];
+  evidence_ids: string[];
+  scope: string;
+}
+
+export interface TemporalAnomalySummary {
+  anomaly_count: number;
+  critical_count: number;
+  high_count: number;
+  medium_count: number;
+  low_count: number;
+  activity_burst_count: number;
+  dormancy_drop_count: number;
+  co_occurrence_spike_count: number;
+  relationship_surge_count: number;
+  bucket_count: number;
+  event_count: number;
+  relationship_count: number;
+  evidence_count: number;
+  total_count: number;
+  peak_z_score: number;
+}
+
+export interface TemporalAnomalyView {
+  investigation_id: string;
+  case_name: string;
+  effective_marking: Marking;
+  marking_ceiling?: Marking | null;
+  as_of?: string | null;
+  known_at?: string | null;
+  bucket: TemporalAnomalyBucket;
+  window: number;
+  z_threshold: number;
+  min_events: number;
+  max_anomalies: number;
+  entity_id?: string | null;
+  entity_kinds: string[];
+  provenances: string[];
+  window_start: string;
+  window_end: string;
+  buckets: TemporalAnomalySeriesBucket[];
+  anomalies: TemporalAnomaly[];
+  summary: TemporalAnomalySummary;
+  available_entity_kinds: string[];
+  truncated: boolean;
   passive_only: boolean;
   zero_writeback: boolean;
   tlp_enforced: boolean;

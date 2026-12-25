@@ -2144,6 +2144,23 @@ pub fn ego_network_error_is_not_found(error: &crate::model::EgoNetworkError) -> 
     error.is_not_found()
 }
 
+/// Read-only temporal anomaly and activity-burst detection. Never writes SQLite.
+///
+/// Applies marking-ceiling redaction before rolling baselines, bucket counts,
+/// z-scores, dormancy windows, co-occurrence pairs, or summary totals so
+/// above-ceiling identifiers cannot leak.
+pub fn temporal_anomalies_studio_view(
+    data: &InvestigationData,
+    spec: &crate::model::TemporalAnomalySpec,
+) -> Result<crate::model::TemporalAnomalyView, crate::model::TemporalAnomalyError> {
+    crate::model::build_temporal_anomaly_studio(data, spec)
+}
+
+/// True when a temporal-anomaly error should be mapped to HTTP 404.
+pub fn temporal_anomalies_error_is_not_found(error: &crate::model::TemporalAnomalyError) -> bool {
+    error.is_not_found()
+}
+
 /// Read-only temporal replay and graph evolution. Never writes SQLite.
 ///
 /// Applies marking-ceiling redaction before extracting keyframe timestamps so
