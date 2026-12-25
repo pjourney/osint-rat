@@ -1,4 +1,4 @@
- os-int ▸ acme-phish ▸ Case  unmar…  ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
+ Bastion ▸ acme-phish ▸ Case  unma…  ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
  Rail         │▌TARGETS
 ▌1 Case        ▌DOM acme-login.com        ✎ 1    0s ✓
  2 Entities

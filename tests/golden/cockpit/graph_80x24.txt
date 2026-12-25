@@ -1,4 +1,4 @@
- os-int ▸ acme-phish ▸ Graph  unma…  ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
+ Bastion ▸ acme-phish ▸ Graph  unm…  ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
  Rail         │▌Graph
  1 Case        1 hop(s) · 2 nodes · 1 edges · cap 200/400
  2 Entities    KIND  DOM 1  IP 1

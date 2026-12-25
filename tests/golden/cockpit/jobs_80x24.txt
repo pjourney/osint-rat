@@ -1,4 +1,4 @@
- os-int ▸ acme-phish ▸ Jobs  unmar…  ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
+ Bastion ▸ acme-phish ▸ Jobs  unma…  ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
  Rail         │▌JOBS
  1 Case
  2 Entities                ◇  No jobs yet

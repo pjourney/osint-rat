@@ -36,7 +36,7 @@ pub async fn run_tool(
 ) -> Result<CollectionOutput, String> {
     if definition.activity == Activity::Active {
         return Err(format!(
-            "{} is marked active. os-int only runs passive observation and diagnostic tools",
+            "{} is marked active. Bastion only runs passive observation and diagnostic tools",
             definition.name
         ));
     }

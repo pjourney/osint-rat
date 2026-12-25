@@ -149,7 +149,7 @@ pub fn build_playbook_run_report(
     let plan = plan_investigation_playbook(data, playbook, collectors, tools, options)?;
     if !dry_run {
         return Err(PlaybookError::new(
-            "live playbook execution over HTTP is refused; pass dry_run=true for a zero-writeback plan, or use `os-int playbook run` / the TUI job runner for passive collection",
+            "live playbook execution over HTTP is refused; pass dry_run=true for a zero-writeback plan, or use `bastion playbook run` / the TUI job runner for passive collection",
         ));
     }
     Ok(PlaybookRunReport {

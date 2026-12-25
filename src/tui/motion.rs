@@ -431,7 +431,7 @@ const RADAR_ARROWS: [&str; 8] = ["↑", "↗", "→", "↘", "↓", "↙", "←"
 const RADAR_ARROWS_ASCII: [&str; 8] = ["^", "/", ">", "\\", "v", "/", "<", "\\"];
 const EIGHTHS: [char; 8] = ['▏', '▎', '▍', '▌', '▋', '▊', '▉', '█'];
 const DENSITY: [char; 4] = ['░', '▒', '▓', '█'];
-const SPLASH_WORD: [&str; 5] = [" ", ".", "░░ ░  ░", "▒▓ ▒▓▒ ▒▓", "os-int"];
+const SPLASH_WORD: [&str; 5] = [" ", ".", "░░ ░  ░", "▒▓ ▒▓▒ ▒▓", "Bastion"];
 
 /// Holds live [`Anim`]s. Created empty; the event loop drops its 60 ms interval when this is idle.
 #[derive(Clone, Debug)]
@@ -2060,7 +2060,7 @@ mod tests {
         let mut animator = Animator::new(MotionMode::Full);
         animator.push_toast(
             ToastKind::Refused,
-            "active tool refused: nmap — os-int observes public information only",
+            "active tool refused: nmap — Bastion observes public information only",
         );
         let toast = animator.toasts().first().expect("toast");
         assert!(toast.message.contains("nmap"));
@@ -2144,7 +2144,7 @@ mod tests {
             48,
             8,
         );
-        assert!(text.contains("os-int"), "{text}");
+        assert!(text.contains("Bastion"), "{text}");
         animator.skip_splash();
         assert!(!animator.showing_splash());
     }

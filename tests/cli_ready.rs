@@ -7,7 +7,7 @@ use os_int::paths::AppPaths;
 use os_int::storage::Store;
 
 fn bin() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_os-int"))
+    Command::new(env!("CARGO_BIN_EXE_bastion"))
 }
 
 fn sandbox() -> (tempfile::TempDir, PathBuf, PathBuf) {
@@ -29,7 +29,7 @@ fn run(config: &Path, data: &Path, args: &[&str]) -> std::process::Output {
         ])
         .args(args)
         .output()
-        .expect("os-int")
+        .expect("bastion")
 }
 
 fn run_env(
@@ -49,7 +49,7 @@ fn run_env(
         ])
         .args(args)
         .output()
-        .expect("os-int")
+        .expect("bastion")
 }
 
 fn seed_pending_review(config: &Path, data: &Path) {
@@ -125,6 +125,17 @@ fn import_demo(config: &Path, data: &Path) {
         stdout(&output),
         stderr(&output)
     );
+}
+
+#[test]
+fn os_int_alias_still_prints_help() {
+    let output = Command::new(env!("CARGO_BIN_EXE_os-int"))
+        .arg("--help")
+        .output()
+        .expect("os-int alias");
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(text.contains("Bastion"), "{text}");
 }
 
 #[test]
@@ -228,6 +239,12 @@ fn os_int_plain_env_is_presence_based() {
     }
     let off = run_env(&config, &data, &["list"], "OS_INT_PLAIN", "false");
     assert!(off.status.success(), "{}", stderr(&off));
+    let bastion_plain = run_env(&config, &data, &["list"], "BASTION_PLAIN", "1");
+    assert!(
+        bastion_plain.status.success(),
+        "BASTION_PLAIN must not clap-error: {}",
+        stderr(&bastion_plain)
+    );
 }
 
 #[test]

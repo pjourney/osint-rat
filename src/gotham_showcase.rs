@@ -119,7 +119,7 @@ pub fn gotham_showcase_data() -> InvestigationData {
         kind: PageKind::Domain,
         target: Some("northbridge.example".into()),
         description: "RFC 2606 documentation domain for the Gotham showcase.".into(),
-        notes: "Import then open os-int ui — every workbench should populate immediately.".into(),
+        notes: "Import then open bastion ui — every workbench should populate immediately.".into(),
         entity_id: Some(DOMAIN_A),
         created_at: t0,
         updated_at: t4,

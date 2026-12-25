@@ -1,4 +1,4 @@
- os-int ▸ acme-phish ▸ Graph  unmarked                                                           ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
+ Bastion ▸ acme-phish ▸ Graph  unmarked                                                          ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
  Rail         │▌Graph                                                                          │ Inspector · acme-login.com
  1 Case        1 hop(s) · 2 nodes · 1 edges · cap 200/400                                       TABS  ·Props·  Sources  Notes  History
  2 Entities    KIND  DOM 1  IP 1                                                                DOM  acme-login.com  ✎●

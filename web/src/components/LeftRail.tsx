@@ -45,6 +45,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import type { AppView } from "../api/types";
+import { BastionMark } from "./BastionMark";
 
 type NavItem = {
   id: AppView;
@@ -125,13 +126,13 @@ export function LeftRail({
     >
       <div className="flex items-center gap-2 border-b px-3 py-3" style={{ borderColor: "var(--border)" }}>
         <div
-          className="flex h-7 w-7 items-center justify-center rounded-[3px] text-[11px] font-bold tracking-tight"
-          style={{ background: "var(--accent)", color: "#f4f8ff" }}
+          className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-[3px]"
+          data-testid="brand-mark"
         >
-          oi
+          <BastionMark size={28} />
         </div>
         <div className="min-w-0">
-          <div className="truncate text-[12px] font-semibold tracking-wide">os-int</div>
+          <div className="truncate text-[12px] font-semibold tracking-wide">Bastion</div>
           <div className="truncate text-[10px]" style={{ color: "var(--text-faint)" }}>
             Ontology Workbench
           </div>

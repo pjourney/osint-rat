@@ -1,4 +1,4 @@
-//! Command-line interface. `os-int` with no subcommand launches the TUI.
+//! Command-line interface. `bastion` with no subcommand launches the TUI.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -34,19 +34,19 @@ use uuid::Uuid;
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "os-int",
+    name = "bastion",
     version,
-    about = "Open-source intelligence investigation workbench for the terminal",
+    about = "Bastion — Ontology Workbench",
     long_about = "\
-os-int keeps an investigation in the terminal: pages, public records, notes, and a local agent CLI.
+Bastion keeps an investigation in the terminal: pages, public records, notes, and a local agent CLI.
 
-With no subcommand it opens the workbench on the last investigation, or the welcome screen when you have none. `os-int help <command>` prints one command. The user guide is docs/guide.md."
+With no subcommand it opens the workbench on the last investigation, or the welcome screen when you have none. `bastion help <command>` prints one command. The user guide is docs/guide.md. The `os-int` binary remains a compatibility alias."
 )]
 pub struct Cli {
-    /// Path to config.toml. Overrides OS_INT_CONFIG, then the platform config directory.
+    /// Path to config.toml. Overrides BASTION_CONFIG, then OS_INT_CONFIG, then the platform config directory.
     #[arg(long, global = true)]
     pub config: Option<PathBuf>,
-    /// Data directory. Overrides OS_INT_DATA_DIR, then storage.data_dir, then the platform default.
+    /// Data directory. Overrides BASTION_DATA_DIR, then OS_INT_DATA_DIR, then storage.data_dir, then the platform default.
     #[arg(long, global = true)]
     pub data_dir: Option<PathBuf>,
     /// Write debug logs to the daily log file. Does not print logs into the workbench.
@@ -54,8 +54,8 @@ pub struct Cli {
     pub debug: bool,
     /// ASCII glyphs, no colour, and motion off. Use with a screen reader or a dumb terminal.
     ///
-    /// `OS_INT_PLAIN` is presence-based like `NO_COLOR`: `1`, empty, `yes`, and `on` enable it.
-    /// `false`, `0`, `no`, `off`, and `n` disable it.
+    /// `BASTION_PLAIN` and `OS_INT_PLAIN` are presence-based like `NO_COLOR`: `1`, empty, `yes`, and `on` enable them.
+    /// `false`, `0`, `no`, `off`, and `n` disable them.
     #[arg(long, global = true)]
     pub plain: bool,
     /// Machine-readable JSON for list commands.
@@ -148,7 +148,7 @@ pub enum Command {
     /// Run passive collectors and store the results.
     ///
     /// The first argument is a target kind (`domain`, `ip`, `url`, `email`, `asn`, `repository`,
-    /// `file`, `username`) or a value os-int can guess (`example.com`). `--collector dns` runs
+    /// `file`, `username`) or a value Bastion can guess (`example.com`). `--collector dns` runs
     /// one collector. Without it, the default set for that kind runs: a domain runs dns, rdap,
     /// http, tls, ct, and subdomain; an email runs dns, ct, and email; a username runs username;
     /// an IP runs rdap and ip.
@@ -434,8 +434,8 @@ pub enum Command {
         /// Bind address. Defaults to `[api].bind` then `127.0.0.1:8743`.
         #[arg(long)]
         bind: Option<String>,
-        /// Bearer token. Defaults to `[api].token`, then `OS_INT_API_TOKEN`, then an ephemeral token.
-        #[arg(long, env = "OS_INT_API_TOKEN")]
+        /// Bearer token. Defaults to `[api].token`, then `BASTION_API_TOKEN`, then `OS_INT_API_TOKEN`, then an ephemeral token.
+        #[arg(long)]
         token: Option<String>,
         /// Allow binding to a non-loopback address. Refused by default.
         #[arg(long)]
@@ -449,8 +449,8 @@ pub enum Command {
         /// Investigation name, UUID, or unique UUID prefix to select on launch.
         #[arg(long)]
         case: Option<String>,
-        /// Bearer token. Defaults to `[api].token`, then `OS_INT_API_TOKEN`, then an ephemeral token.
-        #[arg(long, env = "OS_INT_API_TOKEN")]
+        /// Bearer token. Defaults to `[api].token`, then `BASTION_API_TOKEN`, then `OS_INT_API_TOKEN`, then an ephemeral token.
+        #[arg(long)]
         token: Option<String>,
         /// Do not open a system browser.
         #[arg(long)]
@@ -931,7 +931,7 @@ pub enum ReleaseCommand {
     Sign {
         /// File or directory to attest (archive export, STIX, GraphML/CSV, HTML dossier, …).
         target: PathBuf,
-        /// Private key JSON from `os-int release keygen`.
+        /// Private key JSON from `bastion release keygen`.
         #[arg(long)]
         key: PathBuf,
         /// Attestation output path. Defaults to `<dir>/release-attestation.json` or `<file>.attestation.json`.
@@ -1800,7 +1800,7 @@ fn list(cli: &Cli) -> Result<()> {
         return print_json(&investigations);
     }
     if investigations.is_empty() {
-        println!("No investigations. Run `os-int new \"Example Corp\"` or launch `os-int`.");
+        println!("No investigations. Run `bastion new \"Example Corp\"` or launch `bastion`.");
         return Ok(());
     }
     println!(
@@ -2040,7 +2040,7 @@ async fn collect(
             Some(found) => found,
             None if uuid::Uuid::parse_str(query).is_ok() => {
                 return Err(user_err(format!(
-                    "no investigation named {query:?}; run `os-int list` to see existing investigations"
+                    "no investigation named {query:?}; run `bastion list` to see existing investigations"
                 )));
             }
             None => {
@@ -2181,7 +2181,7 @@ fn ingest_file(
             Some(found) => found,
             None if uuid::Uuid::parse_str(query).is_ok() => {
                 return Err(user_err(format!(
-                    "no investigation named {query:?}; run `os-int list` to see existing investigations"
+                    "no investigation named {query:?}; run `bastion list` to see existing investigations"
                 )));
             }
             None => {
@@ -2290,7 +2290,7 @@ async fn playbook_command(cli: &Cli, command: &PlaybookCommand) -> Result<()> {
                 }
             }
             println!(
-                "\nRun: os-int playbook run domain-infra --investigation NAME --target example.com"
+                "\nRun: bastion playbook run domain-infra --investigation NAME --target example.com"
             );
             Ok(())
         }
@@ -2877,7 +2877,7 @@ fn resolve_investigation(
                 Ok(created)
             }
             None => Err(user_err(format!(
-                "no investigation named {query:?}; run `os-int list` to see existing investigations"
+                "no investigation named {query:?}; run `bastion list` to see existing investigations"
             ))),
         },
         None => match runtime.store.list_investigations()?.into_iter().next() {
@@ -3382,7 +3382,7 @@ fn tools_command(cli: &Cli) -> Result<()> {
                 entry
                     .problem
                     .as_deref()
-                    .unwrap_or("os-int observes public information only")
+                    .unwrap_or("Bastion observes public information only")
             )
         } else if entry.is_available() {
             "passive".into()
@@ -4743,7 +4743,7 @@ fn schema_validate_command(
             .get_ontology_schema(investigation.id)?
             .ok_or_else(|| {
                 user_err(format!(
-                    "investigation {} has no ontology schema; pass --schema <path> or run `os-int schema set`",
+                    "investigation {} has no ontology schema; pass --schema <path> or run `bastion schema set`",
                     investigation.name
                 ))
             })?,
@@ -6666,7 +6666,7 @@ fn resolve_command(cli: &Cli, command: &ResolveCommand) -> Result<()> {
             );
             if !post_conflicts.is_empty() {
                 println!(
-                    "Warning: {} conflicting property key(s) preserved on the survivor. Inspect with `os-int entity conflicts` and resolve via assert_property.",
+                    "Warning: {} conflicting property key(s) preserved on the survivor. Inspect with `bastion entity conflicts` and resolve via assert_property.",
                     post_conflicts.len()
                 );
                 print_property_conflicts_text(&workspace, &post_conflicts);
@@ -6796,8 +6796,10 @@ async fn serve_command(
     allow_non_loopback: bool,
 ) -> Result<()> {
     let runtime = Runtime::load(cli)?;
-    let mut options = crate::api::ServeOptions::from_config(&runtime.config.api, bind, token)
-        .map_err(user_err)?;
+    let token = resolve_api_token(token);
+    let mut options =
+        crate::api::ServeOptions::from_config(&runtime.config.api, bind, token.as_deref())
+            .map_err(user_err)?;
     options.allow_non_loopback = allow_non_loopback;
     options.config = runtime.config;
     crate::api::serve(runtime.store, options).await
@@ -6812,8 +6814,10 @@ async fn ui_command(
     allow_non_loopback: bool,
 ) -> Result<()> {
     let runtime = Runtime::load(cli)?;
-    let mut options = crate::api::ServeOptions::from_config(&runtime.config.api, Some(bind), token)
-        .map_err(user_err)?;
+    let token = resolve_api_token(token);
+    let mut options =
+        crate::api::ServeOptions::from_config(&runtime.config.api, Some(bind), token.as_deref())
+            .map_err(user_err)?;
     options.allow_non_loopback = allow_non_loopback;
     options.ui_mode = true;
     options.default_case = case.map(str::to_string);
@@ -6827,6 +6831,13 @@ async fn ui_command(
         let _ = open_system_browser(&open_url);
     }
     crate::api::serve(runtime.store, options).await
+}
+
+fn resolve_api_token(cli_token: Option<&str>) -> Option<String> {
+    if let Some(token) = cli_token.map(str::trim).filter(|value| !value.is_empty()) {
+        return Some(token.to_string());
+    }
+    crate::paths::api_token_from_env()
 }
 
 fn should_open_browser() -> bool {
@@ -7093,6 +7104,13 @@ mod tests {
     #[test]
     fn clap_definition_is_valid() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn help_uses_bastion_branding() {
+        let help = Cli::command().render_help().to_string();
+        assert!(help.contains("Bastion"), "{help}");
+        assert!(help.contains("Ontology Workbench"), "{help}");
     }
 
     #[test]

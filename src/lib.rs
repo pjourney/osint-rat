@@ -1,4 +1,4 @@
-//! os-int: an open-source intelligence investigation workbench for the terminal.
+//! Bastion: a local-first investigation ontology workbench (formerly os-int).
 //!
 //! An investigation is a case. Pages are the subjects you are working. Collectors and
 //! external tools turn public records into sources, entities, relationships, findings, and
@@ -26,7 +26,7 @@
 //! | [`app`] | State and [`app::Action`]s. Testable without a terminal. |
 //! | [`tui`] | Event loop and rendering. Drawing is a function of [`app::App`]. |
 //! | [`cli`] | Clap commands. No subcommand launches the workbench. |
-//! | [`api`] | Localhost ontology HTTP API (`os-int serve` / `os-int ui`). Read + Action propose. |
+//! | [`api`] | Localhost ontology HTTP API (`bastion serve` / `bastion ui`). Read + Action propose. |
 //! | [`ui`] | Embedded Gotham-grade web UI assets served with the API. |
 //! | [`query`] | Scriptable list/get/search-around/resolve helpers for CLI and API. |
 //! | [`report`] | Markdown and JSON reports. |
@@ -40,7 +40,7 @@
 //! | [`config`] | `config.toml`. Missing keys use the defaults in this module. |
 //! | [`paths`] | Platform config and data directories. |
 //! | [`sanitize`] | Strips terminal escapes from untrusted text. |
-//! | [`doctor`] | Environment checks for `os-int doctor` and the welcome screen. |
+//! | [`doctor`] | Environment checks for `bastion doctor` and the welcome screen. |
 //! | [`logging`] | Daily log files. Log lines never go to the workbench. |
 
 pub mod agent;

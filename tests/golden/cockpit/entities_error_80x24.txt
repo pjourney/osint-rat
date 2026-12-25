@@ -1,4 +1,4 @@
- os-int ▸ acme-phish ▸ Entities  u…  ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
+ Bastion ▸ acme-phish ▸ Entities  …  ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
  Rail         │▌ENTITIES
  1 Case          ✗  unknown tool missing-tool
 ▌2 Entities         Check the cause, then Ctrl+K doctor.  x dismiss

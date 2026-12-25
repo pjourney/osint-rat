@@ -1,4 +1,4 @@
- os-int ▸ acme-phish ▸ Evidence  u…  ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
+ Bastion ▸ acme-phish ▸ Evidence  …  ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
  Rail         │▌EVIDENCE
  1 Case        KIND  VALUE                                      PROV  SRC   SEEN
  2 Entities    F     acme-login.com is phishing infra           ◆       0     0s

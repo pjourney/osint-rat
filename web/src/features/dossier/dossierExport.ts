@@ -174,7 +174,7 @@ export function renderComposedHtml(dossier: ComposedDossier): string {
   parts.push(
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
   );
-  parts.push(`<title>${escapeHtml(dossier.title)} — os-int dossier</title>`);
+  parts.push(`<title>${escapeHtml(dossier.title)} — Bastion dossier</title>`);
   parts.push(`<style>\n${INLINE_CSS}\n</style>`);
   parts.push("</head>");
   parts.push("<body>");

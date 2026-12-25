@@ -41,8 +41,8 @@ export function TokenGate({ bind, onSubmit }: Props) {
         <h1 className="mt-2 text-[18px] font-semibold">Enter API Bearer token</h1>
         <p className="mt-2 text-[12px]" style={{ color: "var(--text-muted)" }}>
           This server is not disclosing a bootstrap token (non-loopback bind). Paste the
-          Bearer token printed by <span className="mono">os-int serve</span> /{" "}
-          <span className="mono">os-int ui</span>. It stays in memory only.
+          Bearer token printed by <span className="mono">bastion serve</span> /{" "}
+          <span className="mono">bastion ui</span>. It stays in memory only.
         </p>
         <p className="mono mt-2 text-[11px]" style={{ color: "var(--text-faint)" }}>
           {bind}

@@ -1,4 +1,4 @@
- os-int ▸ acme-phish ▸ Jobs  unmarked                                                            ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
+ Bastion ▸ acme-phish ▸ Jobs  unmarked                                                           ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
  Rail         │▌JOBS                                                                           │ Inspector · acme-login.com
  1 Case                                                                                         TABS  ·Props·  Sources  Notes  History
  2 Entities                ◇  No jobs yet                                                       Nothing selected.

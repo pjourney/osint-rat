@@ -1,9 +1,9 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "os-int ontology API",
+    "title": "Bastion Local API",
     "version": "0.1.0",
-    "description": "Localhost read + Action propose API. Actions stay pending until an analyst accepts them in the workbench. Bind defaults to 127.0.0.1. Send Authorization: Bearer <token> (or X-Osint-Token)."
+    "description": "Bastion Local API. Localhost read + Action propose API. Actions stay pending until an analyst accepts them in the workbench. Bind defaults to 127.0.0.1. Send Authorization: Bearer <token> (or X-Osint-Token)."
   },
   "servers": [
     { "url": "http://127.0.0.1:8743" }

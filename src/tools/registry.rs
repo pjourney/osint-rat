@@ -311,7 +311,7 @@ pub fn custom_tool(config: &ToolDefinitionConfig) -> (ToolDefinition, Option<Str
         problem = Some("`accepts` lists no known target kinds".to_string());
     } else if config.activity.trim().eq_ignore_ascii_case("active") {
         problem = Some(
-            "active tools are refused; os-int only runs passive observation and diagnostic programs"
+            "active tools are refused; Bastion only runs passive observation and diagnostic programs"
                 .to_string(),
         );
     }

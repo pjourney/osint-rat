@@ -1,6 +1,6 @@
-# os-int user guide
+# Bastion user guide
 
-This is the complete guide to using os-int: the workbench, the collectors, the agent, the command line, and the configuration file. For a shorter introduction, start with the [README](../README.md). **New users:** [install](install.md), then import [`examples/demo-case/`](../examples/demo-case/) and press `g` then `s`. For copy-paste sessions, see [examples](examples.md). For how the code is put together, see [ARCHITECTURE.md](ARCHITECTURE.md).
+This is the complete guide to using Bastion (formerly `os-int`): the workbench, the collectors, the agent, the command line, and the configuration file. The primary CLI binary is `bastion`; `os-int` remains a compatibility alias. For a shorter introduction, start with the [README](../README.md). **New users:** [install](install.md), then import [`examples/demo-case/`](../examples/demo-case/) and press `g` then `s`. For copy-paste sessions, see [examples](examples.md). For how the code is put together, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Contents
 
@@ -50,7 +50,7 @@ A **page** is one subject inside the case. Page types:
 
 Identifiers are normalized on the way in, so `Example.COM.` and `example.com` are the same entity.
 
-A **source** is one observation: a DNS answer set, an HTTP response, an RDAP document, a tool's stdout. Sources keep a content hash. When a later collection of the same record hashes differently, os-int writes an "observation changed" timeline event.
+A **source** is one observation: a DNS answer set, an HTTP response, an RDAP document, a tool's stdout. Sources keep a content hash. When a later collection of the same record hashes differently, Bastion writes an "observation changed" timeline event.
 
 An **entity** is a normalized identifier (domain, IP, URL, email, ASN, repository, file, username, person, organization, certificate). A **relationship** is a directed link between two entities, such as `resolves_to` or `redirects_to`, optionally supported by sources.
 
@@ -100,12 +100,12 @@ Collectors record relationships with a small set of verbs. Any snake_case phrase
 
 ## Where files live
 
-Run `os-int config` to print the paths this process will use. Resolution order:
+Run `bastion config` to print the paths this process will use. Resolution order:
 
 1. `--config` / `--data-dir` on the command line
-2. `OS_INT_CONFIG` / `OS_INT_DATA_DIR`
+2. `BASTION_CONFIG` / `BASTION_DATA_DIR`, then `OS_INT_CONFIG` / `OS_INT_DATA_DIR`
 3. `storage.data_dir` in the config file (data directory only)
-4. The platform default
+4. The platform default (`os-int` directories, unless a `bastion` directory already exists)
 
 | Platform | Config file | Data directory |
 | --- | --- | --- |
@@ -131,14 +131,14 @@ Database rows store paths relative to the investigation directory, so an export 
 ## The workbench
 
 ```bash
-os-int
+bastion
 ```
 
-With no subcommand, os-int opens the terminal interface on your last investigation, or on the welcome screen when you have none.
+With no subcommand, Bastion opens the terminal interface on your last investigation, or on the welcome screen when you have none.
 
 ```text
 ┌ Welcome ──────────────────────┐  ┌ Environment ──────────────┐
-│ os-int                        │  │ Database        OK        │
+│ Bastion                        │  │ Database        OK        │
 │                               │  │ Claude Code     missing   │
 │ New investigation             │  │ dig             OK        │
 │ Open investigation            │  │ …                         │
@@ -151,12 +151,12 @@ With no subcommand, os-int opens the terminal interface on your last investigati
 
 An investigation screen is always three panes: **Rail**, **Board**, and **Inspector**. The Rail has six destinations on keys `1`–`6`: Case, Entities, Evidence, Graph, Review, Jobs. The Inspector is a 44-column side pane; below 110 columns it becomes a bottom drawer (40% height). It is never hidden. Below 80 columns the Rail collapses to digits. The minimum comfortable size is 80×24. `z` zooms the Board; any key returns.
 
-Motion only tells you about state: a skippable boot splash on cold start, braille job spinners, a slower ◆ agent pulse, known-size progress bars, a focus pulse, the Inspector drawer slide, graph hop reveals with `+` markers, toasts (refusals always say why), the Review confirm bar (it never auto-confirms), and a radar sweep while a passive collector is observing. `ui.motion = full | reduced | off`. `--plain`, a screen reader (`OS_INT_PLAIN`), `NO_COLOR`, and `TERM=dumb` force off. Idle holds no timer. Palette **Theme** (`:theme`) cycles Cockpit Dark, Light, Mono, Phosphor, and Amber live; `y` saves, Esc reverts. `?` on that overlay reverts the preview and opens help.
+Motion only tells you about state: a skippable boot splash on cold start, braille job spinners, a slower ◆ agent pulse, known-size progress bars, a focus pulse, the Inspector drawer slide, graph hop reveals with `+` markers, toasts (refusals always say why), the Review confirm bar (it never auto-confirms), and a radar sweep while a passive collector is observing. `ui.motion = full | reduced | off`. `--plain`, a screen reader (`BASTION_PLAIN` or `OS_INT_PLAIN`), `NO_COLOR`, and `TERM=dumb` force off. Idle holds no timer. Palette **Theme** (`:theme`) cycles Cockpit Dark, Light, Mono, Phosphor, and Amber live; `y` saves, Esc reverts. `?` on that overlay reverts the preview and opens help.
 
 Entities and Evidence are real tables (column headers, display-width truncation, `/` filter). `/` accepts `kind:ip`, `src:ct`, `prov:ai`, `sort:-seen`, and free text. Every fact row shows a provenance glyph (`●` collected, `◇` original, `✎` analyst, `◆` accepted AI; ASCII: `C X A *`) and a source count. The Inspector Sources tab is the full source chain for the selected object. History is per-object. Empty boards show a hint, not a fake `(no …)` row. Loading uses skeleton rows. Errors stay in an inline panel until you dismiss them with `x`.
 
 ```text
-┌ os-int ▸ Example Corp ▸ Case   TLP:AMBER            ◆ 0 to review  agent ● ──┐
+┌ Bastion ▸ Example Corp ▸ Case   TLP:AMBER            ◆ 0 to review  agent ● ──┐
 │ Rail         │ Board                              │ Inspector              │
 │ 1 Case       │ TARGETS                            │ Props  Sources  Notes  │
 │ 2 Entities   │ DOM example.com          ● 3       │ DOM example.com        │
@@ -171,13 +171,13 @@ Entities and Evidence are real tables (column headers, display-width truncation,
 
 The footer is a context bar generated from the command registry for the focused pane. Press `?` for help generated from the same registry.
 
-Background work (HTTP, DNS, TLS, subprocesses, agent calls, report rendering) runs on a job queue. The interface never waits on that I/O. Open **Jobs** (`6`) to watch a job. Cancel a job, open **Tools** or **Settings**, ingest a file, or run a playbook from the palette (`Ctrl+K` or `:`). Palette **Configure Agent** changes the active agent, an optional program override, the agent timeout, and the theme (`auto`, `dark`, `light`, `mono`, `phosphor`, `amber`). Preview palettes with `os-int theme preview --all` without opening the workbench.
+Background work (HTTP, DNS, TLS, subprocesses, agent calls, report rendering) runs on a job queue. The interface never waits on that I/O. Open **Jobs** (`6`) to watch a job. Cancel a job, open **Tools** or **Settings**, ingest a file, or run a playbook from the palette (`Ctrl+K` or `:`). Palette **Configure Agent** changes the active agent, an optional program override, the agent timeout, and the theme (`auto`, `dark`, `light`, `mono`, `phosphor`, `amber`). Preview palettes with `bastion theme preview --all` without opening the workbench.
 
-os-int remembers the last view, page, and agent thread for each investigation.
+Bastion remembers the last view, page, and agent thread for each investigation.
 
 **Case** (`1`) is the home dashboard: TARGETS (kind, value, provenance, last collect), AT A GLANCE (entity and finding counts by provenance), and NEXT (proposals waiting, targets never collected). An empty case shows the shared empty widget, not a fake row. **Graph** (`4`) is an edge-labelled tree from the focused node. Heat strokes show how many sources back an edge. Cross-links are marked `(↑ seen)`. `Enter` focuses the selected node. `g` recenters. There is no braille canvas.
 
-**Review** (`5`) is the only place AI, playbook, and merge proposals wait. Each row previews exactly what it will write and lists cited sources. `Shift+A` then `y` accepts. Enter never writes. A citation that points at a missing source blocks accept. Accepted AI items keep the ◆ glyph permanently. The CLI equivalent is `os-int review list|accept|reject` — accept and reject require `--yes` or an interactive `y`. There is no non-confirmed AI accept.
+**Review** (`5`) is the only place AI, playbook, and merge proposals wait. Each row previews exactly what it will write and lists cited sources. `Shift+A` then `y` accepts. Enter never writes. A citation that points at a missing source blocks accept. Accepted AI items keep the ◆ glyph permanently. The CLI equivalent is `bastion review list|accept|reject` — accept and reject require `--yes` or an interactive `y`. There is no non-confirmed AI accept.
 
 `--plain` (and `OS_INT_PLAIN`) is the screen-reader path: ASCII glyphs, motion off, and a linear Rail / Board / Inspector stack so a reader hears headings in order, not spinner churn.
 
@@ -222,20 +222,20 @@ Press `Ctrl+K` or `:`, then type to filter. Ingest, playbooks, tools, settings, 
 2. `n` again. Pick a page type with `Left` / `Right` and enter the target. The form shows an example for that type (`example.com`, `192.0.2.15`, `AS13335`, …).
 3. `c` on Case to collect on the selected target (passive collectors only).
 4. Open **Entities** (`2`) or **Evidence** (`3`). Sort and filter with `/` (`kind:dom`, `prov:ai`, `sort:-seen`). The Inspector shows the selected record (Props, Sources, Notes, History). Sources lists the chain with provenance glyphs. History is scoped to that single object. Press `Enter` on an entity to open **Object View**. Press `g` to open **Graph**, then `s` to Search Around. On Graph, `Enter` focuses the node (the tree re-roots); `g` recenters.
-5. `e` edits the current page's notes in your editor (`ui.editor`, then `$VISUAL`, then `$EDITOR`, then `vi`) from Case, Entities (including the Notes tab), or Evidence. os-int suspends the terminal UI, runs the editor, and reloads the note when the editor exits. Notes also live on the Inspector Notes tab.
+5. `e` edits the current page's notes in your editor (`ui.editor`, then `$VISUAL`, then `$EDITOR`, then `vi`) from Case, Entities (including the Notes tab), or Evidence. Bastion suspends the terminal UI, runs the editor, and reloads the note when the editor exits. Notes also live on the Inspector Notes tab.
 6. Add a finding from the palette when you want to record a conclusion. Cite sources by short id (`S-1, S-4`). A finding you add this way is provenance `analyst`.
 
 ### From the shell
 
 ```bash
-os-int new "Example Corp" --description "Public website and mail"
-os-int collect domain example.com --investigation "Example Corp"
-os-int open "Example Corp"
+bastion new "Example Corp" --description "Public website and mail"
+bastion collect domain example.com --investigation "Example Corp"
+bastion open "Example Corp"
 ```
 
-`open` and most investigation arguments accept the name, the UUID, or a unique UUID prefix. `os-int list` prints name, id prefix, and counts of pages, sources, findings, and entities.
+`open` and most investigation arguments accept the name, the UUID, or a unique UUID prefix. `bastion list` prints name, id prefix, and counts of pages, sources, findings, and entities.
 
-`/` and `Ctrl+F` filter the current table on Entities, Evidence, Jobs, and Tools (`kind:ip src:ct prov:ai sort:-seen` plus free text). On other views they search the case: FTS5 over entities, sources, findings, notes, and events, plus substring matches for pages, artifacts, and agent runs. `Enter` jumps to a search hit or applies the table filter. Shell equivalent: `os-int search CASE "example.com"`.
+`/` and `Ctrl+F` filter the current table on Entities, Evidence, Jobs, and Tools (`kind:ip src:ct prov:ai sort:-seen` plus free text). On other views they search the case: FTS5 over entities, sources, findings, notes, and events, plus substring matches for pages, artifacts, and agent runs. `Enter` jumps to a search hit or applies the table filter. Shell equivalent: `bastion search CASE "example.com"`.
 
 ### Object View
 
@@ -267,23 +267,23 @@ Resolved constituents are hidden: the graph shows **one node** for the canonical
 
 ### Graph intelligence
 
-Beyond Search Around, os-int can answer path and structure questions on the same snapshot:
+Beyond Search Around, Bastion can answer path and structure questions on the same snapshot:
 
-- **Shortest paths** — `os-int graph path CASE FROM TO [--directed] [--max-hops 8] [--max-paths 3] [--as-of RFC3339] [--known-at RFC3339]` (or palette **Shortest path…** from a selected entity). Exact shortest hop length; deterministic UUID tie-breaking; undirected by default. API accepts optional `max_marking`.
-- **Common neighbors** — `os-int graph common CASE LEFT RIGHT [--as-of …] [--known-at …]` (palette **Common neighbors…**). Jaccard and Adamic–Adar over undirected neighbors. API accepts optional `max_marking`.
-- **Link prediction** — `os-int graph predict CASE [--entity E-n|value] [--min-common 1] [--limit 20] [--as-of …] [--json]`. Deterministic missing-edge leads ranked by Adamic–Adar (then Jaccard, common neighbors, canonical pair id), with preferential-attachment (`deg(a)×deg(b)`) on each lead. Enumerates 2-hop candidates via shared neighbors — never a naïve all-pairs scan. Self-loops, existing relationships, and absorbed entities are excluded. Leads are `ANL` analytical only (`analytical_lead_only` / `never_auto_link` / `never_writes_store`) and **never** auto-create relationships. The embedded UI **Intel → Link Discovery** studio ranks candidates with score tiers, shared-neighbor evidence chips, Graph pair+neighbor highlighting, and an explicit **Draft ACH Hypothesis** promotion (analyst must confirm; uses `POST …/hypotheses`). The Graph Workbench **Suggested Links** overlay still renders dashed edges with a human-in-the-loop **Author Link…** handoff. API: `GET /v1/investigations/{id}/graph/predict` accepts `entity_id`, `min_common`, `limit`, `as_of`, `known_at`, and `max_marking`.
-- **Connected components** — `os-int graph components CASE [--min-size N] [--as-of …]` (palette **Graph components**). Weakly connected clusters, density, and top hubs. API accepts optional `max_marking`.
-- **Bridges & articulations** — `os-int graph bridges CASE [--as-of …]` (palette **Graph bridges**). Iterative Tarjan; parallel edges between the same pair are never bridges. API accepts optional `max_marking`.
-- **Centrality** — `os-int graph centrality CASE [--top N] [--directed] [--as-of …] [--known-at …] [--max-marking MARKING] [--json]`. PageRank (default undirected co-linkage), Brandes betweenness, and k-core; deterministic UUID tie-breaking. In the workbench, press `i` (or palette **Graph intelligence**) for the same metrics plus communities, bridges, pattern-of-life cadence, and co-occurrence leads. Sub-panes: `u` centrality, `w` pattern-of-life, `d` co-occurrence; `[` / `]` cycle. Enter focuses Graph on a highlighted entity. Co-occurrence rows are labelled **ANL** analytical leads and never auto-link.
-- **Communities** — `os-int graph communities CASE [--min-size N] [--as-of …] [--known-at …] [--max-marking MARKING] [--json]`. Deterministic Label Propagation with Newman–Girvan modularity and conductance.
+- **Shortest paths** — `bastion graph path CASE FROM TO [--directed] [--max-hops 8] [--max-paths 3] [--as-of RFC3339] [--known-at RFC3339]` (or palette **Shortest path…** from a selected entity). Exact shortest hop length; deterministic UUID tie-breaking; undirected by default. API accepts optional `max_marking`.
+- **Common neighbors** — `bastion graph common CASE LEFT RIGHT [--as-of …] [--known-at …]` (palette **Common neighbors…**). Jaccard and Adamic–Adar over undirected neighbors. API accepts optional `max_marking`.
+- **Link prediction** — `bastion graph predict CASE [--entity E-n|value] [--min-common 1] [--limit 20] [--as-of …] [--json]`. Deterministic missing-edge leads ranked by Adamic–Adar (then Jaccard, common neighbors, canonical pair id), with preferential-attachment (`deg(a)×deg(b)`) on each lead. Enumerates 2-hop candidates via shared neighbors — never a naïve all-pairs scan. Self-loops, existing relationships, and absorbed entities are excluded. Leads are `ANL` analytical only (`analytical_lead_only` / `never_auto_link` / `never_writes_store`) and **never** auto-create relationships. The embedded UI **Intel → Link Discovery** studio ranks candidates with score tiers, shared-neighbor evidence chips, Graph pair+neighbor highlighting, and an explicit **Draft ACH Hypothesis** promotion (analyst must confirm; uses `POST …/hypotheses`). The Graph Workbench **Suggested Links** overlay still renders dashed edges with a human-in-the-loop **Author Link…** handoff. API: `GET /v1/investigations/{id}/graph/predict` accepts `entity_id`, `min_common`, `limit`, `as_of`, `known_at`, and `max_marking`.
+- **Connected components** — `bastion graph components CASE [--min-size N] [--as-of …]` (palette **Graph components**). Weakly connected clusters, density, and top hubs. API accepts optional `max_marking`.
+- **Bridges & articulations** — `bastion graph bridges CASE [--as-of …]` (palette **Graph bridges**). Iterative Tarjan; parallel edges between the same pair are never bridges. API accepts optional `max_marking`.
+- **Centrality** — `bastion graph centrality CASE [--top N] [--directed] [--as-of …] [--known-at …] [--max-marking MARKING] [--json]`. PageRank (default undirected co-linkage), Brandes betweenness, and k-core; deterministic UUID tie-breaking. In the workbench, press `i` (or palette **Graph intelligence**) for the same metrics plus communities, bridges, pattern-of-life cadence, and co-occurrence leads. Sub-panes: `u` centrality, `w` pattern-of-life, `d` co-occurrence; `[` / `]` cycle. Enter focuses Graph on a highlighted entity. Co-occurrence rows are labelled **ANL** analytical leads and never auto-link.
+- **Communities** — `bastion graph communities CASE [--min-size N] [--as-of …] [--known-at …] [--max-marking MARKING] [--json]`. Deterministic Label Propagation with Newman–Girvan modularity and conductance.
 - **Graph Structural Analytics Studio (embedded UI)** — Intel → **Network Analytics** (`web/src/features/analytics/`) is the Gotham structural workbench over the same pure engines: Key Players (sortable PageRank / betweenness / degree / k-core leaderboard), Paths & Bridges (A→B shortest path + bridge/articulation highlight), and Communities & Motifs (cluster cards + triangle/star/shared-pivot/cycle detector). Every panel honors a TLP ceiling (`max_marking`) and deep-links via **Inspect** / **Highlight in Graph** / **Open in Graph**.
-- **Pattern-of-life** — `os-int graph pattern-of-life CASE [--entity E-n|value] [--tz-offset MINUTES] [--bucket-secs SECS] [--z-threshold Z] [--as-of …] [--max-marking …] [--json]`. Hour-of-day / day-of-week heatmaps (optional timezone offset), Shannon cadence entropy, quiet gaps, and burst buckets (z-score; tiny 1-event cases never false-alarm). Analytical only — never writes the store. The embedded UI Intel rail hosts the same engines in the **Pattern-of-Life Visual Studio** (7×24 cadence heatmap, burst strip, entity focus / timezone / bucket / z-threshold controls).
-- **Temporal co-occurrence** — `os-int graph co-occurrence CASE [--window-secs SECS] [--min-count N] [--limit N] [--as-of …] [--max-marking …] [--json]`. Two-pointer sweep over dated observations; Jaccard per pair; ranked leads. This is an `ANL`-level inspection — **never** an automatic link or identity merge (distinct from `os-int cooccur`, which lists shared Event/source/window pairs). The Intel PoL Studio embeds the co-occurrence explorer (window / min-count controls, strength bars, Inspect / Open in Graph) beside the cadence heatmap.
-- **Bi-temporal diff** — `os-int graph diff CASE --from RFC3339 --to RFC3339 [--known-at RFC3339] [--json]`. Lists relationships/assertions added or removed between two valid-time snapshots, plus property keys whose active values changed.
-- **Structural motifs** — `os-int graph motifs CASE [--min-star-degree 3] [--min-shared-pivots 2] [--limit 50] [--max-marking …] [--as-of …] [--json]`. Triangles (canonical `u < v < w`), hub-and-spoke stars, and shared-pivot bicliques; deterministic UUID ordering; `truncated` when a family hits `--limit` (1..=500).
-- **Bounded cycles** — `os-int graph cycles CASE [--directed|--undirected] [--max-len 5] [--limit 50] [--max-marking …] [--json]`. Directed by default (`from → to`); undirected cycles require length ≥ 3. Canonical rotate/dedupe; visit budget keeps dense graphs safe. Bounds: `max_len` 2..=8, `limit` 1..=500.
-- **Ego-network diff** — `os-int graph ego-diff CASE ENTITY --from RFC3339 --to RFC3339 [--depth 2] [--as-of-axis valid_time|transaction_time] [--known-at …] [--max-marking …] [--json]`. Depth-hop neighborhood delta (entities / relationships / property assertion value sets). Rejects `from > to` and out-of-range depth (1..=6).
-- **Time-bounded links** — `os-int graph link CASE FROM KIND TO [--valid-from RFC3339] [--valid-to RFC3339]` and `os-int graph set-validity CASE R-n [--valid-from …] [--valid-to …]`. Open ends are unbounded; inverted ranges are refused.
+- **Pattern-of-life** — `bastion graph pattern-of-life CASE [--entity E-n|value] [--tz-offset MINUTES] [--bucket-secs SECS] [--z-threshold Z] [--as-of …] [--max-marking …] [--json]`. Hour-of-day / day-of-week heatmaps (optional timezone offset), Shannon cadence entropy, quiet gaps, and burst buckets (z-score; tiny 1-event cases never false-alarm). Analytical only — never writes the store. The embedded UI Intel rail hosts the same engines in the **Pattern-of-Life Visual Studio** (7×24 cadence heatmap, burst strip, entity focus / timezone / bucket / z-threshold controls).
+- **Temporal co-occurrence** — `bastion graph co-occurrence CASE [--window-secs SECS] [--min-count N] [--limit N] [--as-of …] [--max-marking …] [--json]`. Two-pointer sweep over dated observations; Jaccard per pair; ranked leads. This is an `ANL`-level inspection — **never** an automatic link or identity merge (distinct from `bastion cooccur`, which lists shared Event/source/window pairs). The Intel PoL Studio embeds the co-occurrence explorer (window / min-count controls, strength bars, Inspect / Open in Graph) beside the cadence heatmap.
+- **Bi-temporal diff** — `bastion graph diff CASE --from RFC3339 --to RFC3339 [--known-at RFC3339] [--json]`. Lists relationships/assertions added or removed between two valid-time snapshots, plus property keys whose active values changed.
+- **Structural motifs** — `bastion graph motifs CASE [--min-star-degree 3] [--min-shared-pivots 2] [--limit 50] [--max-marking …] [--as-of …] [--json]`. Triangles (canonical `u < v < w`), hub-and-spoke stars, and shared-pivot bicliques; deterministic UUID ordering; `truncated` when a family hits `--limit` (1..=500).
+- **Bounded cycles** — `bastion graph cycles CASE [--directed|--undirected] [--max-len 5] [--limit 50] [--max-marking …] [--json]`. Directed by default (`from → to`); undirected cycles require length ≥ 3. Canonical rotate/dedupe; visit budget keeps dense graphs safe. Bounds: `max_len` 2..=8, `limit` 1..=500.
+- **Ego-network diff** — `bastion graph ego-diff CASE ENTITY --from RFC3339 --to RFC3339 [--depth 2] [--as-of-axis valid_time|transaction_time] [--known-at …] [--max-marking …] [--json]`. Depth-hop neighborhood delta (entities / relationships / property assertion value sets). Rejects `from > to` and out-of-range depth (1..=6).
+- **Time-bounded links** — `bastion graph link CASE FROM KIND TO [--valid-from RFC3339] [--valid-to RFC3339]` and `bastion graph set-validity CASE R-n [--valid-from …] [--valid-to …]`. Open ends are unbounded; inverted ranges are refused.
 - **Pinned analytical lenses (embedded UI)** — On Graph Workbench and Triad, **Lenses** pins the current layout, search/kind/provenance filters, TLP ceiling, temporal as-of / diff stamps, and selection into a Saved View whose description carries a typed `os-int:graph-lens-v1:` JSON envelope (query stays a valid OQL placeholder). **Apply Lens** restores the snapshot; **Delete** uses the existing views API. Session-only Triad lenses remain available beside pinned ones.
 - **Presentation export (embedded UI)** — **Export** renders a deterministic dark Gotham SVG (TLP banners, lens caption, EntityKind colors, COL/EXT/ANL/AI badges, legend), optional PNG via canvas, visible-subgraph GraphML, or copy-SVG. Strict XML escaping; no external font/image/script URLs.
 - **Graph Canvas 2.0 (embedded UI)** — Graph Workbench Search Around toolbar (seed, 1–3 hops, kind/provenance/predicate filters, live TLP ceiling, bi-temporal `as_of` + `valid`/`recorded` axis), deterministic Force / Radial / Hierarchy / Community layouts, click-to-pin, Fit / Fit-to-Selection, structural overlays (community colors, centrality sizing, bridge/articulation halos, shortest-path highlight), synchronized mini-map, and an inspector drawer with provenance, Admiralty, TLP, Object Explorer / Search Around / Bi-Temporal / Timeline jumps, and a confirm-gated **Add Analyst Link** (`ANL` via `POST …/relationships` — never silent AI writeback). Overlay payload: `GET /v1/investigations/{id}/graph/workbench`. JSON/CSV export of the visible subgraph is local-only.
@@ -292,17 +292,17 @@ Beyond Search Around, os-int can answer path and structure questions on the same
 
 ### Collector snapshot delta
 
-Re-running passive collectors (DNS, CT, RDAP, HTTP headers, …) over time surfaces infrastructure drift. `os-int diff` compares two snapshots of the same case without active probing:
+Re-running passive collectors (DNS, CT, RDAP, HTTP headers, …) over time surfaces infrastructure drift. `bastion diff` compares two snapshots of the same case without active probing:
 
-- **Time-window** — `os-int diff CASE --from RFC3339 --to RFC3339 [--collector dns] [--max-marking tlp:green]`. Bi-temporal `as_of` snapshots; optional collector scope.
-- **Source/run** — `os-int diff CASE --base-source S-1 --head-source S-2` (UUID also accepted).
-- **Latest two runs** — `os-int diff CASE --collector dns --latest`.
+- **Time-window** — `bastion diff CASE --from RFC3339 --to RFC3339 [--collector dns] [--max-marking tlp:green]`. Bi-temporal `as_of` snapshots; optional collector scope.
+- **Source/run** — `bastion diff CASE --base-source S-1 --head-source S-2` (UUID also accepted).
+- **Latest two runs** — `bastion diff CASE --collector dns --latest`.
 
 Output lists appeared / disappeared / changed entities, relationships, and property assertions with provenance preserved (`COL` / `EXT` / `ANL` / `AI`). Absorbed (merged-away) entities are skipped. `--max-marking` redacts **before** diffing so above-ceiling records never appear in counts or items. `--json` and `--markdown` select machine-readable forms. Do not mix `--from`/`--to` with `--base-source`/`--head-source`. The HTTP API mirrors this under `GET /v1/investigations/{id}/diff`, with a Snapshots ledger at `GET …/snapshots` and pair diff at `GET …/snapshots/diff` (alias `…/snapshots/delta`; `from`/`to` or `base_id`/`head_id`).
 
 **Snapshot Delta-Diffing Studio (embedded UI)** — Rail **Snapshot Δ** (`g s`) opens the Gotham Snapshot Delta-Diffing Visual Studio: executive telemetry (snapshot / collector / target counts + `+Added` / `−Removed` / `~Changed`), a filterable timeline rail with Base A / Compare B selection and one-click **Latest vs Previous**, a visual delta explorer with provenance pills plus **Inspect** / **Open in Graph** deep links, and an optional TLP ceiling. Read-only over stored passive collector runs — never probes, never executes a shell, never writebacks.
 
-**Passive Playbook & Collection Orchestration Studio (embedded UI)** — Rail **Playbooks** opens the catalog of bundled passive playbooks, a step pipeline blueprint (collector / expected `COL`/`EXT` provenance / safety), a dry-run planner with entity target selection under the active TLP ceiling, and collection run history with **Inspect** / **Open in Graph** deep links. Dry-run plans never write SQLite or call the network; live collection stays on `os-int playbook run` / the TUI job runner. Active tools are refused.
+**Passive Playbook & Collection Orchestration Studio (embedded UI)** — Rail **Playbooks** opens the catalog of bundled passive playbooks, a step pipeline blueprint (collector / expected `COL`/`EXT` provenance / safety), a dry-run planner with entity target selection under the active TLP ceiling, and collection run history with **Inspect** / **Open in Graph** deep links. Dry-run plans never write SQLite or call the network; live collection stays on `bastion playbook run` / the TUI job runner. Active tools are refused.
 
 **Passive Collector & Sidecar Registry Studio (embedded UI)** — Rail **Collectors** (`g n`) lists every built-in passive collector and any configured `[[collectors.external]]` / `[[tools.custom]]` sidecar, with `COL` provenance badges, passive-only lock pills, supported entity-kind chips, and optional case snapshot coverage under the active TLP ceiling (`GET /v1/collectors/studio`). The compatibility matrix maps entity kinds to admitted passive collectors and deep-links to **Playbooks**. **Policy & Safety Posture** verifies the hard invariants: passive-only built-ins, active sidecars refused, no shell execution, provenance lock `COL`, and untrusted collected-data fencing. **Sidecar Manifest Dry-Run Validator** accepts TOML or JSON and calls `POST /v1/collectors/validate-manifest` — zero execution, zero writeback. Export the visible catalog as JSON or CSV.
 
@@ -319,16 +319,16 @@ Time and place are first-class. The time lens overlays **collection log rows** (
 - `Enter` on a row with a linked entity opens Object View. `Esc` returns to the same selection.
 - Palette **Nearby** lists entities that share a `country` or `prefix`. `Esc` restores the previous list and selection. Empty data does not crash.
 
-Co-occurrence (`os-int cooccur`) prints pairs that share an Event, a cited source, or a time window (default 24 hours).
+Co-occurrence (`bastion cooccur`) prints pairs that share an Event, a cited source, or a time window (default 24 hours).
 
-Cross-case pivot (`os-int pivot`) finds the same canonical entity value across investigations. `pivot lookup` lists every visible occurrence of a value; `pivot overlaps` lists keys shared by at least `--min-cases` cases (default 2). Absorbed (merged-away) entities are skipped. With `--max-marking`, every case is redacted at that TLP ceiling before keys are extracted, and cases whose own marking exceeds the ceiling are omitted entirely — above-ceiling entities never increment `case_count` or appear in overlaps. The embedded UI **Bridge Matrix** tab (`GET /v1/pivot/matrix?ceiling=…&kind=…&min_cases=…`) adds a deterministic case-pair overlap heatmap plus bridge-entity occurrences (short refs, markings, provenance) under the same TLP isolation rules — no schema or archive bump.
+Cross-case pivot (`bastion pivot`) finds the same canonical entity value across investigations. `pivot lookup` lists every visible occurrence of a value; `pivot overlaps` lists keys shared by at least `--min-cases` cases (default 2). Absorbed (merged-away) entities are skipped. With `--max-marking`, every case is redacted at that TLP ceiling before keys are extracted, and cases whose own marking exceeds the ceiling are omitted entirely — above-ceiling entities never increment `case_count` or appear in overlaps. The embedded UI **Bridge Matrix** tab (`GET /v1/pivot/matrix?ceiling=…&kind=…&min_cases=…`) adds a deterministic case-pair overlap heatmap plus bridge-entity occurrences (short refs, markings, provenance) under the same TLP isolation rules — no schema or archive bump.
 
 ```bash
-os-int geojson "Example Corp" -o ./example.geojson
-os-int export "Example Corp" --format geojson -o ./example.geojson
-os-int cooccur "Example Corp" --window 24
-os-int pivot lookup EXAMPLE.COM. --kind domain --json
-os-int pivot overlaps --min-cases 2 --max-marking tlp:green --json
+bastion geojson "Example Corp" -o ./example.geojson
+bastion export "Example Corp" --format geojson -o ./example.geojson
+bastion cooccur "Example Corp" --window 24
+bastion pivot lookup EXAMPLE.COM. --kind domain --json
+bastion pivot overlaps --min-cases 2 --max-marking tlp:green --json
 curl -s -H "Authorization: Bearer $TOKEN" \
   "http://127.0.0.1:8787/v1/pivot/matrix?ceiling=tlp:green&min_cases=2"
 ```
@@ -345,15 +345,15 @@ Merge records that are the same real-world thing without destroying history. Unr
 
 ## Markings, audit, and team
 
-Case and the title bar show the investigation marking (`unmarked` or `TLP:CLEAR` / `GREEN` / `AMBER` / `AMBER+STRICT` / `RED`). Palette **Set marking** cycles the investigation label. Object markings are CLI-only (`os-int marking set … --entity E-1`). Export and report accept `--max-marking` to release a zero-leakage slice at a TLP ceiling (higher-marked records and dangling references are stripped; the Markdown report adds a **Redaction Notice**). The **Audit** screen lists append-only governance events (merges, accepted Actions, playbook runs, exports, marking and membership changes). That log is not the investigative Timeline. Each investigation's audit rows are SHA-256 hash-chained (`prev_hash` / `hash`); `os-int audit verify` and `os-int doctor` recompute the chain.
+Case and the title bar show the investigation marking (`unmarked` or `TLP:CLEAR` / `GREEN` / `AMBER` / `AMBER+STRICT` / `RED`). Palette **Set marking** cycles the investigation label. Object markings are CLI-only (`bastion marking set … --entity E-1`). Export and report accept `--max-marking` to release a zero-leakage slice at a TLP ceiling (higher-marked records and dangling references are stripped; the Markdown report adds a **Redaction Notice**). The **Audit** screen lists append-only governance events (merges, accepted Actions, playbook runs, exports, marking and membership changes). That log is not the investigative Timeline. Each investigation's audit rows are SHA-256 hash-chained (`prev_hash` / `hash`); `bastion audit verify` and `bastion doctor` recompute the chain.
 
 **Audit Chain Explorer Studio (embedded UI)** — Rail **Audit Chain** (`g 3`) opens the forensic custody explorer over `GET /v1/investigations/{id}/audit/studio`. The banner reports `CHAIN VERIFIED · SHA-256` with genesis → tip pills, or `CHAIN BREAK DETECTED` with the exact broken sequence. Telemetry covers actor counts, event-kind distribution, sensitive actions, and a daily activity bar chart. Filters (`event_kind`, `actor`, `from`/`to`, `q`) reload the TLP-redacted ledger; clicking a row opens `prev_hash → event_hash`, reason, redaction indicator, and pretty-printed JSON. Export a JSON verification certificate, CSV ledger, or Markdown forensic report from the already redacted payload. The global marking ceiling is enforced: above-ceiling cases 404, and searching a hidden label cannot reveal it. Deleting a case is owner-only (it removes that case's audit log with the investigation without invalidating other cases). `[identity] user_id` matching is case-insensitive.
 
 ```bash
-os-int marking set "Example Corp" TLP:AMBER
-os-int audit list "Example Corp"
-os-int audit verify "Example Corp"
-os-int audit verify
+bastion marking set "Example Corp" TLP:AMBER
+bastion audit list "Example Corp"
+bastion audit verify "Example Corp"
+bastion audit verify
 ```
 
 ### Release signing (chain of custody)
@@ -361,24 +361,24 @@ os-int audit verify
 Exported deliverables (Format 5 archives, STIX bundles, GraphML/CSV, HTML dossiers, or any file/directory set) can carry an Ed25519 attestation for offline chain-of-custody checks. Signing is optional and does not change archive Format 5 or the SQLite schema.
 
 ```bash
-os-int release keygen --output ./keys/analyst.key --label analyst
-os-int release sign ./example-corp-green --key ./keys/analyst.key --case "Example Corp" --max-marking tlp:green
-os-int release verify ./example-corp-green \
+bastion release keygen --output ./keys/analyst.key --label analyst
+bastion release sign ./example-corp-green --key ./keys/analyst.key --case "Example Corp" --max-marking tlp:green
+bastion release verify ./example-corp-green \
   --attestation ./example-corp-green/release-attestation.json \
   --public-key ./keys/analyst.key.pub
 ```
 
-`release verify` is offline: it needs no `--data-dir`. Trust comes from the `--public-key` you supply (a `.pub` file or 64-hex verifying key), not from the self-reported key inside the attestation. With `--case`, signing embeds the case id and current audit-chain tip and appends `release_signed` to the hash-chained audit log (`os-int doctor` still reports the chain OK). Private key bytes are never printed; on Unix the private key file mode is `0600`.
+`release verify` is offline: it needs no `--data-dir`. Trust comes from the `--public-key` you supply (a `.pub` file or 64-hex verifying key), not from the self-reported key inside the attestation. With `--case`, signing embeds the case id and current audit-chain tip and appends `release_signed` to the hash-chained audit log (`bastion doctor` still reports the chain OK). Private key bytes are never printed; on Unix the private key file mode is `0600`.
 
 Competing hypotheses use Analysis of Competing Hypotheses (ACH). Add theories, link evidence with a stance (`supports` / `refutes` / `neutral`), then rank by fewest weighted inconsistencies:
 
 ```bash
-os-int hypothesis add "Example Corp" "Compromised registrar"
-os-int hypothesis add "Example Corp" "Benign CDN" --statement "Traffic is proxied"
-os-int hypothesis link "Example Corp" H-1 S-1 --stance refutes --weight high
-os-int hypothesis link "Example Corp" H-2 S-1 --stance supports
-os-int hypothesis matrix "Example Corp"
-os-int hypothesis status "Example Corp" H-1 supported
+bastion hypothesis add "Example Corp" "Compromised registrar"
+bastion hypothesis add "Example Corp" "Benign CDN" --statement "Traffic is proxied"
+bastion hypothesis link "Example Corp" H-1 S-1 --stance refutes --weight high
+bastion hypothesis link "Example Corp" H-2 S-1 --stance supports
+bastion hypothesis matrix "Example Corp"
+bastion hypothesis status "Example Corp" H-1 supported
 ```
 
 In the embedded SPA, open **ACH Studio** (`g a`, Left Rail, or Command Palette). The ACH Matrix & NATO Admiralty Corroboration Studio ranks competing hypotheses by fewest weighted inconsistencies (Heuer), highlights diagnostic evidence rows, cycles cells through Consistent / Inconsistent / Neutral / N/A (explicit analyst writes with `ANL` provenance), and surfaces a 6×6 A1–F6 Admiralty heatmap plus corroboration / conflict callouts with **Inspect** and **Open in Graph** deep links. Optional TLP ceiling (`?max_marking=`) redacts ACH reads and corroboration. AI may only propose via `PROPOSE_HYPOTHESIS` (Review accept required; accepted rows keep `agent` provenance). The TUI ACH board (`v` / palette **ACH matrix**) remains available for terminal workflows. Reports include a **Competing Hypotheses (ACH Matrix)** section when the case has hypotheses.
@@ -386,7 +386,7 @@ In the embedded SPA, open **ACH Studio** (`g a`, Left Rail, or Command Palette).
 In the embedded SPA, open **ACH Sim** (`g [`, Left Rail, or Command Palette) for the ACH Hypothesis Sensitivity & What-If Scenario Simulator. The executive banner shows a 0–100 robustness gauge and `ROBUST` / `SENSITIVE` / `FRAGILE` / `INSUFFICIENT DATA` verdict (`GET …/ach/sensitivity`). The five-scenario stress-test matrix compares Baseline, No AI, High-NATO, NATO-Weighted, and Deception with `LEADER FLIP` pills. The leave-one-out table ranks critical evidence by flip impact and diagnosticity and can exclude items in the simulator. The what-if panel toggles Exclude AI, NATO Weighted, minimum NATO reliability, excluded evidence, and temporary cell rating overrides, then runs `POST …/ach/simulate` and shows baseline vs simulated ranking bars. Honour the global TLP ceiling. Pivot to ACH Matrix, Evidence Vault, or Release Gate. Export the already-redacted ACH Sensitivity Analysis Report as JSON, CSV, or Markdown. The studio is read-only.
 
 ```bash
-os-int team add "Example Corp" bob --role analyst
+bastion team add "Example Corp" bob --role analyst
 ```
 
 ### Ontology Query Language (OQL)
@@ -394,12 +394,12 @@ os-int team add "Example Corp" bob --role analyst
 Typed boolean queries over visible, non-absorbed entities. Precedence is `OR` < `AND` < `NOT` < `(…)`. Optional `ORDER BY label|kind|degree|created_at [ASC|DESC]` (UUID tie-break) and `LIMIT n`. Predicates include `kind`, `label`, `provenance` (`COL`/`EXT`/`ANL`/`AI`), `marking` / `marking <=`, `tag`, `prop.<key>`, `admiralty >= A1..F6`, `degree`, `has rel <kind>`, and `within N hops of "<uuid-or-label>"` (`N` in 1..=6). Apply `--as-of` / `--known-at` and `--max-marking` **before** evaluation so redacted neighbors cannot inflate `degree` or hop reachability.
 
 ```bash
-os-int oql 'kind = domain AND degree >= 1' --case "Example Corp"
-os-int oql 'within 2 hops of "Example Corp" ORDER BY degree DESC LIMIT 10' --case "Example Corp" --json
-os-int view save domains --query 'kind = domain' --max-marking tlp:green --case "Example Corp"
-os-int view list --case "Example Corp"
-os-int view run domains --case "Example Corp" --max-marking tlp:amber
-os-int view delete domains --case "Example Corp"
+bastion oql 'kind = domain AND degree >= 1' --case "Example Corp"
+bastion oql 'within 2 hops of "Example Corp" ORDER BY degree DESC LIMIT 10' --case "Example Corp" --json
+bastion view save domains --query 'kind = domain' --max-marking tlp:green --case "Example Corp"
+bastion view list --case "Example Corp"
+bastion view run domains --case "Example Corp" --max-marking tlp:amber
+bastion view delete domains --case "Example Corp"
 ```
 
 When a saved view has a default marking ceiling and the caller also passes `--max-marking`, the **stricter** (lower) ceiling wins.
@@ -451,10 +451,10 @@ In the terminal workbench, press `o` (or palette **OQL query**) to open the inte
 Optional, versioned object/link type definitions for one investigation (Gotham/Foundry style). Declare required properties, typed property values (`string`, `integer`, `float`, `boolean`, `timestamp`, `uri`, `enum`), link endpoint constraints, self-loop policy, and outgoing cardinality. Modes are `advisory` (default) and `strict_links` (also flags undeclared relationship kinds). Validation is an explicit audit: it never silently drops collected facts. Compose `--as-of` / `--known-at` and `--max-marking` the same way as OQL so above-ceiling ids/values never appear in the report.
 
 ```bash
-os-int schema set "Example Corp" --file schema.json
-os-int schema show "Example Corp" --json
-os-int schema validate "Example Corp" --max-marking tlp:green --strict-exit
-os-int schema clear "Example Corp"
+bastion schema set "Example Corp" --file schema.json
+bastion schema show "Example Corp" --json
+bastion schema validate "Example Corp" --max-marking tlp:green --strict-exit
+bastion schema clear "Example Corp"
 ```
 
 A shared `--data-dir` plus roles is optional. Empty membership is single-user owner. Conflict policy is last-write-wins with audit. Threat model and handoff: [collaboration.md](collaboration.md). Configure `[identity]` so audit rows name the operator.
@@ -465,9 +465,9 @@ A shared `--data-dir` plus roles is optional. Empty membership is single-user ow
 - Prefer the more specific or already-cited object as the winner (the highlighted marked row). The winner keeps its kind and value.
 - Read the confirm text. Esc cancels. Nothing merges until you confirm.
 - After merge, open Object View and check constituents, sources, and links. Both sides' citations must still be there.
-- Unresolve (palette **Unresolve entity**, then `y`) if the bag was wrong. Constituents return; property writes from that bag are undone. SQLite rows are not deleted, so `os-int doctor` should stay clean.
+- Unresolve (palette **Unresolve entity**, then `y`) if the bag was wrong. Constituents return; property writes from that bag are undone. SQLite rows are not deleted, so `bastion doctor` should stay clean.
 - Do not accept an agent `PROPOSE_RESOLVE` without checking the entity ids. AI only proposes.
-- Suggestions (palette **Resolution suggestions**) are scored multi-signal hints: same canonical email/domain/IP/repo URL, username↔profile URL, normalized Person/Organization names, shared high-selectivity identifiers (email/phone/lei/…), and shared non-hub neighbors. Same pair matching several rules yields one suggestion with combined evidence. Certificates stay linked to hosts by graph edges and are never merge suggestions; Person↔Organization is never suggested. `os-int resolve reject` persists a not-same decision and suppresses that pair for every rule. They never auto-merge.
+- Suggestions (palette **Resolution suggestions**) are scored multi-signal hints: same canonical email/domain/IP/repo URL, username↔profile URL, normalized Person/Organization names, shared high-selectivity identifiers (email/phone/lei/…), and shared non-hub neighbors. Same pair matching several rules yields one suggestion with combined evidence. Certificates stay linked to hosts by graph edges and are never merge suggestions; Person↔Organization is never suggested. `bastion resolve reject` persists a not-same decision and suppresses that pair for every rule. They never auto-merge.
 
 ### Keys
 
@@ -480,7 +480,7 @@ Timeline events `entities_resolved` and `entities_unresolved` record the actor a
 
 A collector takes one target and returns sources, entities, relationships, timeline events, and artifacts. It does not write the database itself. The workbench or the `collect` command applies the batch in one transaction.
 
-Press `c` or run `os-int collect` without `--collector` to run the **default** set. Ask for one collector by id from the palette when you want a narrower pass.
+Press `c` or run `bastion collect` without `--collector` to run the **default** set. Ask for one collector by id from the palette when you want a narrower pass.
 
 | Id | Accepts | In the default set | What it records |
 | --- | --- | --- | --- |
@@ -512,17 +512,17 @@ So:
 | Username | `username` |
 
 ```bash
-os-int collect example.com                         # guesses "domain"
-os-int collect domain example.com --collector dns
-os-int collect url https://example.com/about --collector http
-os-int collect ip 192.0.2.15
-os-int collect repository https://github.com/owner/project
-os-int collect file ./evidence.pdf
-os-int collect email alice@example.com --collector email
-os-int collect username octocat
+bastion collect example.com                         # guesses "domain"
+bastion collect domain example.com --collector dns
+bastion collect url https://example.com/about --collector http
+bastion collect ip 192.0.2.15
+bastion collect repository https://github.com/owner/project
+bastion collect file ./evidence.pdf
+bastion collect email alice@example.com --collector email
+bastion collect username octocat
 ```
 
-When `--investigation` names a case that does not exist, `collect` creates it. When the name is a UUID that does not exist, `collect` stops and tells you to run `os-int list`. With no `--investigation`, `collect` writes into the most recently updated case, or creates one named after the target when you have none.
+When `--investigation` names a case that does not exist, `collect` creates it. When the name is a UUID that does not exist, `collect` stops and tells you to run `bastion list`. With no `--investigation`, `collect` writes into the most recently updated case, or creates one named after the target when you have none.
 
 HTTP follows redirects itself so the chain is recorded. A redirect from a public address to a private or loopback address is refused unless `network.allow_private_redirects` is true. Response bodies are capped (`network.max_body_bytes`, default 5 MiB).
 
@@ -534,7 +534,7 @@ Sidecars that print Evidence Batch JSON are `[[collectors.external]]`. Optional 
 
 ## Ingest
 
-`os-int ingest` (workbench: palette **Ingest file**) parses a STIX 2.1 bundle, a MISP event, a CSV/JSON observable list, or an Evidence Batch file and applies it through the same transaction as a collector. Every imported source and finding is provenance `external`. A batch cannot claim `agent` provenance or clear collected diagnostics with `resolved_findings`. Identical re-ingest is idempotent.
+`bastion ingest` (workbench: palette **Ingest file**) parses a STIX 2.1 bundle, a MISP event, a CSV/JSON observable list, or an Evidence Batch file and applies it through the same transaction as a collector. Every imported source and finding is provenance `external`. A batch cannot claim `agent` provenance or clear collected diagnostics with `resolved_findings`. Identical re-ingest is idempotent.
 
 **STIX 2.1 Indicator Studio (embedded UI)** — Rail **STIX Studio** (`g x`) opens export preview with a TLP ceiling, indicator table (Inspect / Open in Graph), JSON bundle download, and RFC 4180 CSV. The import tab dry-runs a local bundle (`zero_writeback: true`), shows EXT candidates, preserved TLP, potential duplicates (never auto-merged), and skipped types, then commits only after **Commit to Investigation (EXT Provenance)**.
 
@@ -543,10 +543,10 @@ Sidecars that print Evidence Batch JSON are `[[collectors.external]]`. Optional 
 **Portfolio Operations Studio (embedded UI)** — Rail **Portfolio** (`g u`) opens the store-wide operations matrix: KPI ribbon (visible cases + redacted badge, entities and bridges, pending AI backlog, active alerts, audit-chain integrity), sortable case table with provenance mix and pressure bands, N×N cross-case overlap heatmap, shared-entity hotspots, and TLP / governance posture. The studio honors the global TLP ceiling, works in the split-pane workbench, and exports the current filtered matrix as offline JSON or CSV. Pressure score = `active_alerts*5 + pending_proposals*3 + resolution_candidates*2 + 25` when the SHA-256 audit chain is broken (`critical` ≥ 25 or broken chain; `elevated` ≥ 10; otherwise `nominal`).
 
 ```bash
-os-int ingest tests/fixtures/ingest/stix-bundle.json --format stix --investigation "Example Corp"
-os-int ingest tests/fixtures/ingest/misp-event.json --format misp
-os-int ingest tests/fixtures/ingest/observables.csv --format csv
-os-int ingest tests/fixtures/ingest/events-batch.json --format batch
+bastion ingest tests/fixtures/ingest/stix-bundle.json --format stix --investigation "Example Corp"
+bastion ingest tests/fixtures/ingest/misp-event.json --format misp
+bastion ingest tests/fixtures/ingest/observables.csv --format csv
+bastion ingest tests/fixtures/ingest/events-batch.json --format batch
 ```
 
 `--format` is guessed from the file name when omitted. `--map kind=type,value=indicator` and `--kind domain` cover bulk CSV/JSON. Esc on the ingest form restores the entity selection; Ctrl+S applies and keeps that selection (canonical id after a merge). An empty path or a parse error leaves the form open. Caps, encoding, and the sidecar protocol: [connectors.md](connectors.md).
@@ -566,13 +566,13 @@ From the workbench, open the palette and run **Run playbook**. Left/Right cycles
 From the shell:
 
 ```bash
-os-int playbook list
-os-int playbook validate domain-infra
-os-int playbook run domain-infra --investigation "Example Corp" --target example.com
-os-int playbook run domain-infra --investigation "Example Corp" --target example.com --dry-run
-os-int watch playbook --playbook domain-infra --investigation "Example Corp" --target example.com --dry-run
-os-int watch playbook --playbook domain-infra --investigation "Example Corp" --target example.com --once
-os-int watch playbook --playbook domain-infra --investigation "Example Corp" --interval 3600
+bastion playbook list
+bastion playbook validate domain-infra
+bastion playbook run domain-infra --investigation "Example Corp" --target example.com
+bastion playbook run domain-infra --investigation "Example Corp" --target example.com --dry-run
+bastion watch playbook --playbook domain-infra --investigation "Example Corp" --target example.com --dry-run
+bastion watch playbook --playbook domain-infra --investigation "Example Corp" --target example.com --once
+bastion watch playbook --playbook domain-infra --investigation "Example Corp" --interval 3600
 ```
 
 `--dry-run` prints planned Actions and applies nothing. It does not create an investigation or investigation directories; the case must already exist. `--once` runs one watch pass. `--interval` loops until Ctrl+C (cancellation is observed during a pass). Collect batches apply in **one SQLite transaction** after the steps finish; a cancelled or failed collect applies nothing.
@@ -586,17 +586,17 @@ Declarative rules evaluate local case data only. Evaluation never runs collector
 In the embedded UI, **Governance → Watchlists & Alerts** is the Passive Watchlist & Alert Triage Studio (`web/src/features/watches/`): KPI strip, priority triage queue, rule builder with enable/disable, and one-click evaluate. Mission Control case cards with triggered watches deep-link straight into that tab.
 
 ```bash
-os-int watch add --name "domains" --severity medium --oql 'kind = domain' --min 1 --case "Example Corp"
-os-int watch add --name "bridges" --severity high --bridges --min 1 --case "Example Corp"
-os-int watch add --name "cycles" --severity low --cycles --max-len 5 --min 1 --case "Example Corp"
-os-int watch add --name "schema gaps" --severity medium --schema-violations --min 1 --case "Example Corp"
-os-int watch add --name "cross-case" --severity high --cross-case-pivot --min 1 --max-marking tlp:green --case "Example Corp"
-os-int watch list --case "Example Corp" --json
-os-int watch evaluate --case "Example Corp" --json
-os-int watch evaluate --auto-resolve --case "Example Corp"   # optional; default leaves open alerts for human triage
-os-int alerts list --status open --case "Example Corp" --json
-os-int alerts triage <alert-id> --status acknowledged --note "looking" --case "Example Corp"
-os-int watch remove <rule-id> --case "Example Corp"
+bastion watch add --name "domains" --severity medium --oql 'kind = domain' --min 1 --case "Example Corp"
+bastion watch add --name "bridges" --severity high --bridges --min 1 --case "Example Corp"
+bastion watch add --name "cycles" --severity low --cycles --max-len 5 --min 1 --case "Example Corp"
+bastion watch add --name "schema gaps" --severity medium --schema-violations --min 1 --case "Example Corp"
+bastion watch add --name "cross-case" --severity high --cross-case-pivot --min 1 --max-marking tlp:green --case "Example Corp"
+bastion watch list --case "Example Corp" --json
+bastion watch evaluate --case "Example Corp" --json
+bastion watch evaluate --auto-resolve --case "Example Corp"   # optional; default leaves open alerts for human triage
+bastion alerts list --status open --case "Example Corp" --json
+bastion alerts triage <alert-id> --status acknowledged --note "looking" --case "Example Corp"
+bastion watch remove <rule-id> --case "Example Corp"
 ```
 
 Optional `--max-marking` on a rule is a ceiling for that evaluation (defaults to the investigation marking). Above-ceiling entities and other cases never leak into alert payloads.
@@ -621,7 +621,7 @@ These readings describe what the name publishes. Gap and review readings are col
 
 ## External tools
 
-Built-in programs are offered only when they are on `PATH`. Open the Tools screen or run `os-int doctor` to see what was found.
+Built-in programs are offered only when they are on `PATH`. Open the Tools screen or run `bastion doctor` to see what was found.
 
 | Tool | Program | Used on |
 | --- | --- | --- |
@@ -671,7 +671,7 @@ Output parsers:
 
 ## Asking an agent
 
-os-int does not ship a model and does not call a provider API. It runs a local CLI you install yourself.
+bastion does not ship a model and does not call a provider API. It runs a local CLI you install yourself.
 
 | Profile id | Program | How it is launched |
 | --- | --- | --- |
@@ -681,7 +681,7 @@ os-int does not ship a model and does not call a provider API. It runs a local C
 
 `--tools ""` on Claude Code disables that CLI's built-in tools, so text inside a web page cannot make the agent run commands or read files. Codex is launched with `--sandbox read-only`.
 
-Press `a`, type a question, and press `Ctrl+S`. os-int writes a context pack that includes the investigation, the page you are on, related entities, findings, and sources. Untrusted material (HTTP bodies, DNS TXT, tool output, repository text) is sanitized for the terminal and wrapped like this:
+Press `a`, type a question, and press `Ctrl+S`. Bastion writes a context pack that includes the investigation, the page you are on, related entities, findings, and sources. Untrusted material (HTTP bodies, DNS TXT, tool output, repository text) is sanitized for the terminal and wrapped like this:
 
 ```text
 <<<UNTRUSTED source=S-12 nonce=…>>>
@@ -693,7 +693,7 @@ The nonce is random per request, and fence-like text inside the material is neut
 
 Earlier turns of the same thread are included, up to `agent.history_turns` (default 4). The pack is truncated to `agent.max_context_bytes` (default 200 KiB).
 
-If the agent wants os-int to change the case, it appends a fenced JSON block. os-int stores those as proposals and opens them in **Review** (`5`). Nothing is written until you accept with `Shift+A` then `y`. Enter, `a`, and `y` alone never write. A citation that points at a missing source blocks accept.
+If the agent wants Bastion to change the case, it appends a fenced JSON block. Bastion stores those as proposals and opens them in **Review** (`5`). Nothing is written until you accept with `Shift+A` then `y`. Enter, `a`, and `y` alone never write. A citation that points at a missing source blocks accept.
 
 ````text
 ```os-int-actions
@@ -737,10 +737,10 @@ If the program is missing, palette **Agent History** / **Configure Agent** expla
 From the palette, choose **Generate Report**. From the shell:
 
 ```bash
-os-int report "Example Corp"                      # Markdown, path printed
-os-int report "Example Corp" --format json
-os-int report "Example Corp" -o ./example-corp.md
-os-int report "Example Corp" --max-marking tlp-green -o ./green.md   # Redaction Notice + stripped higher TLP
+bastion report "Example Corp"                      # Markdown, path printed
+bastion report "Example Corp" --format json
+bastion report "Example Corp" -o ./example-corp.md
+bastion report "Example Corp" --max-marking tlp-green -o ./green.md   # Redaction Notice + stripped higher TLP
 ```
 
 A Markdown report includes the description as an executive summary, scope (pages), diagnostics, findings with provenance and source ids, entities, infrastructure relationships, observation changes, the timeline, and an evidence section. With `--max-marking`, a **Redaction Notice** lists the release ceiling and redacted counts by record type. The report states that AI-written analysis is unverified inference.
@@ -752,43 +752,43 @@ The embedded UI **Investigator Notebook Studio** (rail **Notebook**, `g h`) lets
 Export writes a directory you can copy, archive, or hand to someone else:
 
 ```bash
-os-int export "Example Corp" -o ./example-corp
-os-int export "Example Corp" --max-marking tlp-green -o ./example-corp-green   # marking-ceiling release
-os-int import ./example-corp
-os-int import ./example-corp --rename
+bastion export "Example Corp" -o ./example-corp
+bastion export "Example Corp" --max-marking tlp-green -o ./example-corp-green   # marking-ceiling release
+bastion import ./example-corp
+bastion import ./example-corp --rename
 ```
 
 The directory contains `investigation.osint.json` (format `os-int-investigation`, version 5) plus a `files/` tree of the investigation's snapshots, notes artifacts, and reports. Paths inside the manifest are relative. Export and import skip symbolic links in that tree instead of following them. Version-1–4 archives still import (empty `data.resolutions` / `data.events` / `data.audit` / `data.property_assertions`; unmarked; ≤4 synthesizes assertions from `entities.fields`). Import refuses an archive whose investigation id already exists, unless you pass `--rename`, which assigns a new investigation id, remaps every record UUID (including resolution bags, Events, audit rows, and property assertions), and copies the files under the new id. `--format geojson` writes a FeatureCollection instead of an archive. `--format stix` writes a STIX 2.1 bundle (see [connectors.md](connectors.md#stix-21)). `--format graphml` writes GraphML 1.0 for Gephi/Maltego. `--format csv` writes `nodes.csv` + `edges.csv` into a directory; `csv-nodes` / `csv-edges` write a single file. `--format html` writes a self-contained offline dossier (inline CSS only; no CDNs). Interoperability formats share a pre-export pipeline: optional `--as-of` / `--known-at`, optional `--max-marking`, absorbed-entity exclusion, deterministic ordering, and centrality/community enrichment. The JSON fields, ingest batch, and version-bump rules are in [Ontology Exchange Format](ontology-exchange.md). Collaboration and the audit slice: [collaboration.md](collaboration.md).
 
 ## HTTP API and scriptable CLI
 
-`os-int serve` binds **`127.0.0.1:8743`** by default and requires a Bearer token for `/v1/…` routes. A non-loopback bind is refused unless you pass `--allow-non-loopback`. It serves Object View JSON, the embedded web UI at `/`, and accepts Action **proposals** only. Details: [api.md](api.md). Scale limits: [scale.md](scale.md).
+`bastion serve` binds **`127.0.0.1:8743`** by default and requires a Bearer token for `/v1/…` routes. A non-loopback bind is refused unless you pass `--allow-non-loopback`. It serves Object View JSON, the embedded web UI at `/`, and accepts Action **proposals** only. Details: [api.md](api.md). Scale limits: [scale.md](scale.md).
 
-`os-int ui` launches the same stack on **`127.0.0.1:8787`** with the Gotham-grade SPA selected for interactive use (`--case` pre-selects an investigation; `--no-open` skips the browser).
+`bastion ui` launches the same stack on **`127.0.0.1:8787`** with the Gotham-grade SPA selected for interactive use (`--case` pre-selects an investigation; `--no-open` skips the browser).
 
 For a case that lights **every** Gotham workbench (geo arcs, link prediction, ACH, snapshots, watches, pending proposals), import the additive showcase fixture (the Example Corp demo stays unchanged):
 
 ```bash
-os-int import examples/gotham-showcase
-os-int doctor
-os-int graph predict "Gotham Showcase"
-os-int ui --case "Gotham Showcase"
+bastion import examples/gotham-showcase
+bastion doctor
+bastion graph predict "Gotham Showcase"
+bastion ui --case "Gotham Showcase"
 ```
 
 Walkthrough and rebuild notes: [`examples/gotham-showcase/README.md`](../examples/gotham-showcase/README.md).
 
 ```bash
-os-int get "Example Corp" E-1
-os-int objects "Example Corp" --kind domain
-os-int entity assertions "Example Corp" E-1
-os-int entity assertions "Example Corp" E-1 --history --json
-os-int entity conflicts "Example Corp" E-1
-os-int search-around "Example Corp" example.com --hops 2
-os-int search "Example Corp" example.com
-os-int resolve suggest "Example Corp"
-os-int resolve merge "Example Corp" E-1 E-2 --dry-run
-os-int serve --token "$OS_INT_API_TOKEN"
-os-int ui --case "Example Corp" --no-open
+bastion get "Example Corp" E-1
+bastion objects "Example Corp" --kind domain
+bastion entity assertions "Example Corp" E-1
+bastion entity assertions "Example Corp" E-1 --history --json
+bastion entity conflicts "Example Corp" E-1
+bastion search-around "Example Corp" example.com --hops 2
+bastion search "Example Corp" example.com
+bastion resolve suggest "Example Corp"
+bastion resolve merge "Example Corp" E-1 E-2 --dry-run
+bastion serve --token "$OS_INT_API_TOKEN"
+bastion ui --case "Example Corp" --no-open
 ```
 
 Common TUI mutations (add a finding, set a marking) stay under **50 ms** after the case is loaded, including at ~100k objects. Opening a large case still loads the full snapshot once.
@@ -798,7 +798,7 @@ Without `-o`, export uses `<sanitized-name>-<uuid>` in the current directory.
 ## Command-line reference
 
 ```text
-os-int [OPTIONS] [COMMAND]
+bastion [OPTIONS] [COMMAND]
 ```
 
 | Option | Environment | Effect |
@@ -881,7 +881,7 @@ os-int [OPTIONS] [COMMAND]
 
 ## Configuration
 
-A commented file is written the first time os-int runs. Every key is optional. Settings changed from the Settings screen are saved back to the same file; comments in that file are not preserved on save.
+A commented file is written the first time Bastion runs. Every key is optional. Settings changed from the Settings screen are saved back to the same file; comments in that file are not preserved on save.
 
 ```toml
 [ui]
@@ -961,7 +961,7 @@ max_ingest_bytes = 20971520
 | `agent.max_context_bytes` | `204800` | Largest context pack sent with a question |
 | `agent.history_turns` | `4` | Earlier turns of the same thread included with a follow-up |
 | `agent.program` | unset | When set, this inline profile replaces `active` |
-| `network.user_agent` | `os-int/<version> (+repo)` | HTTP User-Agent |
+| `network.user_agent` | `bastion/<version> (+repo)` | HTTP User-Agent |
 | `network.request_timeout_seconds` | `20` | HTTP request timeout |
 | `network.connect_timeout_seconds` | `10` | HTTP connect timeout |
 | `network.max_body_bytes` | `5242880` | Bytes kept from one HTTP body |
@@ -976,7 +976,7 @@ max_ingest_bytes = 20971520
 | `collectors.repository_history_depth` | `200` | Commits inspected for a repository |
 | `collectors.max_subdomains` | `80` | Hostnames promoted during subdomain expansion |
 | `collectors.max_username_profiles` | `8` | Public profile URL checks in the username pack |
-| `collectors.max_ingest_bytes` | `20971520` | Largest STIX / MISP / CSV / batch file `os-int ingest` will read (20 MiB) |
+| `collectors.max_ingest_bytes` | `20971520` | Largest STIX / MISP / CSV / batch file `bastion ingest` will read (20 MiB) |
 | `collectors.geo_db_path` | unset | Optional local JSON or MMDB for IP coordinates. Missing files degrade; no network |
 | `collectors.external` | empty | Sidecars that print Evidence Batch JSON. See [connectors.md](connectors.md) |
 | `collectors.api` | empty | Optional URLScan / OTX wrappers. Off until enabled |
@@ -984,7 +984,7 @@ max_ingest_bytes = 20971520
 | `tools.custom` | empty | Extra passive programs. See [External tools](#external-tools) |
 | `identity.user_id` | `$USER` / `$USERNAME` / `local` | Actor written on audit rows |
 | `identity.machine_name` | hostname / `unknown` | Machine written on audit rows |
-| `api.bind` | `127.0.0.1:8743` | `os-int serve` listen address |
+| `api.bind` | `127.0.0.1:8743` | `bastion serve` listen address |
 | `api.token` | empty | Bearer token; empty mints an ephemeral token at serve time |
 
 Agent profile keys under `[agents.<id>]` or the inline `[agent]` profile:
@@ -1000,7 +1000,7 @@ Agent profile keys under `[agents.<id>]` or the inline `[agent]` profile:
 | `timeout_seconds` | Overrides the global agent timeout for this profile |
 | `env` | Extra environment variables for the process |
 
-os-int logs a warning at startup for an unknown theme, a timeout of `0`, or a custom tool missing `name` or `program`.
+bastion logs a warning at startup for an unknown theme, a timeout of `0`, or a custom tool missing `name` or `program`.
 
 ## Keyboard
 
@@ -1052,7 +1052,7 @@ Inside a text field, letters insert text. They are not treated as commands until
 
 ### Embedded UI keyboard chords
 
-In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to jump workbenches. A subtle `g …` pill appears in the top bar while the chord is pending. Press `?` (Shift+/) for the full cheatsheet; `Esc` closes the cheatsheet or clears a pending chord. Chords never fire while focus is inside an `<input>`, `<textarea>`, `<select>`, or `contenteditable`, and they ignore `Cmd` / `Ctrl` / `Alt` (except `⌘K` / `Ctrl+K` for the command palette).
+In the Gotham SPA (`bastion ui`), press `g` then a second key within **1.2s** to jump workbenches. A subtle `g …` pill appears in the top bar while the chord is pending. Press `?` (Shift+/) for the full cheatsheet; `Esc` closes the cheatsheet or clears a pending chord. Chords never fire while focus is inside an `<input>`, `<textarea>`, `<select>`, or `contenteditable`, and they ignore `Cmd` / `Ctrl` / `Alt` (except `⌘K` / `Ctrl+K` for the command palette).
 
 | Chord | Destination |
 | --- | --- |
@@ -1109,10 +1109,10 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 
 | What you see | What to do |
 | --- | --- |
-| `os-int: command not found` | `cargo install --path .` puts the binary in `~/.cargo/bin`. Add that directory to `PATH`, or run `~/.cargo/bin/os-int`. |
-| The welcome screen says Claude Code or Codex is missing | Collection still works. Install the CLI, or set `[agent] active` to a program that is on `PATH`. Confirm with `os-int doctor`. |
+| `bastion: command not found` | `cargo install --path .` puts the binary in `~/.cargo/bin`. Add that directory to `PATH`, or run `~/.cargo/bin/bastion`. |
+| The welcome screen says Claude Code or Codex is missing | Collection still works. Install the CLI, or set `[agent] active` to a program that is on `PATH`. Confirm with `bastion doctor`. |
 | `doctor` exits with an error | A check landed in `warn`, usually the database integrity check. The path is in the doctor output. Missing optional programs are reported as `missing` and do not by themselves fail doctor. |
-| You cannot find the database or logs | `os-int config` prints every resolved path. |
+| You cannot find the database or logs | `bastion config` prints every resolved path. |
 | A collector fails for one target and the others succeed | Open Jobs, or re-run with `--collector`. The log file has the underlying error. Pass `--debug` and try again. |
 | HTTP collection stops on a redirect to a private address | That refusal is intentional. Set `network.allow_private_redirects = true` only when you mean to follow that redirect. |
 | `unknown collector` | Use `dns`, `rdap`, `http`, `tls`, `ct`, `ip`, `repository`, `file`, `email`, `username`, `subdomain`, or a configured external id. |
@@ -1121,15 +1121,15 @@ In the Gotham SPA (`os-int ui`), press `g` then a second key within **1.2s** to 
 | A custom tool never runs | Palette **Show Tools**. Passive tools are listed as passive. Active tools show `⊘` (ASCII `no`) and `refused:` with the reason. There is no enable toggle. Typical causes: the program is not on `PATH`, `accepts` lists no known target kind, the argument template is invalid, or `activity` is `active`. |
 | The interface looks cramped | Widen the terminal. The Inspector is a side pane at 110 columns or more, and a bottom drawer below that. The minimum size is 80×24. |
 
-Logs are daily files under the data directory. Redact anything sensitive before you attach a log to a bug report. The [bug report template](../.github/ISSUE_TEMPLATE/bug_report.md) asks for `os-int doctor` output.
+Logs are daily files under the data directory. Redact anything sensitive before you attach a log to a bug report. The [bug report template](../.github/ISSUE_TEMPLATE/bug_report.md) asks for `bastion doctor` output.
 
 ## Using it responsibly
 
-os-int stores data on the machine that runs it. Built-in collectors fetch public records you ask for. Subprocesses are started with an explicit argument list, a timeout, a bounded output buffer, and a process-group kill on cancel. They are not started through a shell.
+Bastion stores data on the machine that runs it. Built-in collectors fetch public records you ask for. Subprocesses are started with an explicit argument list, a timeout, a bounded output buffer, and a process-group kill on cancel. They are not started through a shell.
 
-Do not use os-int to access systems you are not authorized to investigate, to harass people, or to collect personal data without a lawful basis. You are responsible for the law, the terms of service, and the organizational rules that apply to your work.
+Do not use Bastion to access systems you are not authorized to investigate, to harass people, or to collect personal data without a lawful basis. You are responsible for the law, the terms of service, and the organizational rules that apply to your work.
 
-To report a vulnerability in os-int itself, follow [SECURITY.md](../SECURITY.md). Please use a private report rather than a public issue.
+To report a vulnerability in Bastion itself, follow [SECURITY.md](../SECURITY.md). Please use a private report rather than a public issue.
 
 ## See also
 

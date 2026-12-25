@@ -1,4 +1,4 @@
- os-int ▸ acme-phish ▸ Review  unmarked                                                          ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
+ Bastion ▸ acme-phish ▸ Review  unmarked                                                         ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
  Rail         │▌AI PROPOSES ONLY                                                               │ Inspector · Will write
  1 Case        nothing is written until you accept                                              + Finding  ◆ AI
  2 Entities    X-1 Q-1 · codex                                                                    mail.acme-login.com uses the same MX

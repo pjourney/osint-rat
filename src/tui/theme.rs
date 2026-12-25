@@ -235,7 +235,10 @@ impl TerminalEnv {
 /// Presence-based like `NO_COLOR`: unset is off; empty/`1`/`yes`/`on`/`true` (and any other
 /// value) is on. Explicit false-y values (`0`, `false`, `no`, `off`, `n`) are off.
 pub fn env_os_int_plain() -> bool {
-    is_os_int_plain(std::env::var_os("OS_INT_PLAIN"))
+    is_os_int_plain(crate::paths::first_env_os(&[
+        "BASTION_PLAIN",
+        "OS_INT_PLAIN",
+    ]))
 }
 
 pub fn is_os_int_plain(value: Option<impl AsRef<std::ffi::OsStr>>) -> bool {

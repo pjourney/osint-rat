@@ -1,12 +1,12 @@
-# os-int web UI
+# Bastion web UI
 
-Gotham-grade analytical SPA for `os-int` (Vite + React 19 + TypeScript + Tailwind).
+Gotham-grade analytical SPA for Bastion, formerly `os-int` (Vite + React 19 + TypeScript + Tailwind).
 
 ## Develop
 
 ```bash
-# Terminal A — API + embedded UI (or `os-int serve`)
-cargo run -- ui --bind 127.0.0.1:8787 --no-open
+# Terminal A — API + embedded UI (or `bastion serve`)
+cargo run --bin bastion -- ui --bind 127.0.0.1:8787 --no-open
 
 # Terminal B — Vite with proxy to the API
 npm ci
@@ -21,4 +21,4 @@ npm test
 npm run build
 ```
 
-`npm run build` writes `dist/`, which `rust-embed` packages into the `os-int` binary. CI builds the frontend before `cargo test`.
+`npm run build` writes `dist/`, which `rust-embed` packages into the `bastion` binary (`os-int` remains a compatibility alias). CI builds the frontend before `cargo test`.

@@ -1,6 +1,6 @@
-# Contributing to os-int
+# Contributing to Bastion
 
-Thanks for considering a contribution. os-int is a terminal workbench for public-information investigations. Changes should leave that workbench maintainable: small modules, provenance intact, and collected text treated as data.
+Thanks for considering a contribution. Bastion (formerly `os-int`) is a terminal workbench for public-information investigations. The primary CLI binary is `bastion`; `os-int` remains a compatibility alias. Changes should leave that workbench maintainable: small modules, provenance intact, and collected text treated as data.
 
 ## Before you start
 
@@ -52,9 +52,9 @@ To publish an external collector or playbook, copy [`examples/community/`](examp
 | An object type, property, or link verb | `src/model/ontology.rs` and [docs/ontology.md](docs/ontology.md) |
 | A passive collector or diagnostic | `src/collectors/` |
 | File ingest (STIX, MISP, CSV, batch) | `src/ingest/` and [docs/connectors.md](docs/connectors.md) |
-| STIX / GraphML / CSV / HTML export | `src/export/`, `src/ingest/stix_export.rs`, `os-int export --format stix\|graphml\|csv\|html` |
-| Localhost HTTP API | `src/api/`, `os-int serve`, [docs/api.md](docs/api.md) |
-| Embedded web UI | `web/`, `src/ui.rs`, `os-int ui` / `os-int serve` |
+| STIX / GraphML / CSV / HTML export | `src/export/`, `src/ingest/stix_export.rs`, `bastion export --format stix\|graphml\|csv\|html` |
+| Localhost HTTP API | `src/api/`, `bastion serve`, [docs/api.md](docs/api.md) |
+| Embedded web UI | `web/`, `src/ui.rs`, `bastion ui` / `bastion serve` |
 | Incremental UI store / scale benches | `src/model/workspace.rs`, `src/storage/delta.rs`, [docs/scale.md](docs/scale.md) |
 | A playbook or watch set | YAML under `playbooks/`, code in `src/playbook/`, [docs/playbooks.md](docs/playbooks.md) |
 | An external sidecar | `[[collectors.external]]` emitting Evidence Batch JSON; example under `examples/connectors/` |
@@ -99,7 +99,7 @@ Add tests next to the code they cover:
 | Report rendering | Provenance labels and source ids survive into the document. |
 | Config | Partial files still fill defaults (`src/config.rs`). |
 
-Live collectors can be exercised with `os-int collect`. CI must not depend on the public internet.
+Live collectors can be exercised with `bastion collect`. CI must not depend on the public internet.
 
 ## Pull requests
 
