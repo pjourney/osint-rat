@@ -43,7 +43,7 @@ impl ExternalCollector {
         }
         if Activity::parse(&config.activity) == Activity::Active {
             return Err(format!(
-                "external collector {id} is marked active; os-int only runs passive observation"
+                "external collector {id} is marked active; Bastion only runs passive observation"
             ));
         }
         let dummy: Vec<String> = config
@@ -141,7 +141,7 @@ async fn collect(
 ) -> CollectResult {
     if collector.activity == Activity::Active {
         return Err(format!(
-            "{} is marked active. os-int only runs passive observation",
+            "{} is marked active. Bastion only runs passive observation",
             collector.id
         ));
     }

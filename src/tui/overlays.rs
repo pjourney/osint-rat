@@ -350,7 +350,7 @@ fn oql_bar(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     );
     let saved_focused = app.intel.oql.focus == OqlFocus::Saved;
     let saved_items: Vec<String> = if app.intel.oql.saved.is_empty() {
-        vec!["(no saved views — os-int view save …)".into()]
+        vec!["(no saved views — bastion view save …)".into()]
     } else {
         app.intel
             .oql

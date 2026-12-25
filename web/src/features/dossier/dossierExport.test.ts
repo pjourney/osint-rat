@@ -129,6 +129,8 @@ describe("composed exports", () => {
     expect(html).not.toContain("cdn.");
     expect(html).not.toContain("<script src");
     expect(html).not.toContain("onclick=");
+    expect(html).toContain("Bastion dossier");
+    expect(html).not.toContain("os-int dossier");
   });
 
   it("repeated renders are byte-identical", () => {

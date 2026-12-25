@@ -1,4 +1,4 @@
-//! `os-int` binary entry point.
+//! `bastion` binary entry point (`os-int` remains a compatibility alias).
 
 #[tokio::main]
 async fn main() {

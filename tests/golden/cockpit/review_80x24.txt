@@ -1,4 +1,4 @@
- os-int ▸ acme-phish ▸ Review  unm…  ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
+ Bastion ▸ acme-phish ▸ Review  un…  ◆ 1 to review  ✓ jobs  agent ◇ Claude Code
  Rail         │▌AI PROPOSES ONLY
  1 Case        nothing is written until you accept
  2 Entities    X-1 Q-1 · codex

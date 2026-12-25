@@ -382,7 +382,7 @@ impl Default for ToolDefinitionConfig {
 }
 
 /// The commented configuration file written on first launch.
-pub const DEFAULT_CONFIG_TOML: &str = r#"# os-int configuration
+pub const DEFAULT_CONFIG_TOML: &str = r#"# Bastion configuration
 # Every setting is optional; delete a line to fall back to the built-in default.
 # Full reference: https://github.com/pjourney/osint-rat/blob/main/docs/guide.md#configuration
 
@@ -417,7 +417,7 @@ history_turns = 4
 # Inline profile (overrides `active` when `program` is set). Placeholders are substituted
 # inside individual arguments; nothing is ever passed through a shell.
 #   {prompt}       full prompt text          {prompt_file}  path to a file with the prompt
-#   {instructions} os-int system instructions {question}    the analyst's question only
+#   {instructions} Bastion system instructions {question}    the analyst's question only
 #   {workdir}      agent working directory
 # name = "Claude Code"
 # program = "claude"
@@ -506,7 +506,7 @@ max_ingest_bytes = 20971520
 # Machine name written on audit rows (defaults to the hostname).
 # machine_name = "workstation"
 
-# Local ontology HTTP API. os-int serve binds 127.0.0.1 by default.
+# Local ontology HTTP API. bastion serve binds 127.0.0.1 by default.
 # [api]
 # bind = "127.0.0.1:8743"
 # token = ""
@@ -592,7 +592,7 @@ impl Config {
     pub fn save(&self, path: &Path) -> Result<()> {
         let body = toml::to_string_pretty(self).wrap_err("could not serialize configuration")?;
         let text = format!(
-            "# os-int configuration (saved from the Settings screen)\n# See docs/guide.md#configuration for all options.\n\n{body}"
+            "# Bastion configuration (saved from the Settings screen)\n# See docs/guide.md#configuration for all options.\n\n{body}"
         );
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)

@@ -212,7 +212,7 @@ export function ReleaseTab({
             style={{ borderColor: "var(--border)", background: "var(--bg-1)" }}
             data-testid="custody-note"
           >
-            Ed25519 release signing (`os-int release keygen|sign|verify`) remains
+            Ed25519 release signing (`bastion release keygen|sign|verify`) remains
             CLI-only. This studio verifies the hash-chained audit log and exports
             under a marking ceiling; signed attestations are recorded as{" "}
             <span className="mono">release_signed</span> audit events when produced

@@ -397,7 +397,7 @@ fn draw_header(frame: &mut Frame, area: ratatui::layout::Rect, app: &App, theme:
     };
     let crumb = if theme.glyphs.ascii { ">" } else { "▸" };
     let title = format!(
-        " os-int {crumb} {investigation} {crumb} {}  {marking}",
+        " Bastion {crumb} {investigation} {crumb} {}  {marking}",
         app.view.title()
     );
     let right = format!(" {review_bit}  {jobs_bit}  {agent} ");
@@ -599,9 +599,9 @@ mod tests {
             })
             .expect("draw");
         let text = visible_text(&terminal);
-        assert!(text.contains("os-int"), "{text}");
+        assert!(text.contains("Bastion"), "{text}");
         assert!(text.contains("café"), "{text}");
-        let title = " os-int ─ Investigation: café  [TLP:AMBER] ";
+        let title = " Bastion ─ Investigation: café  [TLP:AMBER] ";
         assert!(title.len() > UnicodeWidthStr::width(title));
         assert_eq!(truncate_width("hello", 0, false), "");
     }
@@ -1902,6 +1902,7 @@ mod tests {
                         assert!(
                             screen.contains("Welcome")
                                 || screen.contains("New investigation")
+                                || screen.contains("Bastion")
                                 || screen.contains("os-int"),
                             "{theme} {color} {motion} {width}x{height} missing Welcome\n{screen}"
                         );

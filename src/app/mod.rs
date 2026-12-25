@@ -1268,7 +1268,7 @@ impl App {
             let reason = entry
                 .problem
                 .clone()
-                .unwrap_or_else(|| "os-int observes public information only".into());
+                .unwrap_or_else(|| "Bastion observes public information only".into());
             let mark = if self.config.ui.ascii { "no" } else { "⊘" };
             self.set_error(format!(
                 "{mark} {name}  {}  refused: {reason}",
@@ -4119,7 +4119,7 @@ impl App {
         }
         if entry.definition.activity == Activity::Active {
             self.set_error(format!(
-                "{} is an active probe. os-int only runs passive observation and diagnostic tools.",
+                "{} is an active probe. Bastion only runs passive observation and diagnostic tools.",
                 entry.definition.name
             ));
             return Ok(());

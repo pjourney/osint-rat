@@ -205,12 +205,12 @@ pub async fn serve(store: Store, options: ServeOptions) -> Result<()> {
         .wrap_err("could not read bound address")?;
     let url = format!("http://{bound}");
     if options.ui_mode {
-        eprintln!("os-int UI listening on {url}");
+        eprintln!("Bastion UI listening on {url}");
         if let Some(case) = options.default_case.as_deref() {
             eprintln!("Active case: {case}");
         }
     } else {
-        eprintln!("os-int API listening on {url}");
+        eprintln!("Bastion API listening on {url}");
     }
     if options.ephemeral_token {
         eprintln!("Authorization: Bearer {}", options.token);
@@ -9609,7 +9609,10 @@ mod tests {
         assert_eq!(frame, "DENY");
         let body = response.text().await.expect("body");
         assert!(
-            body.contains("<html") || body.contains("<!doctype html") || body.contains("os-int")
+            body.contains("<html")
+                || body.contains("<!doctype html")
+                || body.contains("Bastion")
+                || body.contains("os-int")
         );
     }
 

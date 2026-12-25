@@ -368,7 +368,7 @@ impl Store {
     pub fn require_investigation(&self, query: &str) -> Result<Investigation> {
         self.find_investigation(query)?.ok_or_else(|| {
             eyre!(
-                "no investigation named {query:?}; run `os-int list` to see existing investigations"
+                "no investigation named {query:?}; run `bastion list` to see existing investigations"
             )
         })
     }

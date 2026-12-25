@@ -137,6 +137,11 @@ async fn spa_or_asset(uri: Uri) -> Response {
     {
         return not_found();
     }
+    if path == "favicon.ico"
+        && let Some(file) = UiAssets::get("favicon.svg")
+    {
+        return embedded_file("favicon.svg", file.data.as_ref(), false);
+    }
     if let Some(file) = UiAssets::get(path) {
         return embedded_file(path, file.data.as_ref(), hashed_asset(path));
     }
@@ -153,7 +158,7 @@ fn serve_index() -> Response {
         None => (
             StatusCode::SERVICE_UNAVAILABLE,
             [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
-            "os-int UI assets missing; run `cd web && npm run build`",
+            "Bastion UI assets missing; run `cd web && npm run build`",
         )
             .into_response(),
     }

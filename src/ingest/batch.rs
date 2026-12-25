@@ -41,7 +41,7 @@ pub fn parse_batch_json(bytes: &[u8], origin: &str) -> Result<IngestReport, Inge
         }
         if format == "os-int-investigation" {
             return Err(IngestError::new(
-                "this file is an investigation archive; use `os-int import` instead of ingest",
+                "this file is an investigation archive; use `bastion import` instead of ingest",
             ));
         }
     }

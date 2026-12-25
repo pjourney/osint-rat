@@ -980,7 +980,7 @@ fn context_ids(view: View) -> &'static [&'static str] {
 /// Help overlay body. Generated from [`COMMANDS`] so it cannot drift from the keymap.
 pub fn help_text(ascii: bool) -> String {
     let mut lines = vec![
-        "os-int keyboard shortcuts".into(),
+        "Bastion keyboard shortcuts".into(),
         String::new(),
         "Keys below are generated from the command registry.".into(),
         String::new(),
@@ -1022,7 +1022,7 @@ pub fn help_text(ascii: bool) -> String {
         lines.push("ASCII (`ui.ascii`): C  X  A  *".into());
     }
     lines.push(String::new());
-    lines.push("os-int observes public information. Active tools are refused.".into());
+    lines.push("Bastion observes public information. Active tools are refused.".into());
     lines.join("\n")
 }
 

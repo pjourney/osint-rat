@@ -1,15 +1,15 @@
 # Ontology HTTP API
 
-`os-int serve` and `os-int ui` expose a **localhost** ontology bus: read Object View / Search Around / suggestions, propose Actions, and accept **explicit** analyst writes (watches/alerts, schema, human-confirmed merge / not-same). Proposals stay pending until an analyst accepts them. The API never silently auto-merges identities or runs collectors. Both commands also serve the embedded SPA at `/` with a strict Content-Security-Policy (no external CDNs).
+Bastion (formerly `os-int`) exposes a **localhost** ontology bus through `bastion serve` and `bastion ui` (`os-int` remains a compatibility alias): read Object View / Search Around / suggestions, propose Actions, and accept **explicit** analyst writes (watches/alerts, schema, human-confirmed merge / not-same). Proposals stay pending until an analyst accepts them. The API never silently auto-merges identities or runs collectors. Both commands also serve the embedded SPA at `/` with a strict Content-Security-Policy (no external CDNs).
 
 Bind defaults to **`127.0.0.1:8743`** for `serve` and **`127.0.0.1:8787`** for `ui`. Unauthorized requests to data routes return **401**.
 
 ## Start
 
 ```bash
-os-int serve
-os-int serve --bind 127.0.0.1:8743 --token "$OS_INT_API_TOKEN"
-os-int ui --case "Example Corp" --no-open
+bastion serve
+bastion serve --bind 127.0.0.1:8743 --token "$OS_INT_API_TOKEN"
+bastion ui --case "Example Corp" --no-open
 # Non-loopback binds are refused unless you pass --allow-non-loopback.
 ```
 
@@ -22,7 +22,7 @@ bind = "127.0.0.1:8743"
 token = ""
 ```
 
-`--token` and `OS_INT_API_TOKEN` override `[api].token`. Send `Authorization: Bearer <token>` or `X-Osint-Token: <token>`.
+`--token`, `BASTION_API_TOKEN`, and `OS_INT_API_TOKEN` override `[api].token`. Send `Authorization: Bearer <token>` or `X-Osint-Token: <token>`.
 
 `GET /health` and `GET /openapi.json` do not require a token. Every `/v1/…` route does.
 
@@ -192,42 +192,42 @@ A `reader` on a shared-data-dir case receives **403** on POST.
 ## Scriptable CLI (same helpers)
 
 ```bash
-os-int oql 'kind = domain' --case CASE
-os-int view save domains --query 'kind = domain' --case CASE
-os-int view run domains --case CASE --json
-os-int schema set CASE --file schema.json
-os-int schema validate CASE --json --strict-exit
-os-int pivot lookup example.com --kind domain --max-marking tlp:green --json
-os-int pivot overlaps --case CASE --min-cases 2 --json
-os-int objects CASE
-os-int get CASE E-1
-os-int entity assertions CASE E-1
-os-int entity assertions CASE E-1 --history --json
-os-int entity conflicts CASE E-1
-os-int search-around CASE E-1 --hops 2 --as-of 2024-06-01T00:00:00Z
-os-int graph path CASE E-1 E-2 --as-of 2024-06-01T00:00:00Z
-os-int graph diff CASE --from 2024-01-01T00:00:00Z --to 2024-12-31T00:00:00Z --json
-os-int diff CASE --collector dns --latest --json
-os-int diff CASE --from 2024-01-01T00:00:00Z --to 2024-12-31T00:00:00Z --markdown
-os-int diff CASE --base-source S-1 --head-source S-2 --max-marking tlp:green
-os-int graph link CASE E-1 resolves_to E-2 --valid-from 2024-01-01T00:00:00Z --valid-to 2024-06-01T00:00:00Z
-os-int search CASE "example.com" --kind entity --limit 20
-os-int graph path CASE E-1 E-2
-os-int graph common CASE E-1 E-2
-os-int graph components CASE
-os-int graph bridges CASE
-os-int resolve suggest CASE
-os-int resolve suggest CASE --json
-os-int resolve propose CASE E-1 E-4 --reason "same host"
-os-int resolve merge CASE E-1 E-4 --dry-run   # preview conflicts; no write
-os-int resolve merge CASE E-1 E-4             # analyst action (also POST /resolutions/merge)
-os-int resolve merges CASE                   # merge ledger (also GET /resolutions/merges)
-os-int resolve unmerge CASE <merge-uuid>     # safe unmerge (also POST /resolutions/unmerge)
-os-int resolve reject CASE E-1 E-4 --reason "not the same host"
-os-int export CASE --format stix -o bundle.json
-os-int export CASE --format graphml --max-marking tlp-green -o case.graphml
-os-int export CASE --format csv -o ./case-csv
-os-int export CASE --format html --as-of 2024-06-01T00:00:00Z -o briefing.html
+bastion oql 'kind = domain' --case CASE
+bastion view save domains --query 'kind = domain' --case CASE
+bastion view run domains --case CASE --json
+bastion schema set CASE --file schema.json
+bastion schema validate CASE --json --strict-exit
+bastion pivot lookup example.com --kind domain --max-marking tlp:green --json
+bastion pivot overlaps --case CASE --min-cases 2 --json
+bastion objects CASE
+bastion get CASE E-1
+bastion entity assertions CASE E-1
+bastion entity assertions CASE E-1 --history --json
+bastion entity conflicts CASE E-1
+bastion search-around CASE E-1 --hops 2 --as-of 2024-06-01T00:00:00Z
+bastion graph path CASE E-1 E-2 --as-of 2024-06-01T00:00:00Z
+bastion graph diff CASE --from 2024-01-01T00:00:00Z --to 2024-12-31T00:00:00Z --json
+bastion diff CASE --collector dns --latest --json
+bastion diff CASE --from 2024-01-01T00:00:00Z --to 2024-12-31T00:00:00Z --markdown
+bastion diff CASE --base-source S-1 --head-source S-2 --max-marking tlp:green
+bastion graph link CASE E-1 resolves_to E-2 --valid-from 2024-01-01T00:00:00Z --valid-to 2024-06-01T00:00:00Z
+bastion search CASE "example.com" --kind entity --limit 20
+bastion graph path CASE E-1 E-2
+bastion graph common CASE E-1 E-2
+bastion graph components CASE
+bastion graph bridges CASE
+bastion resolve suggest CASE
+bastion resolve suggest CASE --json
+bastion resolve propose CASE E-1 E-4 --reason "same host"
+bastion resolve merge CASE E-1 E-4 --dry-run   # preview conflicts; no write
+bastion resolve merge CASE E-1 E-4             # analyst action (also POST /resolutions/merge)
+bastion resolve merges CASE                   # merge ledger (also GET /resolutions/merges)
+bastion resolve unmerge CASE <merge-uuid>     # safe unmerge (also POST /resolutions/unmerge)
+bastion resolve reject CASE E-1 E-4 --reason "not the same host"
+bastion export CASE --format stix -o bundle.json
+bastion export CASE --format graphml --max-marking tlp-green -o case.graphml
+bastion export CASE --format csv -o ./case-csv
+bastion export CASE --format html --as-of 2024-06-01T00:00:00Z -o briefing.html
 ```
 
 `GET /v1/investigations/{id}/search` returns `{ query, match_query, hits, next_cursor }`. Each hit has `kind`, `item_id`, `seq`, `short_ref`, `title`, `snippet`, and `rank` (BM25; lower is better). The query string is sanitized before `MATCH` so domains, emails, IPs, quotes, and FTS operators never produce a syntax error. Empty queries return zero hits. Pagination is stable: pass `next_cursor` as `cursor` for the next page.

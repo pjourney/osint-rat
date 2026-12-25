@@ -25,11 +25,8 @@ pub fn welcome(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let columns =
         Layout::horizontal([Constraint::Percentage(55), Constraint::Percentage(45)]).split(area);
     let mut lines = vec![
-        Line::from(Span::styled("os-int", theme.title)),
-        Line::from(Span::styled(
-            "Open Source Intelligence Workbench",
-            theme.header,
-        )),
+        Line::from(Span::styled("Bastion", theme.title)),
+        Line::from(Span::styled("Ontology Workbench", theme.header)),
         Line::from(""),
         Line::from("Create a case, collect public evidence, accept AI in Review,"),
         Line::from("then export. AI only proposes. Every fact shows its source."),
@@ -1828,7 +1825,7 @@ fn tools(frame: &mut Frame, area: Rect, app: &App, theme: &Theme, focused: bool)
                 entry
                     .problem
                     .as_deref()
-                    .unwrap_or("os-int observes public information only")
+                    .unwrap_or("Bastion observes public information only")
             )
         } else if entry.is_available() {
             "passive".into()

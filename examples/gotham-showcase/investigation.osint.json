@@ -27,7 +27,7 @@
         "kind": "domain",
         "target": "northbridge.example",
         "description": "RFC 2606 documentation domain for the Gotham showcase.",
-        "notes": "Import then open os-int ui — every workbench should populate immediately.",
+        "notes": "Import then open bastion ui — every workbench should populate immediately.",
         "entity_id": "a1b2c3d4-e5f6-4abc-8000-00000000001f",
         "created_at": "2024-09-10T08:00:00Z",
         "updated_at": "2024-09-20T18:00:00Z"

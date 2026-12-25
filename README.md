@@ -1,6 +1,6 @@
-# os-int
+# Bastion
 
-**A local-first investigation ontology workbench for OSINT and cyber cases.**
+**Bastion — Ontology Workbench.** A local-first investigation ontology workbench for OSINT and cyber cases (formerly `os-int`).
 
 Fuse public sources into objects and links, resolve identities, Search Around the graph, run playbooks, and keep humans in control of every Action (including AI). Collectors are plugins. The graph and the resolution engine are the product.
 
@@ -13,7 +13,7 @@ Fuse public sources into objects and links, resolve identities, Search Around th
 ![Search Around](docs/images/search-around.svg)
 
 ```text
-┌ os-int ▸ Example Corp ▸ Case   TLP:CLEAR            ◆ 0 to review  agent ● ──┐
+┌ Bastion ▸ Example Corp ▸ Case   TLP:CLEAR            ◆ 0 to review  agent ● ──┐
 │ Rail         │ Board                              │ Inspector              │
 │ 1 Case       │ TARGETS                            │ Props  Sources  Notes  │
 │ 2 Entities   │ DOM example.com          ● 3       │ DOM example.com        │
@@ -32,7 +32,7 @@ Fuse public sources into objects and links, resolve identities, Search Around th
 | --- | --- |
 | **New here** | [Install](#install), then [import the demo](#import-the-demo-case-first) |
 | **Day to day** | [How a case is organized](#how-a-case-is-organized), [keyboard](#keyboard), [command line](#command-line) |
-| **Going further** | [Vision](VISION.md) · [Roadmap](PHASED_ROADMAP.md) · [User guide](docs/guide.md) · [Install](docs/install.md) · [Examples](docs/examples.md) · [FAQ](docs/faq.md) · [Plugins](docs/plugins.md) · [Connectors](docs/connectors.md) · [Playbooks](docs/playbooks.md) · [Metrics](docs/metrics.md) · [Collaboration](docs/collaboration.md) · [HTTP API](docs/api.md) · [Scale](docs/scale.md) · [Ontology exchange](docs/ontology-exchange.md) · Web UI (`os-int ui`) |
+| **Going further** | [Vision](VISION.md) · [Roadmap](PHASED_ROADMAP.md) · [User guide](docs/guide.md) · [Install](docs/install.md) · [Examples](docs/examples.md) · [FAQ](docs/faq.md) · [Plugins](docs/plugins.md) · [Connectors](docs/connectors.md) · [Playbooks](docs/playbooks.md) · [Metrics](docs/metrics.md) · [Collaboration](docs/collaboration.md) · [HTTP API](docs/api.md) · [Scale](docs/scale.md) · [Ontology exchange](docs/ontology-exchange.md) · Web UI (`bastion ui`) |
 | **Contributing** | [Architecture](docs/ARCHITECTURE.md) · [Ontology](docs/ontology.md) · [Database tables](docs/schema.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) |
 
 ---
@@ -66,7 +66,7 @@ The [Boundaries](#boundaries) section is the operational rule for what built-in 
 
 ## Boundaries
 
-os-int is an observation, monitoring, and diagnostic notebook for public information.
+Bastion is an observation, monitoring, and diagnostic notebook for public information.
 
 Built-in collectors perform ordinary DNS queries, RDAP lookups, a single HTTP(S) fetch of a URL you specify, a TLS handshake, a query to the public [crt.sh](https://crt.sh) certificate transparency search, inspection of public git metadata, inspection of a local file you point at, public profile URL checks, and passive subdomain expansion. Diagnostics describe what a name publishes. A gap is stored as a collected finding and cleared when a later collection shows the record is in place.
 
@@ -94,19 +94,19 @@ From source (Rust **1.89+**, edition 2024; SQLite is bundled):
 cargo install --git https://github.com/pjourney/osint-rat
 ```
 
-The binary is named `os-int`. Check the install:
+The primary binary is named `bastion`. `os-int` remains a compatibility alias. Check the install:
 
 ```bash
-os-int --version
-os-int doctor
-os-int config
+bastion --version
+bastion doctor
+bastion config
 ```
 
 `doctor` reports the database, the config file, and whether common programs (`claude`, `codex`, `dig`, `whois`, `git`, `gh`, `exiftool`, `curl`, `openssl`, `subfinder`, `amass`) are on `PATH`. Missing programs are optional. A database warning makes `doctor` exit non-zero, which is useful in bug reports.
 
 ### Where your files live
 
-The first launch writes a commented `config.toml` and a SQLite database. Override either location with `--config`, `--data-dir`, `OS_INT_CONFIG`, or `OS_INT_DATA_DIR`.
+The first launch writes a commented `config.toml` and a SQLite database. Override either location with `--config`, `--data-dir`, `BASTION_CONFIG` / `OS_INT_CONFIG`, or `BASTION_DATA_DIR` / `OS_INT_DATA_DIR`. Default directories stay under `os-int` so existing cases are not orphaned; if a `bastion` platform directory already exists, that directory is preferred.
 
 | Platform | Config | Data |
 | --- | --- | --- |
@@ -124,7 +124,7 @@ The archive at [`examples/demo-case/`](examples/demo-case/) is a documentation-r
 git clone https://github.com/pjourney/osint-rat.git
 cd osint-rat
 mkdir -p /tmp/os-int-demo
-alias os-int-demo='os-int --data-dir /tmp/os-int-demo --config /tmp/os-int-demo/config.toml'
+alias os-int-demo='bastion --data-dir /tmp/os-int-demo --config /tmp/os-int-demo/config.toml'
 os-int-demo import examples/demo-case
 os-int-demo open "Example Corp"
 ```
@@ -139,7 +139,7 @@ Then, without reading ARCHITECTURE:
 
 Shell equivalent: `os-int-demo search-around "Example Corp" E-1 --hops 2`.
 
-To collect a live case instead, press `n` on the welcome screen, add a domain page, and press `c` (or `os-int collect domain example.com --investigation "Example Corp"`). `collect` creates the investigation and the page when they do not already exist.
+To collect a live case instead, press `n` on the welcome screen, add a domain page, and press `c` (or `bastion collect domain example.com --investigation "Example Corp"`). `collect` creates the investigation and the page when they do not already exist.
 
 ## Success metrics
 
@@ -216,32 +216,32 @@ The full palette (new page, one collector, add a finding, generate a report, and
 Global flags work with every command: `--config <file>`, `--data-dir <dir>`, and `--debug` (debug-level file logs).
 
 ```text
-os-int                                      # open the workbench
-os-int new "Example Corp" -d "Public site"
-os-int open "Example Corp"                  # name, UUID, or unique prefix
-os-int list
-os-int collect domain example.com --investigation "Example Corp"
-os-int collect example.com --collector dns  # kind is guessed from the value
-os-int collect ip 192.0.2.15
-os-int collect email alice@example.com --collector email
-os-int ingest ./bundle.json --format stix --investigation "Example Corp"
-os-int playbook run domain-infra --investigation "Example Corp" --target example.com
-os-int watch playbook --playbook domain-infra --investigation "Example Corp" --dry-run
-os-int report "Example Corp" --format markdown -o ./example.md
-os-int export "Example Corp" -o ./export
-os-int export "Example Corp" --format stix -o ./bundle.json
-os-int get "Example Corp" E-1
-os-int search-around "Example Corp" E-1 --hops 2
-os-int serve --token "$OS_INT_API_TOKEN"
-os-int ui --case "Example Corp"             # embedded Gotham-grade web UI (loopback)
-os-int import examples/demo-case            # first-run fixture (Graph + Search Around)
-os-int import ./export --rename             # --rename only if the id already exists
-os-int marking set "Example Corp" TLP:AMBER
-os-int team add "Example Corp" bob --role analyst
-os-int audit "Example Corp"
-os-int doctor
-os-int config
-os-int theme preview --all                  # cockpit palettes, no TUI
+bastion                                      # open the workbench
+bastion new "Example Corp" -d "Public site"
+bastion open "Example Corp"                  # name, UUID, or unique prefix
+bastion list
+bastion collect domain example.com --investigation "Example Corp"
+bastion collect example.com --collector dns  # kind is guessed from the value
+bastion collect ip 192.0.2.15
+bastion collect email alice@example.com --collector email
+bastion ingest ./bundle.json --format stix --investigation "Example Corp"
+bastion playbook run domain-infra --investigation "Example Corp" --target example.com
+bastion watch playbook --playbook domain-infra --investigation "Example Corp" --dry-run
+bastion report "Example Corp" --format markdown -o ./example.md
+bastion export "Example Corp" -o ./export
+bastion export "Example Corp" --format stix -o ./bundle.json
+bastion get "Example Corp" E-1
+bastion search-around "Example Corp" E-1 --hops 2
+bastion serve --token "$OS_INT_API_TOKEN"
+bastion ui --case "Example Corp"             # embedded Gotham-grade web UI (loopback)
+bastion import examples/demo-case            # first-run fixture (Graph + Search Around)
+bastion import ./export --rename             # --rename only if the id already exists
+bastion marking set "Example Corp" TLP:AMBER
+bastion team add "Example Corp" bob --role analyst
+bastion audit "Example Corp"
+bastion doctor
+bastion config
+bastion theme preview --all                  # cockpit palettes, no TUI
 ```
 
 `report --format json` writes JSON. Any other format value writes Markdown. Without `-o`, the file is saved inside the investigation directory and the path is printed.
@@ -273,7 +273,7 @@ active = "claude"          # claude, codex, or a profile under [agents]
 # machine_name = "workstation"
 ```
 
-To point os-int at another agent:
+To point Bastion at another agent:
 
 ```toml
 [agent]
@@ -287,7 +287,7 @@ active = "codex"
 # input = "argument"
 ```
 
-os-int never calls an LLM API itself. It runs the program you configured as a subprocess. Claude Code is invoked with `--tools ""`, so prompt-injected page content cannot make that agent run commands. Collected material is wrapped in `<<<UNTRUSTED …>>>` fences before the agent sees it. The exact context pack is saved under the investigation for audit. Nothing an agent proposes is applied until you accept it.
+Bastion never calls an LLM API itself. It runs the program you configured as a subprocess. Claude Code is invoked with `--tools ""`, so prompt-injected page content cannot make that agent run commands. Collected material is wrapped in `<<<UNTRUSTED …>>>` fences before the agent sees it. The exact context pack is saved under the investigation for audit. Nothing an agent proposes is applied until you accept it.
 
 Logs go to `<data_dir>/logs/os-int.log.YYYY-MM-DD`, never into the terminal UI. Pass `--debug` or set `RUST_LOG` when you need more detail.
 
