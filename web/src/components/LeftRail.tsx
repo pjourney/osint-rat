@@ -41,6 +41,7 @@ import {
   FlaskConical,
   Orbit,
   Siren,
+  Fingerprint,
 } from "lucide-react";
 import type { AppView } from "../api/types";
 
@@ -82,6 +83,7 @@ const ITEMS: NavItem[] = [
   { id: "achSensitivity", label: "ACH Sim", icon: FlaskConical, ready: true },
   { id: "egoNetwork", label: "Ego Net", icon: Orbit, ready: true },
   { id: "temporalAnomalies", label: "Anomalies", icon: Siren, ready: true },
+  { id: "identifierCorrelation", label: "Identifiers", icon: Fingerprint, ready: true },
   { id: "blueprints", label: "Blueprints", icon: LayoutTemplate, ready: true },
   { id: "snapshots", label: "Snapshot Δ", icon: Camera, ready: true },
   { id: "playbooks", label: "Playbooks", icon: ListTree, ready: true },
@@ -111,7 +113,7 @@ export function LeftRail({
 }: Props) {
   return (
     <nav
-      className="flex h-full flex-col border-r"
+      className="flex h-full min-h-0 flex-col overflow-hidden border-r"
       style={{
         width: "var(--rail-width)",
         background: "var(--bg-1)",
@@ -133,7 +135,7 @@ export function LeftRail({
           </div>
         </div>
       </div>
-      <ul className="flex flex-1 flex-col gap-0.5 p-2">
+      <ul className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2">
         {ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = active === item.id;

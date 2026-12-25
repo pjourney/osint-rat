@@ -37,6 +37,7 @@ import { CaseCompareStudio } from "../caseCompare";
 import { AchSensitivityStudio } from "../achSensitivity";
 import { EgoNetworkStudio } from "../egoNetwork";
 import { TemporalAnomaliesStudio } from "../temporalAnomalies";
+import { IdentifierCorrelationStudio } from "../identifierCorrelation";
 import { BlueprintsStudio } from "../blueprints";
 import { AuditStudio } from "../audit";
 import { LineageStudio } from "../lineage";
@@ -664,6 +665,29 @@ export function StudioCanvas(props: StudioCanvasProps) {
           }}
           onOpenTimeline={() => props.onChangeView("timeline")}
           onOpenTemporalReplay={() => props.onChangeView("temporalReplay")}
+        />
+      )}
+      {investigation && view === "identifierCorrelation" && (
+        <IdentifierCorrelationStudio
+          client={client}
+          caseId={investigation.id}
+          caseMarking={caseMarking}
+          asOf={props.asOf ?? ""}
+          knownAt={props.knownAt ?? ""}
+          selectedEntityId={selectedEntityId}
+          onSelectEntity={props.onSelectEntity}
+          onOpenResolution={() => props.onChangeView("resolution")}
+          onOpenDossier360={props.onOpenDossier360}
+          onOpenEgoNetwork={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("egoNetwork");
+          }}
+          onOpenGraph={(entityId) => {
+            props.onSelectEntity(entityId);
+            props.onChangeView("graph");
+            props.onSearchAround(entityId);
+            props.onFitGraph();
+          }}
         />
       )}
       {investigation && view === "egoNetwork" && (

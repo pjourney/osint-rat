@@ -45,6 +45,7 @@ pub mod graph_intel;
 pub mod graph_workbench;
 pub mod health_diagnostics;
 pub mod hypothesis;
+pub mod identifier_correlation;
 pub mod identity;
 pub mod ids;
 pub mod ingest;
@@ -321,6 +322,16 @@ pub use hypothesis::{
     AchEvidenceCell, AchEvidenceRow, AchHypothesisRow, AchMatrix, EvidenceKind, EvidenceKindError,
     EvidenceStance, EvidenceStanceError, EvidenceWeight, EvidenceWeightError, Hypothesis,
     HypothesisEvidence, HypothesisStatus, HypothesisStatusError, ach_matrix,
+};
+pub use identifier_correlation::{
+    DEFAULT_IDENTIFIER_LIMIT, DEFAULT_IDENTIFIER_MIN_ENTITIES, EntityCollisionPair,
+    IdentifierCluster, IdentifierCollisionRisk, IdentifierCorrelationError,
+    IdentifierCorrelationRequest, IdentifierCorrelationSpec, IdentifierCorrelationSummary,
+    IdentifierCorrelationView, IdentifierCountRow, IdentifierKind, IdentifierProvenanceMix,
+    IdentifierSharedValue, IdentifierSighting, MAX_IDENTIFIER_LIMIT, MAX_IDENTIFIER_MIN_ENTITIES,
+    MAX_IDENTIFIER_QUERY_LEN, MIN_IDENTIFIER_LIMIT, MIN_IDENTIFIER_MIN_ENTITIES,
+    build_identifier_correlation_studio, identifier_correlation_json_for_leak_check,
+    normalize_identifier, validate_identifier_correlation_spec,
 };
 pub use identity::Identity;
 pub use ids::{RefKind, ShortRef, find_refs, parse_ref_list};

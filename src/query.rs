@@ -2161,6 +2161,25 @@ pub fn temporal_anomalies_error_is_not_found(error: &crate::model::TemporalAnoma
     error.is_not_found()
 }
 
+/// Read-only identifier, alias, and handle correlation. Never writes SQLite.
+///
+/// Applies marking-ceiling redaction before extracting identifiers, normalizing
+/// aliases, computing shared clusters, or counting totals so above-ceiling
+/// identifiers cannot leak. Collision findings are advisory and never auto-merge.
+pub fn identifier_correlation_studio_view(
+    data: &InvestigationData,
+    spec: &crate::model::IdentifierCorrelationSpec,
+) -> Result<crate::model::IdentifierCorrelationView, crate::model::IdentifierCorrelationError> {
+    crate::model::build_identifier_correlation_studio(data, spec)
+}
+
+/// True when an identifier-correlation error should be mapped to HTTP 404.
+pub fn identifier_correlation_error_is_not_found(
+    error: &crate::model::IdentifierCorrelationError,
+) -> bool {
+    error.is_not_found()
+}
+
 /// Read-only temporal replay and graph evolution. Never writes SQLite.
 ///
 /// Applies marking-ceiling redaction before extracting keyframe timestamps so
