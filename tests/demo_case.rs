@@ -231,7 +231,7 @@ fn install_and_release_docs_cover_one_liners() {
     let readme = std::fs::read_to_string(root.join("README.md")).expect("readme");
     assert!(readme.contains("/v0.2.1/scripts/install.sh"));
     assert!(!readme.contains("/main/scripts/install.sh"));
-    assert!(readme.contains("cargo binstall --git https://github.com/pjourney/osint-rat"));
+    assert!(readme.contains("cargo binstall --git https://github.com/pjourney/bastion"));
     assert!(readme.contains("192.0.2.1"));
     assert!(!readme.contains("93.184.216.34"));
     let docs_install = std::fs::read_to_string(root.join("docs/install.md")).expect("install.md");
